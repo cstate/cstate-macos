@@ -1,0 +1,16 @@
+.DS_Store
+build/
+dist/
+verification/
+xcuserdata/
+*.xcuserstate
+*.db
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.mobileprovision
+*.provisionprofile
+*.p12
+.env
+.env.*
+!.env.example

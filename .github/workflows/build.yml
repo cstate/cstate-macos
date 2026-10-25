@@ -1,0 +1,15 @@
+name: Build macOS
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install xcodegen
+      - run: xcodegen generate --spec project.yml
+      - run: git diff --exit-code -- cState.xcodeproj
+      - run: ./test.sh
+      - run: ./test-app-store.sh
+      - run: ./build.sh
