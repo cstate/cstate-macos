@@ -1,0 +1,1 @@
+../../../cstate-ios/Sources/Shared/CSWorkspaceWidget.swift

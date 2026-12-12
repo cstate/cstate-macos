@@ -7,7 +7,7 @@ final class RemoteInboxWindowController: NSWindowController {
 
     init(inbox: RemoteContextInbox) {
         viewModel = RemoteInboxViewModel(inbox: inbox)
-        let host = NSHostingController(rootView: RemoteInboxView(viewModel: viewModel))
+        let host = NSHostingController(rootView: RemoteInboxView(viewModel: viewModel).modifier(CStateControls()))
         let window = NSWindow(contentViewController: host)
         window.title = "Remote Inbox · cState"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
@@ -92,16 +92,16 @@ private struct RemoteInboxView: View {
             HStack(spacing: 12) {
                 Image(systemName: "tray.and.arrow.down.fill")
                     .foregroundStyle(.tint)
-                    .font(.title3)
+                    .cStateFont(.title3)
                 Text("Remote Inbox")
-                    .font(.title2.weight(.bold))
+                    .cStateFont(.title2,weight:.bold)
                 Spacer()
                 Text("\(viewModel.items.count) \(viewModel.items.count == 1 ? "item" : "items")")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CStatePalette.secondary)
                 Button { viewModel.reload() } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(CStateActionButtonStyle())
             }
             .padding(20)
 
@@ -109,8 +109,8 @@ private struct RemoteInboxView: View {
 
             if let status = viewModel.placementStatus {
                 Text(status)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .cStateFont(.caption)
+                    .foregroundStyle(CStatePalette.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 8)
@@ -120,38 +120,38 @@ private struct RemoteInboxView: View {
             if viewModel.items.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "tray")
-                        .font(.system(size: 30))
-                        .foregroundStyle(.secondary)
+                        .csSystemFont(30)
+                        .foregroundStyle(CStatePalette.secondary)
                     Text("No received context")
-                        .font(.headline)
+                        .cStateFont(.headline)
                     Text("Items shared from your iPhone or iPad appear here.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CStatePalette.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(viewModel.items) { item in
                     HStack(spacing: 12) {
                         Image(systemName: "doc")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CStatePalette.secondary)
                             .frame(width: 20)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(item.filename)
                                 .lineLimit(1)
                             Text("\(ByteCountFormatter.string(fromByteCount: item.byteCount, countStyle: .file)) · \(item.receivedAt.formatted(date: .abbreviated, time: .shortened))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .cStateFont(.caption)
+                                .foregroundStyle(CStatePalette.secondary)
                         }
                         Spacer()
                         Button("Place…") { viewModel.place(item) }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(CStateActionButtonStyle())
                         Button("Reveal") { viewModel.reveal(item) }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(CStateActionButtonStyle())
                         Button(role: .destructive) {
                             viewModel.removalCandidate = item
                         } label: {
                             Image(systemName: "trash")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(CStateActionButtonStyle())
                         .accessibilityLabel("Remove \(item.filename) from Remote Inbox")
                     }
                     .padding(.vertical, 4)

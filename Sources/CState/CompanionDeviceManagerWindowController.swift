@@ -6,7 +6,7 @@ final class CompanionDeviceManagerWindowController: NSWindowController {
     private let viewModel = CompanionDeviceManagerViewModel()
 
     init() {
-        let host = NSHostingController(rootView: CompanionDeviceManagerView(viewModel: viewModel))
+        let host = NSHostingController(rootView: CompanionDeviceManagerView(viewModel: viewModel).modifier(CStateControls()))
         let window = NSWindow(contentViewController: host)
         window.title = "Macs · cState"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
@@ -117,14 +117,14 @@ private struct CompanionDeviceManagerView: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Macs").font(.title2.weight(.bold))
-                    Text("Private iCloud device data").foregroundStyle(.secondary)
+                    Text("Macs").cStateFont(.title2,weight:.bold)
+                    Text("Private iCloud device data").foregroundStyle(CStatePalette.secondary)
                 }
                 Spacer()
                 Button { viewModel.reload() } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(CStateActionButtonStyle())
                 .disabled(viewModel.isLoading)
             }
             .padding(20)
@@ -132,7 +132,7 @@ private struct CompanionDeviceManagerView: View {
             if let issue = viewModel.issue {
                 Label(issue, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
-                    .font(.caption)
+                    .cStateFont(.caption)
                     .padding(12)
             }
             if viewModel.hasDuplicateRecords {
@@ -141,7 +141,7 @@ private struct CompanionDeviceManagerView: View {
                         .foregroundStyle(.orange)
                     Spacer()
                     Button("Remove stale copies") { viewModel.showsDuplicateConfirmation = true }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(CStateActionButtonStyle())
                 }
                 .padding(14)
                 Divider()
@@ -151,11 +151,11 @@ private struct CompanionDeviceManagerView: View {
             } else if viewModel.macs.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "laptopcomputer")
-                        .font(.system(size: 30))
-                        .foregroundStyle(.secondary)
+                        .csSystemFont(30)
+                        .foregroundStyle(CStatePalette.secondary)
                     Text("No Macs in iCloud")
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
+                        .cStateFont(.headline)
+                        .foregroundStyle(CStatePalette.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -195,18 +195,18 @@ private struct CompanionDeviceRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(mac.displayName).fontWeight(.semibold)
                 Text(buildAndLastSeen)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .cStateFont(.caption)
+                    .foregroundStyle(CStatePalette.secondary)
                 Text(telemetryText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .cStateFont(.caption)
+                    .foregroundStyle(CStatePalette.secondary)
             }
             Spacer()
             Text(mac.isStale ? "Offline" : "Online")
-                .font(.caption.weight(.semibold))
+                .cStateFont(.caption,weight:.semibold)
                 .foregroundStyle(mac.isStale ? Color.secondary : Color.green)
             Button("Remove", role: .destructive, action: remove)
-                .buttonStyle(.bordered)
+                .buttonStyle(CStateActionButtonStyle())
         }
         .padding(.vertical, 4)
     }

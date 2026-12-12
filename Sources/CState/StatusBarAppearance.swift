@@ -299,6 +299,9 @@ enum StatusBarDotColor: Equatable {
 
 enum StatusBarIndicator: Equatable {
     case idle
+    case attention
+    case statusUnknown
+    case onCall
     case timedManualSession
     case manualSession
     case agentsRunning
@@ -309,6 +312,9 @@ enum StatusBarIndicator: Equatable {
 
     var dotColor: StatusBarDotColor? {
         switch self {
+        case .attention: .red
+        case .statusUnknown: .amber
+        case .onCall: .orange
         case .idle:
             nil
         case .timedManualSession:

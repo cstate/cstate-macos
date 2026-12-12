@@ -41,6 +41,7 @@ final class CoolingDetailsWindowController: NSWindowController {
 
     func show(_ presentation: CoolingPresentationSnapshot) {
         update(presentation)
+        CSMacTextScale.follow(window)
         showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
@@ -57,6 +58,8 @@ final class CoolingDetailsWindowController: NSWindowController {
         fansValue.stringValue = fanText(snapshot?.fans ?? [])
         helperValue.stringValue = helperText(presentation.registrationState)
         updateSensors(snapshot?.diagnosticMetadata)
+        // The sensor rows are new views, so they take the text size here.
+        CSMacTextScale.apply(window)
         noteLabel.textColor = presentation.failureReason != nil
             ? .labelColor
             : .secondaryLabelColor

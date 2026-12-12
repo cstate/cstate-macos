@@ -61,6 +61,7 @@ for arch in arm64 x86_64; do
     -framework ServiceManagement \
     -lsqlite3 \
     "$script_dir/Sources/CState/"*.swift \
+    "$script_dir/Sources/CStateUI/"*.swift \
     "$script_dir/Sources/Shared/CompanionLiveActivityModels.swift" \
     "$script_dir/Sources/Shared/SharedContextIntake.swift" \
     "$script_dir/Sources/CStatePowerProtocol/"*.swift \
@@ -102,12 +103,37 @@ xcrun lipo -create \
   "$helper_arch_dir/CStateFanHelper-x86_64" \
   -output "$helper_executable"
 
+# The widget extension. It reads the short state copy the app writes to the shared app group.
+widget_dir="$app_dir/Contents/PlugIns/cState Widgets.appex"
+mkdir -p "$widget_dir/Contents/MacOS"
+for arch in arm64 x86_64; do
+  xcrun swiftc \
+    -O -parse-as-library -application-extension \
+    -target "$arch-apple-macos14.0" \
+    -module-name cStateWidgets \
+    -Xlinker -e -Xlinker _NSExtensionMain \
+    "$script_dir/Sources/CStateWidgets/"*.swift \
+    "$script_dir/Sources/CStateUI/CSSummary.swift" \
+    -o "$arch_dir/cStateWidgets-$arch"
+done
+xcrun lipo -create "$arch_dir/cStateWidgets-arm64" "$arch_dir/cStateWidgets-x86_64" -output "$widget_dir/Contents/MacOS/cState Widgets"
+app_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$script_dir/Info.plist")"
+app_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$script_dir/Info.plist")"
+sed -e 's/$(EXECUTABLE_NAME)/cState Widgets/' -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)/com.uncascade.cstate.macos.widgets/' \
+  -e 's/$(PRODUCT_NAME)/cState Widgets/' -e "s/\$(MARKETING_VERSION)/$app_version/" \
+  -e "s/\$(CURRENT_PROJECT_VERSION)/$app_build/" -e 's/$(MACOSX_DEPLOYMENT_TARGET)/14.0/' \
+  "$script_dir/AppStore/Widgets-Info.plist" > "$widget_dir/Contents/Info.plist"
+
+cp "$script_dir/Sources/CStateUI/Fonts/"* "$app_dir/Contents/Resources/"
 xcrun actool \
   "$script_dir/AppStore/Assets.xcassets" \
+  "$script_dir/Sources/CStateUI/Icons.xcassets" \
+  "$script_dir/Assets/AppIcon.icon" \
   --compile "$app_dir/Contents/Resources" \
   --platform macosx \
   --minimum-deployment-target 13.0 \
   --app-icon AppIcon \
+  --accent-color CStateAccent \
   --output-partial-info-plist "$asset_info_plist" \
   >/dev/null
 
@@ -140,6 +166,11 @@ if [[ "$signing_identity" != "-" ]]; then
   power_sign_arguments+=(--timestamp)
 fi
 codesign "${power_sign_arguments[@]}" "$power_executable"
+widget_sign_arguments=(--force --options runtime --identifier com.uncascade.cstate.macos.widgets --entitlements "$script_dir/Config/Direct/Widgets.entitlements" --sign "$signing_identity")
+if [[ "$signing_identity" != "-" ]]; then
+  widget_sign_arguments+=(--timestamp)
+fi
+codesign "${widget_sign_arguments[@]}" "$widget_dir"
 codesign "${app_sign_arguments[@]}" "$app_dir"
 
 if [[ "$signing_identity" != "-" ]]; then

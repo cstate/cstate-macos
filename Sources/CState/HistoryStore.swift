@@ -70,7 +70,7 @@ final class HistoryStore {
         ).first ?? FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support", isDirectory: true)
         return applicationSupport
-            .appendingPathComponent("cState", isDirectory: true)
+            .appendingPathComponent(CStateSupportDirectory.name, isDirectory: true)
             .appendingPathComponent(defaultDatabaseName)
     }
 

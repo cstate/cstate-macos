@@ -4,7 +4,7 @@ import AppKit
 /// window or text field rather than whichever controller installed a shortcut.
 @MainActor
 enum ApplicationMenu {
-    static func install(target: AnyObject, settings: Selector, showOperator: Selector, refresh: Selector) {
+    static func install(target: AnyObject, settings: Selector, showOperator: Selector, refresh: Selector, monitorBot:Selector?=nil, newIncident:Selector?=nil, newMonitor:Selector?=nil) {
         let main = NSMenu()
 
         func submenu(_ title: String) -> NSMenu {
@@ -40,6 +40,9 @@ enum ApplicationMenu {
         command(app, "Quit cState", #selector(NSApplication.terminate(_:)), "q", target: NSApp)
 
         let file = submenu("File")
+        if let newIncident {command(file,"New Incident…",newIncident,"n",target:target)}
+        if let newMonitor {command(file,"New Monitor…",newMonitor,"n",modifiers:[.command,.shift],target:target)}
+        if newIncident != nil || newMonitor != nil {file.addItem(.separator())}
         command(file, "Close Window", #selector(NSWindow.performClose(_:)), "w")
 
         let edit = submenu("Edit")
@@ -50,19 +53,40 @@ enum ApplicationMenu {
         command(edit, "Copy", #selector(NSText.copy(_:)), "c")
         command(edit, "Paste", #selector(NSText.paste(_:)), "v")
         command(edit, "Select All", #selector(NSText.selectAll(_:)), "a")
+        edit.addItem(.separator())
+        command(edit, "Find…", #selector(CSMacCommands.findInList(_:)), "f", target: CSMacCommands.shared)
 
         let view = submenu("View")
-        command(view, "Refresh", refresh, "r", target: target)
+        command(view,"Toggle Sidebar",#selector(NSSplitViewController.toggleSidebar(_:)),"s",modifiers:[.command,.control])
+        view.addItem(.separator())
+        command(view, "Refresh", refresh, "r")
+        view.addItem(.separator())
+        command(view,"Increase Text Size",#selector(CStateTextSizeCommands.increase),"+",target:CStateTextSizeCommands.shared)
+        command(view,"Decrease Text Size",#selector(CStateTextSizeCommands.decrease),"-",target:CStateTextSizeCommands.shared)
+        command(view,"Actual Text Size",#selector(CStateTextSizeCommands.reset),"0",target:CStateTextSizeCommands.shared)
+        view.addItem(.separator())
         command(view, "Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", modifiers: [.command, .control])
+
+        // Go: Command-1 to Command-9 open the panes, Command-[ goes back, Command-K opens Go to.
+        CSMacCommands.shared.fill(submenu("Go"))
 
         let window = submenu("Window")
         command(window, "Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")
         command(window, "Zoom", #selector(NSWindow.performZoom(_:)))
         window.addItem(.separator())
-        command(window, "Operator", showOperator, target: target)
+        if let monitorBot {command(window,"Open cState",monitorBot,target:target)}
+        command(window, "Operator tools", showOperator, target: target)
         window.addItem(.separator())
         command(window, "Bring All to Front", #selector(NSApplication.arrangeInFront(_:)), target: NSApp)
         NSApp.windowsMenu = window
         NSApp.mainMenu = main
     }
+}
+
+@MainActor
+final class CStateTextSizeCommands:NSObject {
+    static let shared=CStateTextSizeCommands()
+    @objc func increase(){CSTextSize.set(CSTextSize.step+1)}
+    @objc func decrease(){CSTextSize.set(CSTextSize.step-1)}
+    @objc func reset(){CSTextSize.set(0)}
 }

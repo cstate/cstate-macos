@@ -1,6 +1,7 @@
 import Foundation
 
 enum CStatePreferenceKey {
+    static let showsMenuBarIcon = "showsMenuBarIcon"
     static let keepDisplayAwake = "keepDisplayAwake"
     static let activateOnLaunch = "activateOnLaunch"
     static let defaultDurationSeconds = "defaultDurationSeconds"

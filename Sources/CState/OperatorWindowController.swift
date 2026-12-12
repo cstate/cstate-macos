@@ -507,7 +507,7 @@ final class OperatorWindowController: NSWindowController, NSWindowDelegate {
     init(viewModel: OperatorViewModel) {
         self.viewModel = viewModel
         let view = OperatorWindow(viewModel: viewModel)
-        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        let window = NSWindow(contentViewController: NSHostingController(rootView: view.modifier(CStateControls())))
         window.title = "Operator · cState"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.setContentSize(NSSize(width: 1_060, height: 700))
@@ -572,16 +572,16 @@ private struct OperatorWindow: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Operator")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .csSystemFont(28, .bold, .rounded)
                 Text(headerStatus)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .cStateFont(.subheadline)
+                    .foregroundStyle(CStatePalette.secondary)
             }
             Spacer()
             Button { viewModel.refresh() } label: {
                 Label("Refresh", systemImage: "arrow.clockwise")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(CStateActionButtonStyle())
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 18)
@@ -626,15 +626,15 @@ private struct OperatorOverview: View {
                 if viewModel.snapshot.adapterSnapshots.contains(where: { $0.harnessID == "codex" && $0.availability == .permissionRequired }) {
                     OperatorPanel(title: "Codex access", symbol: "folder.badge.plus") {
                         HStack {
-                            Text("Choose your .codex folder to restore local sessions, chats, and skills.").foregroundStyle(.secondary)
+                            Text("Choose your .codex folder to restore local sessions, chats, and skills.").foregroundStyle(CStatePalette.secondary)
                             Spacer()
-                            Button("Connect Codex…") { viewModel.actions.connectCodex() }.buttonStyle(.borderedProminent)
+                            Button("Connect Codex…") { viewModel.actions.connectCodex() }.buttonStyle(CStateActionButtonStyle(prominent:true))
                         }
                     }
                 }
                 OperatorPanel(title: "Harnesses", symbol: "point.3.connected.trianglepath.dotted") {
                     if viewModel.snapshot.adapterSnapshots.isEmpty {
-                        Text("Scanning local harnesses").foregroundStyle(.secondary)
+                        Text("Scanning local harnesses").foregroundStyle(CStatePalette.secondary)
                     } else {
                         ForEach(viewModel.snapshot.adapterSnapshots, id: \.harnessID) { adapter in
                             let liveCount = viewModel.activeSessions.filter { $0.harnessID == adapter.harnessID }.count
@@ -644,8 +644,8 @@ private struct OperatorOverview: View {
                                     .frame(width: 8, height: 8)
                                 Text(adapter.harnessName).fontWeight(.medium)
                                 Text(adapter.capabilities.filter(\.isSupported).map { $0.kind.rawValue }.joined(separator: " · "))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .cStateFont(.caption)
+                                    .foregroundStyle(CStatePalette.secondary)
                                     .lineLimit(1)
                                 Spacer()
                                 Text(adapter.availability == .available && liveCount > 0
@@ -662,22 +662,22 @@ private struct OperatorOverview: View {
                         Spacer()
                         Button("Browse skills") { viewModel.section = .skills }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(CStateActionButtonStyle())
                 }
                 OperatorPanel(title: "Recent activity", symbol: "clock.arrow.circlepath") {
                     if viewModel.recentSessions.isEmpty {
-                        Text("No local session activity yet").foregroundStyle(.secondary)
+                        Text("No local session activity yet").foregroundStyle(CStatePalette.secondary)
                     } else {
                         ForEach(Array(viewModel.recentSessions.prefix(4))) { session in
                             let state = viewModel.workState(for: session)
                             HStack(spacing: 10) {
                                 Circle().fill(operatorWorkStateTint(state)).frame(width: 7, height: 7)
                                 Text(session.harnessName).fontWeight(.medium)
-                                Text(state.title).foregroundStyle(.secondary)
+                                Text(state.title).foregroundStyle(CStatePalette.secondary)
                                 Spacer()
-                                Text(lastActivityText(session)).foregroundStyle(.secondary)
+                                Text(lastActivityText(session)).foregroundStyle(CStatePalette.secondary)
                             }
-                            .font(.subheadline)
+                            .cStateFont(.subheadline)
                         }
                     }
                 }
@@ -689,17 +689,17 @@ private struct OperatorOverview: View {
                                     .fontWeight(.medium)
                                 if let latest = remoteInbox.items.first {
                                     Text("Latest \(relativeTime(latest.receivedAt)) ago")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .cStateFont(.caption)
+                                        .foregroundStyle(CStatePalette.secondary)
                                 }
                             }
                             Spacer()
                             Button("Review") { viewModel.section = .machine }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(CStateActionButtonStyle())
                             Button("Reveal folder") {
                                 NSWorkspace.shared.activateFileViewerSelecting([remoteInbox.rootURL])
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(CStateActionButtonStyle())
                         }
                         if !remoteInbox.items.isEmpty {
                             VStack(spacing: 8) {
@@ -712,14 +712,14 @@ private struct OperatorOverview: View {
                                                 .lineLimit(1)
                                                 .fontWeight(.medium)
                                             Text("\(formatByteCount(item.byteCount)) · \(relativeTime(item.receivedAt)) ago")
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
+                                                .cStateFont(.caption)
+                                                .foregroundStyle(CStatePalette.secondary)
                                         }
                                         Spacer()
                                         Button("Reveal") {
                                             NSWorkspace.shared.activateFileViewerSelecting([item.fileURL])
                                         }
-                                            .buttonStyle(.bordered)
+                                            .buttonStyle(CStateActionButtonStyle())
                                     }
                                 }
                             }
@@ -773,17 +773,13 @@ private struct OperatorBoard: View {
     }
 
     private var toolbar: some View {
-        HStack(spacing: 10) {
-            Label("Codex", systemImage: "terminal")
-                .font(.headline)
-            Text("\(viewModel.boardThreads.count) chats")
-                .foregroundStyle(.secondary)
-            Spacer()
+        HStack(spacing: 12) {
+            Label("Codex", systemImage: "terminal").cStateFont(.headline)
+            Text("\(viewModel.boardThreads.count) chats").cStateFont(.body).foregroundStyle(CStatePalette.secondary)
+            Spacer(minLength: 8)
             Menu {
                 Picker("Group cards by", selection: $viewModel.boardGrouping) {
-                    ForEach(OperatorViewModel.BoardGrouping.allCases) { grouping in
-                        Text(grouping.rawValue).tag(grouping)
-                    }
+                    ForEach(OperatorViewModel.BoardGrouping.allCases) { Text($0.rawValue).tag($0) }
                 }
             } label: {
                 Label(viewModel.boardGrouping.rawValue, systemImage: "rectangle.3.group")
@@ -793,48 +789,32 @@ private struct OperatorBoard: View {
                 Picker("Harness", selection: $viewModel.selectedHarness) {
                     ForEach(viewModel.boardHarnesses, id: \.self) { Text($0).tag($0) }
                 }
-            } label: {
-                Label(viewModel.selectedHarness, systemImage: "point.3.connected.trianglepath.dotted")
-            }
-            .menuStyle(.borderlessButton)
-            Menu {
                 Picker("Project", selection: $viewModel.selectedProject) {
                     ForEach(viewModel.boardProjects, id: \.self) { Text($0).tag($0) }
                 }
-            } label: {
-                Label(viewModel.selectedProject, systemImage: "folder")
-            }
-            .menuStyle(.borderlessButton)
-            Menu {
                 Picker("Folder", selection: $viewModel.selectedDirectory) {
                     ForEach(viewModel.boardDirectories, id: \.self) { Text($0).tag($0) }
                 }
-            } label: {
-                Label(viewModel.selectedDirectory, systemImage: "folder.badge.gearshape")
-            }
-            .menuStyle(.borderlessButton)
-            Menu {
                 Picker("Status", selection: $viewModel.selectedBoardStatus) {
                     ForEach(viewModel.boardStatuses, id: \.self) { Text($0).tag($0) }
                 }
+                Divider()
+                Toggle("Pinned", isOn: $viewModel.pinnedThreadsOnly)
+                Toggle("Archived", isOn: $viewModel.includesArchivedThreads)
             } label: {
-                Label(viewModel.selectedBoardStatus, systemImage: "line.3.horizontal.decrease.circle")
+                Label("Filters", systemImage: "line.3.horizontal.decrease.circle")
             }
             .menuStyle(.borderlessButton)
-            Toggle("Pinned", isOn: $viewModel.pinnedThreadsOnly)
-                .toggleStyle(.checkbox)
-            Toggle("Archived", isOn: $viewModel.includesArchivedThreads)
-                .toggleStyle(.checkbox)
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 13)
+        .lineLimit(1).fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 12).padding(.vertical, 13)
     }
 
     private var board: some View {
         VStack(spacing: 0) {
             if let issue = viewModel.boardMoveIssue {
                 Label(issue, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
+                    .cStateFont(.caption)
                     .foregroundStyle(.orange)
                     .padding(.horizontal, 24)
                     .padding(.bottom, 8)
@@ -879,16 +859,16 @@ private struct OperatorBoardLane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 7) {
-                Text(name).font(.headline)
+                Text(name).cStateFont(.headline)
                 Text("\(threads.count)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .cStateFont(.caption,weight:.semibold)
+                    .foregroundStyle(CStatePalette.secondary)
                 Spacer()
                 Button(action: toggleCollapsed) {
                     Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
-                        .font(.caption.weight(.bold))
+                        .cStateFont(.caption,weight:.bold)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CStateActionButtonStyle(iconOnly:true))
                 .help(isCollapsed ? "Expand column" : "Collapse column")
             }
             if !isCollapsed {
@@ -942,8 +922,8 @@ private struct OperatorBoardCard: View {
                     }
                 } label: {
                     Image(systemName: "arrow.right.circle")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
+                        .cStateFont(.body)
+                        .foregroundStyle(CStatePalette.secondary)
                         .padding(.top, 2)
                 }
                 .menuStyle(.borderlessButton)
@@ -965,39 +945,39 @@ private struct OperatorBoardCard: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .top, spacing: 8) {
                 Text(thread.title)
-                    .font(.system(size: 14, weight: .semibold))
+                    .csSystemFont(14, .semibold)
                     .lineLimit(2)
                     .foregroundStyle(.primary)
                 Spacer(minLength: 4)
                 if let activity = thread.recentActivity {
                     Image(systemName: activity.symbol)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .cStateFont(.caption)
+                        .foregroundStyle(CStatePalette.secondary)
                         .help(activity.title)
                 }
                 OperatorThreadStatus(state: thread.remoteWorkState())
             }
             if !thread.preview.isEmpty {
                 Text(thread.preview)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .cStateFont(.caption)
+                    .foregroundStyle(CStatePalette.secondary)
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
             }
             if let note = thread.remoteWorkNote {
                 Label(note, systemImage: "exclamationmark.circle")
-                    .font(.caption2.weight(.medium))
+                    .cStateFont(.caption2,weight:.medium)
                     .foregroundStyle(operatorWorkStateTint(thread.remoteWorkState()))
             }
             HStack(spacing: 6) {
                 Image(systemName: thread.isPinned ? "pin.fill" : "folder")
-                    .font(.caption2)
+                    .cStateFont(.caption2)
                 Text(thread.sectionName ?? project)
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 Text(relativeTime(thread.updatedAt))
             }
-            .font(.caption2)
+            .cStateFont(.caption2)
             .foregroundStyle(.tertiary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1009,7 +989,7 @@ private struct OperatorThreadStatus: View {
 
     var body: some View {
         Text(label)
-            .font(.caption2.weight(.semibold))
+            .cStateFont(.caption2,weight:.semibold)
             .foregroundStyle(tint)
             .padding(.horizontal, 7)
             .padding(.vertical, 4)
@@ -1035,17 +1015,17 @@ private struct CodexThreadDetail: View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(thread.title).font(.title2.weight(.bold))
-                    Text(project).foregroundStyle(.secondary)
+                    Text(thread.title).cStateFont(.title2,weight:.bold)
+                    Text(project).foregroundStyle(CStatePalette.secondary)
                 }
                 Spacer()
                 OperatorThreadStatus(state: thread.remoteWorkState())
                 Button(action: dismiss) {
                     Image(systemName: "xmark")
-                        .font(.caption.weight(.bold))
+                        .cStateFont(.caption,weight:.bold)
                         .frame(width: 28, height: 28)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(CStateActionButtonStyle())
                 .help("Close")
             }
             .padding(24)
@@ -1053,35 +1033,35 @@ private struct CodexThreadDetail: View {
             VStack(alignment: .leading, spacing: 18) {
                 Button(action: openInCodex) {
                     Label("Open in Codex", systemImage: "arrow.up.forward.app")
-                        .font(.headline)
+                        .cStateFont(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 7)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(CStateActionButtonStyle(prominent:true))
                 .controlSize(.large)
 
                 if !thread.cwd.isEmpty {
                     Label(thread.cwd, systemImage: "folder")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .cStateFont(.caption)
+                        .foregroundStyle(CStatePalette.secondary)
                         .textSelection(.enabled)
                 }
 
                 if let note = thread.remoteWorkNote {
                     Label(note, systemImage: "exclamationmark.circle.fill")
-                        .font(.caption.weight(.medium))
+                        .cStateFont(.caption,weight:.medium)
                         .foregroundStyle(operatorWorkStateTint(thread.remoteWorkState()))
                 }
 
                 if let activity = thread.recentActivity {
                     Label(activity.title, systemImage: activity.symbol)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .cStateFont(.caption)
+                        .foregroundStyle(CStatePalette.secondary)
                 }
 
                 if !thread.preview.isEmpty {
                     Text(thread.preview)
-                        .font(.body)
+                        .cStateFont(.body)
                         .textSelection(.enabled)
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1095,10 +1075,10 @@ private struct CodexThreadDetail: View {
                                 ForEach(thread.messages) { message in
                                     VStack(alignment: .leading, spacing: 5) {
                                         Text(message.role == .user ? "You" : "Codex")
-                                            .font(.caption.weight(.semibold))
+                                            .cStateFont(.caption,weight:.semibold)
                                             .foregroundStyle(message.role == .user ? .blue : .secondary)
                                         Text(message.text)
-                                            .font(.callout)
+                                            .cStateFont(.callout)
                                             .textSelection(.enabled)
                                     }
                                     .padding(12)
@@ -1110,7 +1090,7 @@ private struct CodexThreadDetail: View {
                         .frame(maxHeight: 230)
                         .padding(.top, 8)
                     }
-                    .font(.callout.weight(.medium))
+                    .cStateFont(.callout,weight:.medium)
                 }
             }
             .padding(24)
@@ -1140,7 +1120,7 @@ private struct OperatorSessions: View {
                 .frame(width: 180)
                 Spacer()
                 Text(viewModel.sessionScope == .live ? "Live local work" : "Latest local sessions")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CStatePalette.secondary)
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 14)
@@ -1164,13 +1144,13 @@ private struct OperatorSessions: View {
                                 Text("·")
                                 Text(thread?.recentActivity?.title ?? state.title)
                             }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .cStateFont(.caption)
+                            .foregroundStyle(CStatePalette.secondary)
                             .lineLimit(1)
                         }
                         Spacer()
-                        Text(formatDuration(session.durationSeconds)).foregroundStyle(.secondary).monospacedDigit()
-                        Text(lastActivityText(session)).foregroundStyle(.secondary)
+                        Text(formatDuration(session.durationSeconds)).foregroundStyle(CStatePalette.secondary).monospacedDigit()
+                        Text(lastActivityText(session)).foregroundStyle(CStatePalette.secondary)
                     }
                     .padding(.vertical, 5)
                 }
@@ -1223,7 +1203,7 @@ private struct OperatorSkills: View {
             } label: { Image(systemName: "tag") }
             .help("Filter tag")
             Toggle(isOn: $viewModel.favouritesOnly) { Image(systemName: "star.fill") }
-                .toggleStyle(.button)
+                .toggleStyle(.button).buttonStyle(CStateActionButtonStyle(iconOnly:true))
                 .help("Favourites only")
         }
         .padding(14)
@@ -1237,7 +1217,7 @@ private struct OperatorSkills: View {
                 Text(record.skill.name).foregroundStyle(.primary).lineLimit(1)
                 Spacer(minLength: 6)
                 if record.useCount > 0 {
-                    Text("\(record.useCount)").foregroundStyle(.secondary).monospacedDigit()
+                    Text("\(record.useCount)").foregroundStyle(CStatePalette.secondary).monospacedDigit()
                 }
             }
             .padding(.vertical, 5)
@@ -1253,22 +1233,22 @@ private struct OperatorSkills: View {
                 VStack(alignment: .leading, spacing: 18) {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(record.skill.name).font(.title2.weight(.bold))
+                        Text(record.skill.name).cStateFont(.title2,weight:.bold)
                         Text("\(record.skill.sourceGroup) · \(record.useCount) uses")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CStatePalette.secondary)
                     }
                     Spacer()
                     Button { viewModel.toggleFavourite(record) } label: {
                         Image(systemName: record.metadata.isFavourite ? "star.fill" : "star")
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(CStateActionButtonStyle())
                 }
                 OperatorPanel(title: "Tags", symbol: "tag") {
                     TextField("Tags, separated by commas", text: $viewModel.tagDraft)
                     HStack {
                         Button("Save tags") { viewModel.saveTags(for: record) }
                         Spacer()
-                        Text("Local only").foregroundStyle(.secondary)
+                        Text("Local only").foregroundStyle(CStatePalette.secondary)
                     }
                 }
                 OperatorPanel(title: "Use", symbol: "square.and.arrow.up") {
@@ -1278,7 +1258,7 @@ private struct OperatorSkills: View {
                     Button("Export") { viewModel.export(record) }
                     Button("Share") { viewModel.share(record) }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(CStateActionButtonStyle())
                 }
                 }
                 .padding(24)
@@ -1321,7 +1301,7 @@ private struct OperatorMachine: View {
                         ("Fans", snapshot.fanCount == 0 ? "No reading" : "\(snapshot.fanCount)"),
                         ("Active RPM", snapshot.activeFanRPM.map { "\($0) RPM" } ?? "—")
                     ])
-                    if let message = snapshot.coolingMessage { Text(message).foregroundStyle(.secondary) }
+                    if let message = snapshot.coolingMessage { Text(message).foregroundStyle(CStatePalette.secondary) }
                 }
                 OperatorPanel(title: "Mode", symbol: "slider.horizontal.3") {
                     HStack {
@@ -1356,20 +1336,20 @@ private struct OperatorMachine: View {
                         Button(snapshot.isKeepingAwake ? "Stop keeping awake" : "Keep awake") {
                             viewModel.perform(viewModel.actions.toggleManualAwake)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(CStateActionButtonStyle(prominent:true))
                         Button("Sleep display") { viewModel.perform(viewModel.actions.sleepDisplay) }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(CStateActionButtonStyle())
                         Spacer()
                         Button("Settings…") { viewModel.actions.showSettings() }
                     }
                     if let end = snapshot.manualSessionEndsAt {
                         Text("Manual session ends \(end.formatted(date: .omitted, time: .shortened))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .cStateFont(.caption)
+                            .foregroundStyle(CStatePalette.secondary)
                     }
                 }
                 OperatorPanel(title: "Lid-closed safety", symbol: "shield.lefthalf.filled") {
-                    Text(snapshot.lidSafetyMessage).foregroundStyle(.secondary)
+                    Text(snapshot.lidSafetyMessage).foregroundStyle(CStatePalette.secondary)
                 }
                 if let remoteInbox {
                     OperatorPanel(title: "Remote Inbox", symbol: "tray.and.arrow.down.fill") {
@@ -1382,12 +1362,12 @@ private struct OperatorMachine: View {
                             Button("Reveal folder") {
                                 NSWorkspace.shared.activateFileViewerSelecting([remoteInbox.rootURL])
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(CStateActionButtonStyle())
                         }
 
                         if remoteInbox.items.isEmpty {
                             Text("No items ready for review.")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(CStatePalette.secondary)
                         } else {
                             VStack(spacing: 10) {
                                 ForEach(remoteInbox.items) { item in
@@ -1400,14 +1380,14 @@ private struct OperatorMachine: View {
                                                 .fontWeight(.medium)
                                                 .lineLimit(1)
                                             Text("\(formatByteCount(item.byteCount)) · received \(relativeTime(item.receivedAt)) ago")
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
+                                                .cStateFont(.caption)
+                                                .foregroundStyle(CStatePalette.secondary)
                                         }
                                         Spacer()
                                         Button("Reveal") {
                                             NSWorkspace.shared.activateFileViewerSelecting([item.fileURL])
                                         }
-                                        .buttonStyle(.bordered)
+                                        .buttonStyle(CStateActionButtonStyle())
                                     }
                                     .padding(.vertical, 2)
                                 }
@@ -1431,13 +1411,14 @@ private struct OperatorMachine: View {
 
 private struct OperatorAutomations: View {
     @ObservedObject var viewModel: OperatorViewModel
+    var embedded = false
 
     private var snapshot: OperatorAutomationSnapshot { viewModel.snapshot.automations }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                OperatorPanel(title: "Agent automation", symbol: "bolt.badge.automatic") {
+            VStack(alignment: .leading, spacing: embedded ? 22 : 18) {
+                panel(title: "Agent automation", symbol: "bolt.badge.automatic") {
                     OperatorSwitchRow(title: "Keep awake for agents", isOn: snapshot.keepsAwakeForAgents) {
                         viewModel.perform(viewModel.actions.toggleAgentAwake)
                     }
@@ -1449,19 +1430,17 @@ private struct OperatorAutomations: View {
                         Text(snapshot.activeSessionCount == 1 ? "1 live session" : "\(snapshot.activeSessionCount) live sessions")
                         Spacer()
                         Text(snapshot.agentNames.isEmpty ? "No harnesses active" : snapshot.agentNames.joined(separator: " · "))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CStatePalette.secondary)
                     }
                 }
-                OperatorPanel(title: "When the work ends", symbol: "clock.badge.checkmark") {
+                panel(title: "When the work ends", symbol: "clock.badge.checkmark") {
                     HStack {
-                        Button(snapshot.finishAction == "sleepMacWhenAgentsFinish" ? "Cancel sleep" : "Sleep Mac") {
+                        actionButton(snapshot.finishAction == "sleepMacWhenAgentsFinish" ? "Cancel sleep" : "Sleep Mac") {
                             viewModel.perform(viewModel.actions.toggleSleepWhenFinished)
                         }
-                        .buttonStyle(.bordered)
-                        Button(snapshot.finishAction == "shutdownMacWhenAgentsFinish" ? "Cancel shutdown" : "Shut down Mac") {
+                        actionButton(snapshot.finishAction == "shutdownMacWhenAgentsFinish" ? "Cancel shutdown" : "Shut down Mac") {
                             viewModel.perform(viewModel.actions.toggleShutdownWhenFinished)
                         }
-                        .buttonStyle(.bordered)
                         Spacer()
                     }
                     if let action = snapshot.finishAction {
@@ -1469,7 +1448,7 @@ private struct OperatorAutomations: View {
                             .foregroundStyle(.orange)
                     }
                 }
-                OperatorPanel(title: "Observability", symbol: "waveform.path.ecg") {
+                panel(title: "Observability", symbol: "waveform.path.ecg") {
                     OperatorSwitchRow(title: "Agent triggers", isOn: snapshot.triggersEnabled) {
                         viewModel.perform(viewModel.actions.toggleAgentTriggers)
                     }
@@ -1480,17 +1459,29 @@ private struct OperatorAutomations: View {
                         viewModel.perform(viewModel.actions.toggleHistory)
                     }
                     HStack {
-                        Button("Open insights") { viewModel.actions.showInsights() }
-                        Button("Detection diagnostics") { viewModel.actions.showDiagnostics() }
+                        actionButton("Open insights") { viewModel.actions.showInsights() }
+                        actionButton("Detection diagnostics") { viewModel.actions.showDiagnostics() }
                         Spacer()
-                        Button("Settings…") { viewModel.actions.showSettings() }
+                        actionButton("Settings…") { viewModel.actions.showSettings() }
                     }
-                    .buttonStyle(.bordered)
                 }
             }
-            .padding(24)
+            .padding(.horizontal, embedded ? 12 : 24).padding(.vertical, embedded ? 20 : 24)
+        }
+        .cStateFont(.body)
+    }
+    private func actionButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(title).cStateFont(.body) }.buttonStyle(CStateActionButtonStyle())
+    }
+
+    @ViewBuilder private func panel<Content: View>(title: String, symbol: String, @ViewBuilder content: () -> Content) -> some View {
+        if embedded {
+            MonitorBotSection(title: title) { VStack(alignment: .leading, spacing: 12, content: content).padding(.vertical, 6) }
+        } else {
+            OperatorPanel(title: title, symbol: symbol, content: content)
         }
     }
+
 }
 
 private struct OperatorPanel<Content: View>: View {
@@ -1500,7 +1491,7 @@ private struct OperatorPanel<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label(title, systemImage: symbol).font(.headline)
+            Label(title, systemImage: symbol).cStateFont(.headline)
             content
         }
         .padding(18)
@@ -1518,8 +1509,8 @@ private struct OperatorMetricCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Image(systemName: symbol).foregroundStyle(tint)
-            Text(value).font(.title2.weight(.bold)).monospacedDigit()
-            Text(title).foregroundStyle(.secondary)
+            Text(value).cStateFont(.title2,weight:.bold).monospacedDigit()
+            Text(title).foregroundStyle(CStatePalette.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
@@ -1534,7 +1525,7 @@ private struct OperatorKeyValueGrid: View {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 14) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(item.0).font(.caption).foregroundStyle(.secondary)
+                    Text(item.0).cStateFont(.caption).foregroundStyle(CStatePalette.secondary)
                     Text(item.1).fontWeight(.semibold).monospacedDigit()
                 }
             }
@@ -1552,7 +1543,7 @@ private struct OperatorSwitchRow: View {
             Text(title)
             Spacer()
             Toggle("", isOn: Binding(get: { isOn }, set: { _ in action() }))
-                .labelsHidden()
+                .labelsHidden().accessibilityLabel(title)
         }
     }
 }
@@ -1577,8 +1568,8 @@ private struct OperatorEmptyState: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 28)).foregroundStyle(.secondary)
-            Text(title).font(.headline).foregroundStyle(.secondary)
+            Image(systemName: symbol).csSystemFont(28).foregroundStyle(CStatePalette.secondary)
+            Text(title).cStateFont(.headline).foregroundStyle(CStatePalette.secondary)
         }
     }
 }
@@ -1633,4 +1624,75 @@ private func relativeTime(_ date: Date) -> String {
     if seconds < 3_600 { return "\(Int(seconds / 60))m" }
     if seconds < 86_400 { return "\(Int(seconds / 3_600))h" }
     return "\(Int(seconds / 86_400))d"
+}
+
+// Embeds the existing local tools in cState's main workspace without another sidebar.
+struct OperatorAIWorkspace: View {
+    private enum Tab: String, CaseIterable, Identifiable {
+        case agents = "Agents", sessions = "Sessions", board = "Board", skills = "Skills", automation = "Automation"
+        var id: String { rawValue }
+    }
+    @ObservedObject var viewModel: OperatorViewModel
+    @State private var tab: Tab = .agents
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("AI view", selection: $tab) {
+                ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented).labelsHidden().controlSize(.small).padding(12)
+            Divider()
+            switch tab {
+            case .agents: agents
+            case .sessions: OperatorSessions(viewModel: viewModel)
+            case .board: OperatorBoard(viewModel: viewModel)
+            case .skills: OperatorSkills(viewModel: viewModel)
+            case .automation: OperatorAutomations(viewModel: viewModel, embedded: true)
+            }
+        }
+    }
+
+    private var agents: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                MonitorBotSection(title: "Running") {
+                    if viewModel.snapshot.automations.agentNames.isEmpty {
+                        Text("No running agents").cStateFont(.body).foregroundStyle(CStatePalette.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
+                    } else {
+                        ForEach(viewModel.snapshot.automations.agentNames, id: \.self) { name in
+                            HStack(spacing: 10) {
+                                Image(systemName: "terminal").foregroundStyle(CStatePalette.secondary).frame(width: 20)
+                                Text(name).cStateFont(.body, weight: .medium)
+                                Spacer()
+                                MonitorBotStatusBadge(text: "Running", state: "healthy")
+                            }.frame(minHeight: 36).padding(.horizontal, 2)
+                            Divider().padding(.leading, 32)
+                        }
+                    }
+                }
+                MonitorBotSection(title: "Sources") {
+                    if viewModel.snapshot.adapterSnapshots.isEmpty {
+                        Text(viewModel.snapshot.refreshedAt == nil ? "Scanning local sources…" : "No local sources").cStateFont(.body).foregroundStyle(CStatePalette.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
+                    }
+                    ForEach(viewModel.snapshot.adapterSnapshots, id: \.harnessID) { adapter in
+                        HStack(spacing: 10) {
+                            Image(systemName: "folder").foregroundStyle(CStatePalette.secondary).frame(width: 20)
+                            Text(adapter.harnessName).cStateFont(.body, weight: .medium)
+                            Spacer()
+                            MonitorBotStatusBadge(text: adapter.availability.displayTitle, state: adapter.availability == .available ? "healthy" : "unknown")
+                            if adapter.harnessID == "codex" && adapter.availability == .permissionRequired {
+                                Button("Connect"){viewModel.actions.connectCodex()}.buttonStyle(CStateActionButtonStyle()).controlSize(.small)
+                            }
+                        }.frame(minHeight: 36).padding(.horizontal, 2)
+                        Divider().padding(.leading, 32)
+                    }
+                }
+                if let date = viewModel.snapshot.refreshedAt {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.clockwise").cStateFont(.caption2)
+                        Text("Updated \(date, style: .relative) ago").cStateFont(.caption)
+                    }.foregroundStyle(CStatePalette.secondary)
+                }
+            }.frame(maxWidth: 900, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 20).frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+    }
 }

@@ -33,6 +33,7 @@ final class AgentDiagnosticsWindowController: NSWindowController {
 
     func show() {
         refresh()
+        CSMacTextScale.follow(window)
         window?.center()
         showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)

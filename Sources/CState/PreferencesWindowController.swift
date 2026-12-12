@@ -22,6 +22,7 @@ struct CStatePreferencesSnapshot: Equatable {
     var aggressiveLaunchBoostDemand: Double?
     var statusBarAppearance: StatusBarAppearance
     var showsDockIcon: Bool
+    var showsMenuBarIcon = true
     var remoteWorkSharingEnabled: Bool
     var remoteWorkTitlesEnabled: Bool
     var remoteWorkProjectNamesEnabled: Bool
@@ -65,6 +66,7 @@ enum CStatePreferencesMutation {
     case showsColoredStatusDots(Bool)
     case statusBarDotEmphasis(StatusBarDotEmphasis)
     case showsDockIcon(Bool)
+    case showsMenuBarIcon(Bool)
     case remoteWorkSharingEnabled(Bool)
     case remoteWorkTitlesEnabled(Bool)
     case remoteWorkProjectNamesEnabled(Bool)
@@ -88,7 +90,7 @@ final class CStatePreferencesWindowController: NSWindowController {
             showCoolingDetails: showCoolingDetails,
             showDeviceManager: showDeviceManager
         )
-        let host = NSHostingController(rootView: PreferencesWindowView(viewModel: viewModel))
+        let host = NSHostingController(rootView: PreferencesWindowView(viewModel: viewModel).modifier(CStateControls()))
         let window = NSWindow(contentViewController: host)
         window.title = "Settings · cState"
         window.styleMask = [.titled, .closable, .miniaturizable]
@@ -158,6 +160,12 @@ private final class PreferencesViewModel: ObservableObject {
 
 private struct PreferencesWindowView: View {
     @ObservedObject var viewModel: PreferencesViewModel
+    @AppStorage(CSTextSize.key) private var interfaceTextSize=0
+    @AppStorage(CSTypeface.key) private var typeface=CSTypeface.acari.rawValue
+    @AppStorage(CSContrast.key) private var increaseContrast=false
+    @AppStorage(CSMac.insetSidebarKey) private var insetSidebar=false
+    @AppStorage(CSSkillStore.enabledKey) private var skillsOn=true
+    @AppStorage(CStateDockMode.key) private var dockMode=CStateDockMode.current.rawValue
 
     var body: some View {
         TabView {
@@ -172,18 +180,36 @@ private struct PreferencesWindowView: View {
             dataTab
                 .tabItem { Label("Data & iPhone", systemImage: "iphone") }
         }
+        .tint(CStatePalette.action)
         .padding(20)
         .frame(minWidth: 560, minHeight: 530)
+        .csTypefaceRoot()
     }
 
     private var appearanceTab: some View {
         Form {
+            Section("Show cState in") {
+                Picker("Dock",selection:$dockMode){ForEach(CStateDockMode.allCases){Text($0.label).tag($0.rawValue)}}
+                    .onChange(of:dockMode){_ in CStateDock.apply()}.accessibilityLabel("Show cState in Dock")
+                Toggle("Menu bar",isOn:binding(get:{viewModel.snapshot.showsMenuBarIcon},set:{.showsMenuBarIcon($0)})).accessibilityLabel("Show cState in menu bar")
+            }
+            Section {
+                Picker("Sidebar",selection:$insetSidebar){Text("Edge to edge").tag(false);Text("Rounded panel").tag(true)}.pickerStyle(.segmented)
+            } header: {Text("Main window")} footer: {Text("Edge to edge is the standard sidebar. Rounded panel draws it with a margin, as macOS 26 does.")}
+            Section {
+                Toggle("Skills",isOn:$skillsOn)
+            } footer: {Text("Shows the Skills pane: the skills of your team, of your server and of this Mac. When this is off, cState reads no skills folder and asks no server for skills.")}
+            Section("Text and contrast") {
+                Toggle("Increase contrast",isOn:Binding(get:{increaseContrast},set:{increaseContrast=$0;CSContrast.apply()}))
+                Picker("Font",selection:$typeface){ForEach(CSTypeface.allCases){Text($0.label).tag($0.rawValue)}}
+                Picker("Text size",selection:Binding(get:{CSTextSize.clamp(interfaceTextSize)},set:{interfaceTextSize=$0})){ForEach(Array(CSTextSize.range),id:\.self){Text(CSTextSize.label($0)).tag($0)}}
+            }
             Section("Menu bar") {
                 ForEach(StatusBarIconStyle.galleryGroups) { group in
                     VStack(alignment: .leading, spacing: 8) {
                         Text(group.title)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .cStateFont(.caption)
+                            .foregroundStyle(CStatePalette.secondary)
                         LazyVGrid(
                             columns: Array(
                                 repeating: GridItem(.flexible(), spacing: 8),
@@ -232,15 +258,7 @@ private struct PreferencesWindowView: View {
                 }
             }
 
-            Section("Dock") {
-                Toggle("Show cState in the Dock", isOn: binding(
-                    get: { viewModel.snapshot.showsDockIcon },
-                    set: { .showsDockIcon($0) }
-                ))
-                Text("When off, cState stays a menu-bar app, including while Operator and Settings are open.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+
         }
         .formStyle(.grouped)
     }
@@ -252,27 +270,15 @@ private struct PreferencesWindowView: View {
         } label: {
             VStack(spacing: 5) {
                 Image(systemName: style.previewSymbolName)
-                    .font(.system(size: 17, weight: .semibold))
+                    .csSystemFont(17, .semibold)
                     .symbolRenderingMode(.hierarchical)
                 Text(style.title)
-                    .font(.caption2)
+                    .cStateFont(.caption2)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, minHeight: 50)
-            .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
-            .background(
-                isSelected ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.045),
-                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .stroke(
-                        isSelected ? Color.accentColor.opacity(0.75) : Color.clear,
-                        lineWidth: 1
-                    )
-            }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CStateActionButtonStyle(prominent:isSelected))
         .accessibilityLabel("Use \(style.title) menu bar icon")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -283,7 +289,7 @@ private struct PreferencesWindowView: View {
                 .fill(color)
                 .frame(width: 7, height: 7)
             Text(title)
-                .font(.caption)
+                .cStateFont(.caption)
         }
     }
 
@@ -314,8 +320,8 @@ private struct PreferencesWindowView: View {
                     viewModel.apply(.launchAtLogin)
                 })
                 Text("cState runs as a menu-bar app after you sign in.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .cStateFont(.caption)
+                    .foregroundStyle(CStatePalette.secondary)
             }
         }
         .formStyle(.grouped)
@@ -329,8 +335,8 @@ private struct PreferencesWindowView: View {
                     set: { .automaticAgentAwake($0) }
                 ))
                 Text("cState releases its power assertion after the last detected session ends. Manual sessions stay independent.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .cStateFont(.caption)
+                    .foregroundStyle(CStatePalette.secondary)
             }
 
             Section("Custom local triggers") {
@@ -338,8 +344,8 @@ private struct PreferencesWindowView: View {
                 TextField("When agents start", text: triggerCommandBinding(\.whenAgentsStartCommand))
                 TextField("When agents finish", text: triggerCommandBinding(\.whenAgentsFinishCommand))
                 Text("Commands run locally through zsh only when the detected session count changes between zero and non-zero. They receive event, agent-name, and session-count environment variables; no prompts or paths are passed.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .cStateFont(.caption)
+                    .foregroundStyle(CStatePalette.secondary)
             }
 
             Section("Detection") {
@@ -358,14 +364,14 @@ private struct PreferencesWindowView: View {
                     Text("15 minutes").tag(900)
                 }
                 Text("A Codex task without a local session-log update for this long is treated as idle. Shorter windows clear stale tasks sooner; longer windows tolerate quiet network waits.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .cStateFont(.caption)
+                    .foregroundStyle(CStatePalette.secondary)
                 HStack {
                     Button("Open Detection Diagnostics…") { viewModel.showDiagnostics() }
                     Spacer()
                     Text("Current local state only")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .cStateFont(.caption)
+                        .foregroundStyle(CStatePalette.secondary)
                 }
             }
         }
@@ -396,13 +402,13 @@ private struct PreferencesWindowView: View {
                             .foregroundStyle(.green)
                     }
                     Text("When this protection applies, cState immediately restores normal lid behavior and keeps only standard idle-sleep prevention if a session is active.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .cStateFont(.caption)
+                        .foregroundStyle(CStatePalette.secondary)
                     Divider()
                     Text("Lid-closed diagnostics")
-                        .font(.subheadline.weight(.semibold))
+                        .cStateFont(.subheadline,weight:.semibold)
                     Text(viewModel.snapshot.lidClosedDiagnostics)
-                        .font(.caption.monospaced())
+                        .csSystemFont(CSTypeface.size(.caption), .regular, .monospaced)
                         .textSelection(.enabled)
                         .lineLimit(8)
                     Button("Copy Lid-Closed Diagnostics") {
@@ -429,7 +435,7 @@ private struct PreferencesWindowView: View {
                                 Spacer()
                                 Text("\(Int((launchBoost * 100).rounded()))%")
                                     .monospacedDigit()
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(CStatePalette.secondary)
                             }
                             Slider(
                                 value: binding(
@@ -442,16 +448,16 @@ private struct PreferencesWindowView: View {
                         }
                     }
                     Text("Aggressive gives every qualified fan a brief launch boost, then follows the hottest live temperature every three seconds with a cubic comfort curve. At the comfort target it eases down; 15°C above it it reaches full demand again. A rise in temperature always raises demand immediately. Maximum asks every qualified fan for full demand. cState restores macOS fan control when cooling ends, temperature feedback is unreliable, macOS reports critical thermal pressure, or a verified maximum profile stays at or above 80°C for 30 seconds.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .cStateFont(.caption)
+                        .foregroundStyle(CStatePalette.secondary)
                     Button("Open Cooling Details…") { viewModel.showCoolingDetails() }
                 }
             } else {
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Direct-build safety controls", systemImage: "lock.shield")
-                        .font(.headline)
+                        .cStateFont(.headline)
                     Text("The App Store build uses standard macOS sleep prevention and cannot change lid behavior or fan control.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CStatePalette.secondary)
                 }
             }
         }
@@ -466,15 +472,15 @@ private struct PreferencesWindowView: View {
                     set: { .historyEnabled($0) }
                 ))
                 Text("History stays on this Mac. The iPhone companion receives only bounded, coarse summaries through your private iCloud database.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .cStateFont(.caption)
+                    .foregroundStyle(CStatePalette.secondary)
             }
             Section("iPhone companion") {
                 LabeledContent("Connection", value: viewModel.snapshot.companionStatus)
                 Button("Manage Macs…") { viewModel.showDeviceManager() }
                 Text("The iPhone must use the same Apple Account with iCloud enabled. A Mac must be awake, online, and running cState to receive remote actions.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .cStateFont(.caption)
+                    .foregroundStyle(CStatePalette.secondary)
             }
             Section("Operator on iPhone") {
                 Toggle("Share chats and skills", isOn: binding(
@@ -482,7 +488,7 @@ private struct PreferencesWindowView: View {
                     set: { .companionOperatorSharingEnabled($0) }
                 ))
                 Text("Board titles and skill metadata sync through your private iCloud. Chat messages and skill text are sent when you open them on iPhone.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .cStateFont(.caption).foregroundStyle(CStatePalette.secondary)
             }
             Section("Remote Work") {
                 Toggle("Share operational agent state", isOn: binding(
@@ -500,8 +506,8 @@ private struct PreferencesWindowView: View {
                 ))
                 .disabled(!viewModel.snapshot.remoteWorkSharingEnabled)
                 Text("State, timing, and harness names go through your private iCloud database. Titles and project labels are separate choices. Prompts, message text, paths, commands, files, and logs stay on this Mac.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .cStateFont(.caption)
+                    .foregroundStyle(CStatePalette.secondary)
             }
         }
         .formStyle(.grouped)

@@ -1,6 +1,6 @@
 # cState Privacy Policy
 
-**Last updated: September 10, 2026**
+**Last updated: November 1, 2026**
 
 cState does not collect personal data for the developer or sell data. The optional companion uses the user's private iCloud database for status, history, remote commands, and content the user chooses to share between their devices.
 
@@ -14,6 +14,8 @@ cState processes only the local information needed to provide its features:
 - Version 2.2.0 can save estimated power readings and coarse agent activity intervals in a local SQLite database so Insights can show history after a restart. Saving is enabled by default, can be paused in **Insights** or **Settings**, and can be deleted from either place. The database is bounded and does not contain prompts, output, file names, command lines, usernames, or serial numbers.
 
 Local information is not sent to the developer. The optional companion shares the information described below through Apple’s private iCloud storage.
+
+The Devices → This Mac disk readout uses the local volume's name, total capacity and available capacity. It does not scan file contents. This disk information is displayed locally and is not added to iCloud companion summaries or sent to MonitorBot. The app's privacy manifest declares disk-space display as its purpose.
 
 ## Data collection and tracking
 

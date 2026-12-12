@@ -9,6 +9,7 @@ module_cache_dir="${CLANG_MODULE_CACHE_PATH:-$test_dir/module-cache}"
 export CLANG_MODULE_CACHE_PATH="$module_cache_dir"
 
 mkdir -p "$test_dir" "$module_cache_dir"
+CSTATE_DEVICE_TEST_OUTPUT="${CSTATE_DEVICE_TEST_OUTPUT:-$test_dir/devices}" /bin/zsh "$script_dir/Tests/Devices/run.sh"
 
 /bin/zsh -n "$install_script"
 /bin/zsh -n "$script_dir/verify-distribution.sh"
@@ -46,6 +47,11 @@ xcrun swiftc \
   "$script_dir/Sources/CState/AgentTracker.swift" \
   "$script_dir/Sources/CState/AppDistribution.swift" \
   "$script_dir/Sources/CState/AppLinks.swift" \
+  "$script_dir/Sources/CState/MonitorBotClient.swift" \
+  "$script_dir/Sources/CState/MonitorBotView.swift" \
+  "$script_dir/Sources/CState/CStateNavigationSupport.swift" \
+  "$script_dir/Sources/CState/MonitorBotIncidentEditor.swift" \
+  "$script_dir/Sources/CState/MonitorBotIncidents.swift" \
   "$script_dir/Sources/CState/AwakeSession.swift" \
   "$script_dir/Sources/CState/CodexSessionTracker.swift" \
   "$script_dir/Sources/CState/OperatorModels.swift" \

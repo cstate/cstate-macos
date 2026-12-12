@@ -66,7 +66,7 @@ final class InsightsWindowController: NSWindowController {
     init(recorder: InsightsRecorder) {
         viewModel = InsightsViewModel(recorder: recorder)
         let content = InsightsView(viewModel: viewModel)
-        let hostingController = NSHostingController(rootView: content)
+        let hostingController = NSHostingController(rootView: content.modifier(CStateControls()))
         let window = NSWindow(contentViewController: hostingController)
         window.title = "Insights · cState"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
@@ -99,8 +99,8 @@ struct InsightsView: View {
             Divider()
             HStack(spacing: 10) {
                 Label("View", systemImage: "chart.xyaxis.line")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .cStateFont(.subheadline,weight:.semibold)
+                    .foregroundStyle(CStatePalette.secondary)
                 Picker("View", selection: $viewModel.tab) {
                     ForEach(InsightsTab.allCases) { tab in
                         Text(tab.title).tag(tab)
@@ -145,9 +145,9 @@ struct InsightsView: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Insights")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .csSystemFont(28, .bold, .rounded)
                 Text("A quiet view of what happened while work ran.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CStatePalette.secondary)
             }
             Spacer()
             Menu {
@@ -165,7 +165,7 @@ struct InsightsView: View {
                 }
             } label: {
                 Label(viewModel.range.title, systemImage: "calendar")
-                    .font(.subheadline.weight(.semibold))
+                    .cStateFont(.subheadline,weight:.semibold)
             }
             .menuStyle(.borderedButton)
             .fixedSize()
@@ -200,15 +200,15 @@ private struct EnergyInsightsView: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Energy use")
-                        .font(.title3.weight(.bold))
+                        .cStateFont(.title3,weight:.bold)
                     Text("Estimated power drawn by this Mac")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .cStateFont(.subheadline)
+                        .foregroundStyle(CStatePalette.secondary)
                 }
                 Spacer()
                 Text(updatedText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .cStateFont(.caption)
+                    .foregroundStyle(CStatePalette.secondary)
             }
 
             LazyVGrid(
@@ -241,11 +241,11 @@ private struct EnergyInsightsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("Power over time")
-                        .font(.headline)
+                        .cStateFont(.headline)
                     Spacer()
                     Text("Watts")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .cStateFont(.caption,weight:.medium)
+                        .foregroundStyle(CStatePalette.secondary)
                 }
 
                 if plottedPoints.isEmpty {
@@ -337,14 +337,14 @@ private struct EnergyInsightsView: View {
                             Text("\(Int(focusedPoint.watts.rounded())) W")
                                 .fontWeight(.semibold)
                         }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .cStateFont(.caption)
+                        .foregroundStyle(CStatePalette.secondary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
                         .background(.quaternary.opacity(0.55), in: Capsule())
                     } else {
                         Text("Hover or click the chart to inspect a reading")
-                            .font(.caption)
+                            .cStateFont(.caption)
                             .foregroundStyle(.tertiary)
                     }
                 }
@@ -354,7 +354,7 @@ private struct EnergyInsightsView: View {
 
             if let historyError = viewModel.snapshot.historyError {
                 Label(historyError, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
+                    .cStateFont(.caption)
                     .foregroundStyle(.orange)
                     .textSelection(.enabled)
             }
@@ -398,16 +398,16 @@ private struct EnergyInsightsView: View {
                 )
                 .toggleStyle(.checkbox)
                 Text(storageText)
-                    .foregroundStyle(.secondary)
-                    .font(.caption)
+                    .foregroundStyle(CStatePalette.secondary)
+                    .cStateFont(.caption)
             }
             Spacer()
             Button("Delete History…") {
                 viewModel.showingDeleteConfirmation = true
             }
-            .buttonStyle(.link)
+            .buttonStyle(CStateActionButtonStyle())
         }
-        .font(.caption)
+        .cStateFont(.caption)
         .padding(.horizontal, 4)
         .padding(.top, 2)
     }
@@ -427,18 +427,18 @@ private struct EnergyInsightsView: View {
     ) -> some View {
         HStack(spacing: 10) {
             Image(systemName: systemImage)
-                .font(.headline)
+                .cStateFont(.headline)
                 .foregroundStyle(tint)
                 .frame(width: 26, height: 26)
                 .background(tint.opacity(0.12), in: Circle())
             VStack(alignment: .leading, spacing: 2) {
                 Text(title.uppercased())
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .cStateFont(.caption2,weight:.medium)
+                    .foregroundStyle(CStatePalette.secondary)
                 Text(value)
-                    .font(.system(.body, design: .rounded).weight(.bold))
+                    .csSystemFont(CSTypeface.size(.body), .bold, .rounded)
                 Text(detail)
-                    .font(.caption2)
+                    .cStateFont(.caption2)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
             }
@@ -501,10 +501,10 @@ private struct AgentInsightsView: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Agent activity")
-                        .font(.title3.weight(.bold))
+                        .cStateFont(.title3,weight:.bold)
                     Text("Overnight sessions · prompts and file paths stay local")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .cStateFont(.subheadline)
+                        .foregroundStyle(CStatePalette.secondary)
                 }
                 Spacer()
                 Picker("Agent", selection: $selectedAgentID) {
@@ -517,10 +517,10 @@ private struct AgentInsightsView: View {
                 .frame(width: 150)
                 VStack(alignment: .trailing, spacing: 3) {
                     Text(summaryText)
-                        .font(.subheadline.weight(.semibold))
+                        .cStateFont(.subheadline,weight:.semibold)
                     Text("18:00–12:00 local time")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .cStateFont(.caption)
+                        .foregroundStyle(CStatePalette.secondary)
                 }
             }
 
@@ -545,8 +545,8 @@ private struct AgentInsightsView: View {
                 legend(color: .orange, title: "Running")
                 Spacer()
                 Text("Hover or click a segment")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .cStateFont(.caption)
+                    .foregroundStyle(CStatePalette.secondary)
             }
 
             if intervals.isEmpty {
@@ -617,16 +617,16 @@ private struct AgentInsightsView: View {
                         .foregroundStyle(focusedInterval.state == .running ? Color.orange : Color.accentColor)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(focusedInterval.agentName)
-                            .font(.subheadline.weight(.semibold))
+                            .cStateFont(.subheadline,weight:.semibold)
                         Text(intervalDetail(focusedInterval))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .cStateFont(.caption)
+                            .foregroundStyle(CStatePalette.secondary)
                     }
                     Spacer()
                     Button("Clear") {
                         focusedIntervalID = nil
                     }
-                    .buttonStyle(.link)
+                    .buttonStyle(CStateActionButtonStyle())
                 }
                 .padding(12)
                 .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -636,8 +636,8 @@ private struct AgentInsightsView: View {
                 Image(systemName: "info.circle")
                 Text("Running intervals are still active. A quiet gap means the tracker did not observe an agent, not that work definitely stopped.")
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .cStateFont(.caption)
+            .foregroundStyle(CStatePalette.secondary)
         }
         .padding(22)
     }
@@ -667,10 +667,10 @@ private struct AgentInsightsView: View {
                 .foregroundStyle(tint)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title.uppercased())
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .cStateFont(.caption2,weight:.medium)
+                    .foregroundStyle(CStatePalette.secondary)
                 Text(value)
-                    .font(.system(.body, design: .rounded).weight(.bold))
+                    .csSystemFont(CSTypeface.size(.body), .bold, .rounded)
             }
         }
         .padding(.horizontal, 12)
@@ -685,8 +685,8 @@ private struct AgentInsightsView: View {
                 .frame(width: 8, height: 8)
             Text(title)
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
+        .cStateFont(.caption)
+        .foregroundStyle(CStatePalette.secondary)
     }
 
     private func intervalID(
@@ -726,13 +726,13 @@ private struct EmptyInsightsState: View {
     var body: some View {
         VStack(spacing: 10) {
             Image(systemName: symbol)
-                .font(.system(size: 30))
-                .foregroundStyle(.secondary)
+                .csSystemFont(30)
+                .foregroundStyle(CStatePalette.secondary)
             Text(title)
-                .font(.headline)
+                .cStateFont(.headline)
             Text(message)
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .cStateFont(.callout)
+                .foregroundStyle(CStatePalette.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 390)
         }

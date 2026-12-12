@@ -65,7 +65,7 @@ final class OperatorStore {
         ).first ?? FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support", isDirectory: true)
         return root
-            .appendingPathComponent("cState", isDirectory: true)
+            .appendingPathComponent(CStateSupportDirectory.name, isDirectory: true)
             .appendingPathComponent(defaultDatabaseName)
     }
 
