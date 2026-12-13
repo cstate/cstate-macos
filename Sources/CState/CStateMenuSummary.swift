@@ -16,6 +16,9 @@ struct CStateMenuSummary {
     let currentShifts:[MonitorBotShift]
 
     init(connection:MonitorBotConnection?,snapshot:MonitorBotSnapshot?,page:MonitorBotPublicPage?,checkedAt:Date?,error:String?,networkOffline:Bool,thermalWarning:Bool,now:Date=Date()) {
+        // Without a status page the menu reports this Mac only. A saved connection is not read.
+        let local=UserDefaults.standard.string(forKey:"csSourceV1")==CSStore.localID
+        let connection=local ? nil:connection,snapshot=local ? nil:snapshot,page=local ? nil:page,error=local ? nil:error
         var attention:[Attention]=[]
         if networkOffline {attention.append(.init(title:"This Mac is offline",destination:.thisMac))}
         if thermalWarning {attention.append(.init(title:"This Mac is running hot",destination:.thisMac))}
@@ -27,12 +30,13 @@ struct CStateMenuSummary {
             attention.append(.init(title:"Status page · "+page.summaryStatus.capitalized,destination:.overview))
         }
         items=attention
-        connectionTitle=connection?.name ?? "No status page connected"
+        connectionTitle=local ? "Local only · No status page":connection?.name ?? "No status page connected"
         let stale=checkedAt.map{now.timeIntervalSince($0)>90} ?? true
         let unknownMonitor=snapshot?.monitors.contains{!$0.paused && ($0.unknown==true || $0.last==nil)} ?? false
         let unknownPage=page?.summaryStatus.lowercased()=="unknown"
-        isUncertain=connection==nil || error != nil || stale || (snapshot==nil && page==nil) || unknownMonitor || unknownPage
+        isUncertain = !local && (connection==nil || error != nil || stale || (snapshot==nil && page==nil) || unknownMonitor || unknownPage)
         if !attention.isEmpty {title=attention.count==1 ? "1 item needs attention":"\(attention.count) items need attention"}
+        else if local {title="Nothing needs attention"}
         else if connection==nil {title="Connect a status page…"}
         else if error != nil {title="Status unavailable · Retry"}
         else if checkedAt==nil {title="Checking status…"}
@@ -41,7 +45,7 @@ struct CStateMenuSummary {
         else if unknownMonitor || unknownPage {title="Some status is unknown"}
         else {title="Nothing needs attention"}
         if connection==nil {
-            currentShifts=[];onCall=false;personalTitle="Not connected"
+            currentShifts=[];onCall=false;personalTitle=local ? "Local only":"Not connected"
         } else if stale || error != nil {
             currentShifts=[];onCall=false;personalTitle="Status unavailable"
         } else if let member=snapshot?.status.principal?.memberId {

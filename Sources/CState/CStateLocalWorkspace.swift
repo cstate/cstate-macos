@@ -25,7 +25,45 @@ final class CStateLocalWorkspaceModel: ObservableObject {
 
     func refresh(_ destination: CStateLocalWorkspace) {
         if destination == .ai { operatorModel.refresh() }
+        else if destination == .inbox { operatorModel.refresh(); reloadInbox() }
         else { refreshDevice() }
+    }
+
+    // MARK: Inbox of this Mac
+
+    /// Files that an iPhone or iPad sent to this Mac.
+    @Published private(set) var received: [RemoteContextInboxItem] = []
+    @Published var inboxNote: String?
+    private let remoteInbox = RemoteContextInbox()
+
+    /// Codex chats that stopped and need the person: a question, a failed turn or a usage limit. Older than three days is history, not inbox.
+    var waitingThreads: [CodexThreadMirror] {
+        let now = operatorModel.snapshot.refreshedAt ?? Date()
+        return operatorModel.snapshot.codexThreads
+            .filter { !$0.isArchived && now.timeIntervalSince($0.updatedAt) < 3 * 86_400 && [.waiting, .blocked, .failed, .rateLimited, .reviewReady].contains($0.remoteWorkState(now: now)) }
+            .sorted { $0.updatedAt > $1.updatedAt }
+    }
+    func reloadInbox() {
+        received = remoteInbox.items()
+        CSLocalInbox.shared.count = waitingThreads.count + received.count
+    }
+    func reveal(_ item: RemoteContextInboxItem) { NSWorkspace.shared.activateFileViewerSelecting([item.fileURL]) }
+    func place(_ item: RemoteContextInboxItem) {
+        let panel = NSOpenPanel()
+        panel.title = "Copy to a folder"; panel.message = "Choose the folder that gets a copy of this file."; panel.prompt = "Copy"
+        panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let directory = panel.url else { return }
+        let scoped = directory.startAccessingSecurityScopedResource()
+        defer { if scoped { directory.stopAccessingSecurityScopedResource() } }
+        do {
+            let copy = try remoteInbox.place(item, in: directory)
+            inboxNote = "Copied \(copy.lastPathComponent)"
+            NSWorkspace.shared.activateFileViewerSelecting([copy])
+        } catch { inboxNote = (error as? LocalizedError)?.errorDescription ?? "The file was not copied." }
+    }
+    func remove(_ item: RemoteContextInboxItem) {
+        do { try remoteInbox.remove(item); inboxNote = nil } catch { inboxNote = (error as? LocalizedError)?.errorDescription ?? "The file was not removed." }
+        reloadInbox()
     }
 
     func refreshDevice() { device = deviceProvider() }
@@ -55,6 +93,8 @@ struct CStateLocalWorkspaceView: View {
             }
         case .thisMac:
             CStateThisMacView(model: model)
+        case .inbox:
+            CStateLocalInbox(model: model, viewModel: model.operatorModel)
         }
     }
 }
@@ -67,6 +107,7 @@ private struct CStateThisMacView: View {
             VStack(alignment: .leading, spacing: 22) {
                 if let data = model.device {
                     Text(data.machine.name).cStateFont(.body, weight: .medium)
+                    CStateMacControls(viewModel: model.operatorModel)
                     MonitorBotSection(title: "Activity") {
                         CStateDeviceMetric(title: "CPU", icon: "cpu", percent: data.load.cpuPercent, kind: .cpu)
                         CStateDeviceMetric(title: "Memory", icon: "memory", percent: data.load.memoryPercent, kind: .memory, detail: memoryValue(data.load))

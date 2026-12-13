@@ -1603,12 +1603,12 @@ private func formatByteCount(_ value: Int64) -> String {
     ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
 }
 
-private func formatDuration(_ seconds: TimeInterval) -> String {
+func formatDuration(_ seconds: TimeInterval) -> String {
     let total = max(0, Int(seconds))
     return total >= 3_600 ? "\(total / 3_600)h \((total % 3_600) / 60)m" : "\(total / 60)m"
 }
 
-private func lastActivityText(_ session: OperatorSession) -> String {
+func lastActivityText(_ session: OperatorSession) -> String {
     let date = session.lastActivityAt ?? session.endedAt ?? session.startedAt
     let seconds = max(0, Date().timeIntervalSince(date))
     if seconds < 60 { return "now" }
@@ -1617,82 +1617,11 @@ private func lastActivityText(_ session: OperatorSession) -> String {
     return "\(Int(seconds / 86_400))d ago"
 }
 
-private func relativeTime(_ date: Date) -> String {
+func relativeTime(_ date: Date) -> String {
     guard date != .distantPast else { return "—" }
     let seconds = max(0, Date().timeIntervalSince(date))
     if seconds < 60 { return "now" }
     if seconds < 3_600 { return "\(Int(seconds / 60))m" }
     if seconds < 86_400 { return "\(Int(seconds / 3_600))h" }
     return "\(Int(seconds / 86_400))d"
-}
-
-// Embeds the existing local tools in cState's main workspace without another sidebar.
-struct OperatorAIWorkspace: View {
-    private enum Tab: String, CaseIterable, Identifiable {
-        case agents = "Agents", sessions = "Sessions", board = "Board", skills = "Skills", automation = "Automation"
-        var id: String { rawValue }
-    }
-    @ObservedObject var viewModel: OperatorViewModel
-    @State private var tab: Tab = .agents
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Picker("AI view", selection: $tab) {
-                ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
-            }.csSegmented().labelsHidden().controlSize(.small).padding(.horizontal, CSMac.margin).padding(.vertical, 12)
-            Divider()
-            switch tab {
-            case .agents: agents
-            case .sessions: OperatorSessions(viewModel: viewModel)
-            case .board: OperatorBoard(viewModel: viewModel)
-            case .skills: OperatorSkills(viewModel: viewModel)
-            case .automation: OperatorAutomations(viewModel: viewModel, embedded: true)
-            }
-        }
-    }
-
-    private var agents: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                MonitorBotSection(title: "Running") {
-                    if viewModel.snapshot.automations.agentNames.isEmpty {
-                        Text("No running agents").cStateFont(.body).foregroundStyle(CStatePalette.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
-                    } else {
-                        ForEach(viewModel.snapshot.automations.agentNames, id: \.self) { name in
-                            HStack(spacing: 10) {
-                                Image(systemName: "terminal").foregroundStyle(CStatePalette.secondary).frame(width: 20)
-                                Text(name).cStateFont(.body, weight: .medium)
-                                Spacer()
-                                MonitorBotStatusBadge(text: "Running", state: "healthy")
-                            }.frame(minHeight: 36).padding(.horizontal, 2)
-                            Divider().padding(.leading, 32)
-                        }
-                    }
-                }
-                MonitorBotSection(title: "Sources") {
-                    if viewModel.snapshot.adapterSnapshots.isEmpty {
-                        Text(viewModel.snapshot.refreshedAt == nil ? "Scanning local sources…" : "No local sources").cStateFont(.body).foregroundStyle(CStatePalette.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
-                    }
-                    ForEach(viewModel.snapshot.adapterSnapshots, id: \.harnessID) { adapter in
-                        HStack(spacing: 10) {
-                            Image(systemName: "folder").foregroundStyle(CStatePalette.secondary).frame(width: 20)
-                            Text(adapter.harnessName).cStateFont(.body, weight: .medium)
-                            Spacer()
-                            MonitorBotStatusBadge(text: adapter.availability.displayTitle, state: adapter.availability == .available ? "healthy" : "unknown")
-                            if adapter.harnessID == "codex" && adapter.availability == .permissionRequired {
-                                Button("Connect"){viewModel.actions.connectCodex()}.buttonStyle(CStateActionButtonStyle()).controlSize(.small)
-                            }
-                        }.frame(minHeight: 36).padding(.horizontal, 2)
-                        Divider().padding(.leading, 32)
-                    }
-                }
-                if let date = viewModel.snapshot.refreshedAt {
-                    HStack(spacing: 5) {
-                        Image(systemName: "arrow.clockwise").cStateFont(.caption2)
-                        Text("Updated \(date, style: .relative) ago").cStateFont(.caption)
-                    }.foregroundStyle(CStatePalette.secondary)
-                }
-            }.frame(maxWidth: 900, alignment: .leading).padding(.horizontal, CSMac.margin).padding(.vertical, 20).frame(maxWidth: .infinity, alignment: .topLeading)
-        }
-    }
 }
