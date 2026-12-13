@@ -111,7 +111,7 @@ struct MonitorBotIncidentEditor: View {
                         }
                         if affectsStatus {
                             ViewThatFits(in: .horizontal) {
-                                HStack(spacing: 8) { Text("Severity").cStateFont(.body).frame(width: 64, alignment: .leading); severityPicker.pickerStyle(.segmented).frame(width: 360, alignment: .leading) }.fixedSize(horizontal: true, vertical: false)
+                                HStack(spacing: 8) { Text("Severity").cStateFont(.body).frame(width: 64, alignment: .leading); severityPicker.csSegmented().frame(width: 360, alignment: .leading) }.fixedSize(horizontal: true, vertical: false)
                                 HStack(spacing: 8) { Text("Severity").cStateFont(.body).frame(width: 64, alignment: .leading); severityPicker.pickerStyle(.menu) }
                             }
                         }
@@ -367,7 +367,7 @@ private struct MonitorBotMarkdownEditor: View {
             HStack {
                 Text("Update").cStateFont(.subheadline, weight: .semibold)
                 Spacer()
-                Picker("Editor mode", selection: $preview) { Text("Write").tag(false); Text("Preview").tag(true) }.labelsHidden().pickerStyle(.segmented).controlSize(.large).frame(width: 140, height: formatTarget)
+                Picker("Editor mode", selection: $preview) { Text("Write").tag(false); Text("Preview").tag(true) }.labelsHidden().csSegmented().controlSize(.large).frame(width: 140, height: formatTarget)
             }
             VStack(spacing: 0) {
                 HStack(spacing: 8) {

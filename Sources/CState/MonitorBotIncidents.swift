@@ -49,7 +49,7 @@ struct MonitorBotIncidents: View {
             HStack {
                 Picker("Incident state", selection: $filter.state) {
                     Text("All").tag("all"); Text("Active").tag("active"); Text("Resolved").tag("completed"); Text("Archived").tag("archived")
-                }.labelsHidden().pickerStyle(.segmented).controlSize(.large).frame(maxWidth: 400, minHeight: controlHeight, alignment: .leading)
+                }.labelsHidden().csSegmented().controlSize(.large).frame(maxWidth: 400, minHeight: controlHeight, alignment: .leading)
                 Spacer(minLength: 0)
             }
             HStack {

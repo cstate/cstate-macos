@@ -51,7 +51,7 @@ struct CStateLocalWorkspaceView: View {
                     }
                 }
                 .buttonStyle(MonitorBotRowStyle())
-                .padding(.horizontal, 12).padding(.vertical, 20)
+                .padding(.horizontal, CSMac.margin).padding(.vertical, 20)
             }
         case .thisMac:
             CStateThisMacView(model: model)
@@ -112,7 +112,7 @@ private struct CStateThisMacView: View {
                 }
             }
             .frame(maxWidth: 900, alignment: .leading)
-            .padding(.horizontal, 12).padding(.vertical, 20)
+            .padding(.horizontal, CSMac.margin).padding(.vertical, 20)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .task {

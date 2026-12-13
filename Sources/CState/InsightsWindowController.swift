@@ -106,7 +106,7 @@ struct InsightsView: View {
                         Text(tab.title).tag(tab)
                     }
                 }
-                .pickerStyle(.segmented)
+                .csSegmented()
                 .labelsHidden()
                 .help("Choose the activity you want to inspect")
                 Spacer()

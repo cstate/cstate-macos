@@ -1116,7 +1116,7 @@ private struct OperatorSessions: View {
                         Text(scope.rawValue).tag(scope)
                     }
                 }
-                .pickerStyle(.segmented)
+                .csSegmented()
                 .frame(width: 180)
                 Spacer()
                 Text(viewModel.sessionScope == .live ? "Live local work" : "Latest local sessions")
@@ -1639,7 +1639,7 @@ struct OperatorAIWorkspace: View {
         VStack(spacing: 0) {
             Picker("AI view", selection: $tab) {
                 ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).labelsHidden().controlSize(.small).padding(12)
+            }.csSegmented().labelsHidden().controlSize(.small).padding(.horizontal, CSMac.margin).padding(.vertical, 12)
             Divider()
             switch tab {
             case .agents: agents
@@ -1692,7 +1692,7 @@ struct OperatorAIWorkspace: View {
                         Text("Updated \(date, style: .relative) ago").cStateFont(.caption)
                     }.foregroundStyle(CStatePalette.secondary)
                 }
-            }.frame(maxWidth: 900, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 20).frame(maxWidth: .infinity, alignment: .topLeading)
+            }.frame(maxWidth: 900, alignment: .leading).padding(.horizontal, CSMac.margin).padding(.vertical, 20).frame(maxWidth: .infinity, alignment: .topLeading)
         }
     }
 }

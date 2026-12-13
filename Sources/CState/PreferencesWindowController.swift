@@ -194,7 +194,7 @@ private struct PreferencesWindowView: View {
                 Toggle("Menu bar",isOn:binding(get:{viewModel.snapshot.showsMenuBarIcon},set:{.showsMenuBarIcon($0)})).accessibilityLabel("Show cState in menu bar")
             }
             Section {
-                Picker("Sidebar",selection:$insetSidebar){Text("Edge to edge").tag(false);Text("Rounded panel").tag(true)}.pickerStyle(.segmented)
+                Picker("Sidebar",selection:$insetSidebar){Text("Edge to edge").tag(false);Text("Rounded panel").tag(true)}.csSegmented()
             } header: {Text("Main window")} footer: {Text("Edge to edge is the standard sidebar. Rounded panel draws it with a margin, as macOS 26 does.")}
             Section {
                 Toggle("Skills",isOn:$skillsOn)
@@ -232,7 +232,7 @@ private struct PreferencesWindowView: View {
                         Text(scale.title).tag(scale)
                     }
                 }
-                .pickerStyle(.segmented)
+                .csSegmented()
             }
 
             Section("Status dots") {
@@ -248,7 +248,7 @@ private struct PreferencesWindowView: View {
                         Text(emphasis.title).tag(emphasis)
                     }
                 }
-                .pickerStyle(.segmented)
+                .csSegmented()
                 .disabled(!viewModel.snapshot.statusBarAppearance.showsColoredStatusDots)
 
                 HStack(spacing: 14) {

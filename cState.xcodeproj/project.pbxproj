@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		02FA44A91C64DB4B4FA20FEA /* CSSkills.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4FF8613CF4A110B1C84964C /* CSSkills.swift */; };
 		0749A85B7D14F7930AE67C13 /* OperatorModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 771EBA631FBD382DF81DB1B7 /* OperatorModels.swift */; };
 		083BD2CA0FFCCF7F79D7059C /* InsightsRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC906306EA14EA3773108633 /* InsightsRecorder.swift */; };
 		09F66E069A93A7022DD4ED10 /* AgentTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBE921C1D68C21F5C1010495 /* AgentTracker.swift */; };
@@ -31,6 +32,7 @@
 		3B89E613EE2EF33773B0B18F /* ApplicationMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EDB9E9F8A7408313A4DE36E /* ApplicationMenu.swift */; };
 		3C70CFDC4982DE82B9B0B5BE /* FanHelperMessages.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2BE4FEAEE5C66D93E0FD6DA /* FanHelperMessages.swift */; };
 		3D1DEAFE57C8AC79CC8A6136 /* PowerHelperClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DC837A39030F9127C50A105 /* PowerHelperClient.swift */; };
+		3F1C18186B30FAF17D55C893 /* CSPhoneSkills.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9BC111844093880C94BC532 /* CSPhoneSkills.swift */; };
 		40D9D25E9F3C097E32AC21A2 /* CoolingTelemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEA0BFC65E8397E6F4320224 /* CoolingTelemetry.swift */; };
 		4173FA75353BD35906DD6A4F /* AgentDiagnosticsWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67570EBDD94B871E8C8F1EDD /* AgentDiagnosticsWindowController.swift */; };
 		421AF662265BB45CC7EA76BB /* CompanionLiveActivityModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 892FB0D9A5CB5A357462D1B8 /* CompanionLiveActivityModels.swift */; };
@@ -58,6 +60,7 @@
 		6CE009E967A3E99831DE0361 /* OperatorStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D92AE70371D702BB23A06670 /* OperatorStore.swift */; };
 		6EA1E7735B1787ECEA1C8EA8 /* CSPhoneDevices.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8BE8BE7D7AA7AC855B0F9B7 /* CSPhoneDevices.swift */; };
 		6EEF6F1164CEF758D8AE7513 /* AtkinsonHyperlegibleNext-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = B6C0017A164572F4FBACE8C0 /* AtkinsonHyperlegibleNext-OFL.txt */; };
+		6F2321CDD3E5610824E01B0A /* CSMacSkills.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BB561F6F68DCAC70E490162 /* CSMacSkills.swift */; };
 		6FEDAC0B0AC1AF58AB5BDC48 /* CSSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = D19B656CEEC38E2A0122DDA3 /* CSSummary.swift */; };
 		7207EF38570AFC0A23FDA56F /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = C735EF51A5801245EA30B000 /* main.swift */; };
 		722C6506BBC158F2C02F5C4D /* CoolingDetailsWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B31619D7625506B7C177C472 /* CoolingDetailsWindowController.swift */; };
@@ -186,6 +189,7 @@
 		716911AE91F86B9B710EA02B /* DisplayPowerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayPowerController.swift; sourceTree = "<group>"; };
 		771EBA631FBD382DF81DB1B7 /* OperatorModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperatorModels.swift; sourceTree = "<group>"; };
 		79A358FAEC86C53D7C71CBDB /* CSModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSModel.swift; sourceTree = "<group>"; };
+		7BB561F6F68DCAC70E490162 /* CSMacSkills.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSMacSkills.swift; sourceTree = "<group>"; };
 		7CB9AFE84FB3E735E83C731A /* HistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryStore.swift; sourceTree = "<group>"; };
 		8129B7504A261FA0D757C650 /* SSHPostQuantumHotfix.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHPostQuantumHotfix.swift; sourceTree = "<group>"; };
 		8133B9E9C6DBA6E2310F644B /* CStateMenuSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CStateMenuSummary.swift; sourceTree = "<group>"; };
@@ -231,6 +235,7 @@
 		CA36A01803D42DF572FA8F2E /* RemoteContextInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteContextInbox.swift; sourceTree = "<group>"; };
 		D19B656CEEC38E2A0122DDA3 /* CSSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSSummary.swift; sourceTree = "<group>"; };
 		D245A4B7C9FEBB783E837DD5 /* CompanionOperatorRequestHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionOperatorRequestHandler.swift; sourceTree = "<group>"; };
+		D4FF8613CF4A110B1C84964C /* CSSkills.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSSkills.swift; sourceTree = "<group>"; };
 		D51EC608F1DFCB2A48FDE79D /* OperatorWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperatorWindowController.swift; sourceTree = "<group>"; };
 		D8FEA355CB069E20DD3C70B2 /* CStatePreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CStatePreferences.swift; sourceTree = "<group>"; };
 		D92AE70371D702BB23A06670 /* OperatorStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperatorStore.swift; sourceTree = "<group>"; };
@@ -247,6 +252,7 @@
 		F2CA570EAD003FF93DCE6B30 /* HermesSessionTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesSessionTracker.swift; sourceTree = "<group>"; };
 		F6428F4396538B038C057BB0 /* CStateDeviceReadouts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CStateDeviceReadouts.swift; sourceTree = "<group>"; };
 		F8BE8BE7D7AA7AC855B0F9B7 /* CSPhoneDevices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSPhoneDevices.swift; sourceTree = "<group>"; };
+		F9BC111844093880C94BC532 /* CSPhoneSkills.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSPhoneSkills.swift; sourceTree = "<group>"; };
 		FE40D49BA1B441E967A85CAF /* EnergyTelemetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnergyTelemetry.swift; sourceTree = "<group>"; };
 		FEE001F1EFCAAC70FCC3A3D6 /* MonitorBotView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorBotView.swift; sourceTree = "<group>"; };
 		FFACAF8B7D98FE21F5B64130 /* CSPhoneRoot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSPhoneRoot.swift; sourceTree = "<group>"; };
@@ -412,11 +418,14 @@
 				B38CFC6DB7C2B377A3552942 /* CSKit.swift */,
 				EE84BE47B8E31741C9B42032 /* CSMacKit.swift */,
 				173E91EFBA6E69FC3F78BC72 /* CSMacScreens.swift */,
+				7BB561F6F68DCAC70E490162 /* CSMacSkills.swift */,
 				79A358FAEC86C53D7C71CBDB /* CSModel.swift */,
 				F8BE8BE7D7AA7AC855B0F9B7 /* CSPhoneDevices.swift */,
 				FFACAF8B7D98FE21F5B64130 /* CSPhoneRoot.swift */,
 				951ABD31C23D21FD8C43373B /* CSPhoneScreens.swift */,
+				F9BC111844093880C94BC532 /* CSPhoneSkills.swift */,
 				A73B3B4CD6D908380C92D010 /* CSSheets.swift */,
+				D4FF8613CF4A110B1C84964C /* CSSkills.swift */,
 				DFC20C273D07FD2F4CE3B476 /* CSStore.swift */,
 				D19B656CEEC38E2A0122DDA3 /* CSSummary.swift */,
 				0FD01438835E57A1EDF12441 /* CSSystem.swift */,
@@ -582,11 +591,14 @@
 				39C35F3CA0D4C31B10349D3A /* CSKit.swift in Sources */,
 				77739C68B2C3000008C2CC95 /* CSMacKit.swift in Sources */,
 				3A393C62AC76C81E3E26AC32 /* CSMacScreens.swift in Sources */,
+				6F2321CDD3E5610824E01B0A /* CSMacSkills.swift in Sources */,
 				E23DAE67134CC52FB88B0517 /* CSModel.swift in Sources */,
 				6EA1E7735B1787ECEA1C8EA8 /* CSPhoneDevices.swift in Sources */,
 				59542BD24D822BD9C436096A /* CSPhoneRoot.swift in Sources */,
 				95A41CFC51E68C21D36D968D /* CSPhoneScreens.swift in Sources */,
+				3F1C18186B30FAF17D55C893 /* CSPhoneSkills.swift in Sources */,
 				E61A4DFDEBF371BB1C01083F /* CSSheets.swift in Sources */,
+				02FA44A91C64DB4B4FA20FEA /* CSSkills.swift in Sources */,
 				0C5DD85C187488F81DD3D761 /* CSStore.swift in Sources */,
 				6FEDAC0B0AC1AF58AB5BDC48 /* CSSummary.swift in Sources */,
 				8E283313286825CAFE73FCE4 /* CSSystem.swift in Sources */,
@@ -683,7 +695,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 40;
+				CURRENT_PROJECT_VERSION = 41;
 				DEVELOPMENT_TEAM = C43F5MKJF2;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -693,7 +705,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 2.4.2;
+				MARKETING_VERSION = 2.5.0;
 				OTHER_LDFLAGS = "-lsqlite3";
 				OTHER_SWIFT_FLAGS = "$(inherited) -parse-as-library";
 				PRODUCT_BUNDLE_IDENTIFIER = com.uncascade.cstate.macos;
@@ -774,7 +786,7 @@
 				CODE_SIGN_ENTITLEMENTS = AppStore/Widgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 40;
+				CURRENT_PROJECT_VERSION = 41;
 				DEVELOPMENT_TEAM = C43F5MKJF2;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -786,7 +798,7 @@
 					"@executable_path/../../../../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.4.2;
+				MARKETING_VERSION = 2.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.uncascade.cstate.macos.widgets;
 				PRODUCT_MODULE_NAME = cStateWidgets;
 				PRODUCT_NAME = "cState Widgets";
@@ -860,7 +872,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 40;
+				CURRENT_PROJECT_VERSION = 41;
 				DEVELOPMENT_TEAM = C43F5MKJF2;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -870,7 +882,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 2.4.2;
+				MARKETING_VERSION = 2.5.0;
 				OTHER_LDFLAGS = "-lsqlite3";
 				OTHER_SWIFT_FLAGS = "$(inherited) -parse-as-library";
 				PRODUCT_BUNDLE_IDENTIFIER = com.uncascade.cstate.macos;
@@ -887,7 +899,7 @@
 				CODE_SIGN_ENTITLEMENTS = AppStore/Widgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 40;
+				CURRENT_PROJECT_VERSION = 41;
 				DEVELOPMENT_TEAM = C43F5MKJF2;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -899,7 +911,7 @@
 					"@executable_path/../../../../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.4.2;
+				MARKETING_VERSION = 2.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.uncascade.cstate.macos.widgets;
 				PRODUCT_MODULE_NAME = cStateWidgets;
 				PRODUCT_NAME = "cState Widgets";

@@ -1,63 +1,54 @@
 {
   "colors": [
     {
+      "idiom": "universal",
       "color": {
         "color-space": "srgb",
         "components": {
-          "alpha": "1.000",
           "red": "0.952941",
           "green": "0.419608",
-          "blue": "0.196078"
+          "blue": "0.196078",
+          "alpha": "1.000000"
         }
-      },
-      "idiom": "universal"
+      }
     },
     {
-      "color": {
-        "color-space": "srgb",
-        "components": {
-          "alpha": "1.000",
-          "red": "0.952941",
-          "green": "0.419608",
-          "blue": "0.196078"
-        }
-      },
       "idiom": "universal",
       "appearances": [
         {
           "appearance": "luminosity",
           "value": "dark"
         }
-      ]
-    },
-    {
+      ],
       "color": {
         "color-space": "srgb",
         "components": {
-          "alpha": "1.000",
-          "red": "0.733333",
-          "green": "0.243137",
-          "blue": "0.086275"
+          "red": "0.952941",
+          "green": "0.419608",
+          "blue": "0.196078",
+          "alpha": "1.000000"
         }
-      },
+      }
+    },
+    {
       "idiom": "universal",
       "appearances": [
         {
           "appearance": "contrast",
           "value": "high"
         }
-      ]
-    },
-    {
+      ],
       "color": {
         "color-space": "srgb",
         "components": {
-          "alpha": "1.000",
           "red": "0.733333",
           "green": "0.243137",
-          "blue": "0.086275"
+          "blue": "0.086275",
+          "alpha": "1.000000"
         }
-      },
+      }
+    },
+    {
       "idiom": "universal",
       "appearances": [
         {
@@ -68,7 +59,16 @@
           "appearance": "contrast",
           "value": "high"
         }
-      ]
+      ],
+      "color": {
+        "color-space": "srgb",
+        "components": {
+          "red": "1.000000",
+          "green": "0.666667",
+          "blue": "0.525490",
+          "alpha": "1.000000"
+        }
+      }
     }
   ],
   "info": {
