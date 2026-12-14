@@ -1224,7 +1224,7 @@ private struct OperatorSkills: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowBackground(viewModel.selectedSkillID == record.id ? Color.accentColor.opacity(0.16) : Color.clear)
+        .listRowBackground(viewModel.selectedSkillID == record.id ? CSColor.action.opacity(0.16) : Color.clear)
     }
 
     @ViewBuilder private var skillDetail: some View {

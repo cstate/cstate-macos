@@ -191,7 +191,7 @@ private struct CompanionDeviceRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "laptopcomputer")
-                .foregroundStyle(mac.isStale ? Color.secondary : Color.blue)
+                .foregroundStyle(mac.isStale ? Color.secondary : CSColor.action)
             VStack(alignment: .leading, spacing: 3) {
                 Text(mac.displayName).fontWeight(.semibold)
                 Text(buildAndLastSeen)

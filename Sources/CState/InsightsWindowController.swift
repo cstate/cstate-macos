@@ -227,7 +227,7 @@ private struct EnergyInsightsView: View {
                     value: latestText,
                     detail: sourceText,
                     systemImage: "gauge.with.dots.needle.67percent",
-                    tint: .accentColor
+                    tint: CSColor.action
                 )
                 metric(
                     title: "Samples",
@@ -264,7 +264,7 @@ private struct EnergyInsightsView: View {
                             )
                             .foregroundStyle(
                                 .linearGradient(
-                                    colors: [.accentColor.opacity(0.30), .accentColor.opacity(0.03)],
+                                    colors: [CSColor.action.opacity(0.30), CSColor.action.opacity(0.03)],
                                     startPoint: .top,
                                     endPoint: .bottom
                                 )
@@ -273,7 +273,7 @@ private struct EnergyInsightsView: View {
                                 x: .value("Time", point.date),
                                 y: .value("Power", point.watts)
                             )
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(CSColor.action)
                             .interpolationMethod(.catmullRom)
                         }
 
@@ -285,7 +285,7 @@ private struct EnergyInsightsView: View {
                                 x: .value("Selected time", focusedPoint.date),
                                 y: .value("Selected power", focusedPoint.watts)
                             )
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(CSColor.action)
                             .symbolSize(70)
                         }
                     }
@@ -302,7 +302,7 @@ private struct EnergyInsightsView: View {
                     .chartYScale(domain: 0...max(20, (plottedPoints.map(\.watts).max() ?? 20) * 1.15))
                     .chartPlotStyle { plotArea in
                         plotArea
-                            .background(Color.accentColor.opacity(0.035))
+                            .background(CSColor.action.opacity(0.035))
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .chartOverlay { proxy in
@@ -330,7 +330,7 @@ private struct EnergyInsightsView: View {
                     if let focusedPoint {
                         HStack(spacing: 8) {
                             Image(systemName: "cursorarrow.rays")
-                                .foregroundStyle(Color.accentColor)
+                                .foregroundStyle(CSColor.action)
                             Text(focusedPoint.date.formatted(date: .abbreviated, time: .shortened))
                             Text("•")
                                 .foregroundStyle(.tertiary)
@@ -535,13 +535,13 @@ private struct AgentInsightsView: View {
                     title: "Peak sessions",
                     value: peakSessionsText,
                     systemImage: "person.3.fill",
-                    tint: .accentColor
+                    tint: CSColor.action
                 )
                 Spacer()
             }
 
             HStack(spacing: 14) {
-                legend(color: .accentColor, title: "Finished")
+                legend(color: CSColor.action, title: "Finished")
                 legend(color: .orange, title: "Running")
                 Spacer()
                 Text("Hover or click a segment")
@@ -563,7 +563,7 @@ private struct AgentInsightsView: View {
                         xEnd: .value("End", interval.effectiveEnd),
                         y: .value("Agent", interval.agentName)
                     )
-                    .foregroundStyle(interval.state == .running ? Color.orange : Color.accentColor)
+                    .foregroundStyle(interval.state == .running ? Color.orange : CSColor.action)
                     .opacity(focusedIntervalID == nil || focusedIntervalID == interval.id ? 1 : 0.38)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                 }
@@ -614,7 +614,7 @@ private struct AgentInsightsView: View {
             if let focusedInterval {
                 HStack(spacing: 10) {
                     Image(systemName: focusedInterval.state == .running ? "circle.fill" : "checkmark.circle.fill")
-                        .foregroundStyle(focusedInterval.state == .running ? Color.orange : Color.accentColor)
+                        .foregroundStyle(focusedInterval.state == .running ? Color.orange : CSColor.action)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(focusedInterval.agentName)
                             .cStateFont(.subheadline,weight:.semibold)
