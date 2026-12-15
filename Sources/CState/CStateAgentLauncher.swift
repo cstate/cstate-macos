@@ -1,0 +1,96 @@
+import AppKit
+import Foundation
+
+/// Starts a coding agent on this Mac with a message already typed: the hand-off text of a security finding.
+/// It opens the agent in a Terminal window with the agent's own approval prompts. It passes no flag that skips them.
+enum CStateAgentLauncher {
+    struct Agent: Identifiable, Equatable {
+        let id: String
+        let name: String
+        let executable: URL
+    }
+    enum Failure: LocalizedError {
+        case unavailable, folder, script
+        var errorDescription: String? {
+            switch self {
+            case .unavailable: "This version of cState cannot start another program. Copy the prompt and paste it into your agent."
+            case .folder: "The folder of the repository was not found on this Mac."
+            case .script: "cState could not open Terminal. Copy the prompt and paste it into your agent."
+            }
+        }
+    }
+
+    /// The App Store build is sandboxed. It cannot start another program.
+    static var canStart: Bool {
+        #if APP_STORE
+        false
+        #else
+        true
+        #endif
+    }
+
+    private static let known: [(id: String, name: String, command: String)] = [("claude", "Claude Code", "claude"), ("codex", "Codex", "codex")]
+    private static let folders: [String] = {
+        let home = NSHomeDirectory()
+        return [home + "/.local/bin", home + "/.claude/local", "/opt/homebrew/bin", "/usr/local/bin", home + "/.npm-global/bin", home + "/.bun/bin", home + "/.volta/bin", home + "/.cargo/bin", "/usr/bin"]
+    }()
+
+    /// The agents installed on this Mac. A tool in the usual folders is found at once. Others are looked up in a login shell.
+    static func installed() async -> [Agent] {
+        guard canStart else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            known.compactMap { entry in
+                guard let url = locate(entry.command) else { return nil }
+                return Agent(id: entry.id, name: entry.name, executable: url)
+            }
+        }.value
+    }
+
+    private static func locate(_ command: String) -> URL? {
+        for folder in folders {
+            let path = folder + "/" + command
+            if FileManager.default.isExecutableFile(atPath: path) { return URL(fileURLWithPath: path) }
+        }
+        // A tool that a version manager put on the path of the login shell only.
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        process.arguments = ["-lc", "command -v -- " + quote(command)]
+        process.standardOutput = pipe; process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        process.waitUntilExit()
+        let text = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let path = text.split(separator: "\n").last.map(String.init) ?? ""
+        return path.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: path) ? URL(fileURLWithPath: path) : nil
+    }
+
+    /// Single quotes make a shell word that holds any text. A quote inside the text closes and reopens the word.
+    static func quote(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+
+    /// The text of the script that starts the agent. The prompt is read from a file, so it never passes through a command line.
+    static func script(agent: URL, directory: URL?, promptFile: URL, folder: URL) -> String {
+        var lines = ["#!/bin/zsh", "rm -f -- \"$0\""]
+        if let directory { lines.append("cd -- \(quote(directory.path)) || exit 1") }
+        lines += ["prompt=\"$(cat -- \(quote(promptFile.path)))\"", "rm -f -- \(quote(promptFile.path))", "rmdir -- \(quote(folder.path)) 2>/dev/null",
+                  "exec \(quote(agent.path)) \"$prompt\""]
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// Opens Terminal with the agent in `directory`. The agent asks before it changes anything, as it does when a person starts it.
+    @MainActor static func start(_ agent: Agent, prompt: String, directory: URL?) throws {
+        guard canStart else { throw Failure.unavailable }
+        if let directory { var isFolder: ObjCBool = false; guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isFolder), isFolder.boolValue else { throw Failure.folder } }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cstate-agent-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let promptFile = folder.appendingPathComponent("prompt.txt"), scriptFile = folder.appendingPathComponent("start.command")
+        do {
+            try Data(prompt.utf8).write(to: promptFile, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: promptFile.path)
+            try Data(script(agent: agent.executable, directory: directory, promptFile: promptFile, folder: folder).utf8).write(to: scriptFile, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptFile.path)
+        } catch { try? FileManager.default.removeItem(at: folder); throw Failure.script }
+        guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else { try? FileManager.default.removeItem(at: folder); throw Failure.script }
+        NSWorkspace.shared.open([scriptFile], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            if error != nil { try? FileManager.default.removeItem(at: folder) }
+        }
+    }
+}

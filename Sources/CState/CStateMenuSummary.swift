@@ -6,6 +6,8 @@ struct CStateMenuSummary {
         let title:String
         let destination:MonitorBotWorkspace
         var recordID:String? = nil
+        /// Opens the Security pane instead of an incident or a monitor.
+        var opensSecurity=false
     }
     let items:[Attention]
     let connectionTitle:String
@@ -14,8 +16,11 @@ struct CStateMenuSummary {
     let personalTitle:String
     let onCall:Bool
     let currentShifts:[MonitorBotShift]
+    /// A running Security scan, for example "Scanning api · 14 of 60". Shown as a note under the attention items.
+    let securityLine:String?
 
-    init(connection:MonitorBotConnection?,snapshot:MonitorBotSnapshot?,page:MonitorBotPublicPage?,checkedAt:Date?,error:String?,networkOffline:Bool,thermalWarning:Bool,now:Date=Date()) {
+    /// `securityAttention` is the number of open critical and high findings. `securityLine` describes a running scan. Both come from the Security pane's overview.
+    init(connection:MonitorBotConnection?,snapshot:MonitorBotSnapshot?,page:MonitorBotPublicPage?,checkedAt:Date?,error:String?,networkOffline:Bool,thermalWarning:Bool,securityAttention:Int=0,securityLine:String?=nil,now:Date=Date()) {
         // Without a status page the menu reports this Mac only. A saved connection is not read.
         let local=UserDefaults.standard.string(forKey:"csSourceV1")==CSStore.localID
         let connection=local ? nil:connection,snapshot=local ? nil:snapshot,page=local ? nil:page,error=local ? nil:error
@@ -29,6 +34,12 @@ struct CStateMenuSummary {
         } else if let page, !["ok","operational","healthy","unknown"].contains(page.summaryStatus.lowercased()) {
             attention.append(.init(title:"Status page · "+page.summaryStatus.capitalized,destination:.overview))
         }
+        // Security reads only from a connected cState Monitor. Without one the count is not shown.
+        let securityOn = !local && connection?.mode == .monitorbot
+        if securityOn && securityAttention>0 {
+            attention.append(.init(title:securityAttention==1 ? "1 critical or high finding":"\(securityAttention) critical or high findings",destination:.overview,opensSecurity:true))
+        }
+        self.securityLine=securityOn ? securityLine:nil
         items=attention
         connectionTitle=local ? "Local only · No status page":connection?.name ?? "No status page connected"
         let stale=checkedAt.map{now.timeIntervalSince($0)>90} ?? true

@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let postIncidentItem=NSMenuItem(title:"Post an incident…",action:#selector(composeFromMenu),keyEquivalent:"")
     private let monitoringModel=MonitorBotModel()
     private var monitoringObservation:AnyCancellable?
+    private var securityObservation:AnyCancellable?
     private var lastMenuRefreshAttempt:Date?
     private let stateItem = NSMenuItem(title: "Sleep follows macOS settings", action: nil, keyEquivalent: "")
     private let toggleItem = NSMenuItem(title: "Keep Awake", action: #selector(toggleKeepAwake), keyEquivalent: "")
@@ -315,6 +316,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 #endif
         configureMenu()
         monitoringObservation=monitoringModel.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async {self?.updateStatusMenu()}
+        }
+        // Security: the count of open critical and high findings joins the attention items. The pane and the menu share one overview.
+        CSMacSecurityBrief.shared.follow(monitoringModel)
+        securityObservation=CSMacSecurityBrief.shared.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async {self?.updateStatusMenu()}
         }
 #if APP_STORE
@@ -676,7 +682,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     #endif
 
     private var menuSummary:CStateMenuSummary {
-        CStateMenuSummary(connection:monitoringModel.selected,snapshot:monitoringModel.snapshot,page:monitoringModel.publicPage,checkedAt:monitoringModel.lastRefreshed,error:monitoringModel.refreshError,networkOffline:networkAvailability.status == .offline,thermalWarning:[.serious,.critical].contains(ProcessInfo.processInfo.thermalState))
+        CStateMenuSummary(connection:monitoringModel.selected,snapshot:monitoringModel.snapshot,page:monitoringModel.publicPage,checkedAt:monitoringModel.lastRefreshed,error:monitoringModel.refreshError,networkOffline:networkAvailability.status == .offline,thermalWarning:[.serious,.critical].contains(ProcessInfo.processInfo.thermalState),securityAttention:CSMacSecurityBrief.shared.attention,securityLine:CSMacSecurityBrief.shared.scanLine)
     }
     private func menuCommand(_ title:String,_ action:Selector,symbol:String?=nil)->NSMenuItem {
         let item=NSMenuItem(title:title,action:action,keyEquivalent:"");item.target=self
@@ -704,9 +710,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if monitoringModel.refreshError != nil {attentionMenu.addItem(menuNote("Connection unavailable · Last known status"))}
         attentionMenu.addItem(.separator())
         for entry in summary.items.prefix(8) {
+            if entry.opensSecurity {
+                attentionMenu.addItem(menuCommand(entry.title,#selector(openSecurityFromMenu),symbol:"exclamationmark.shield"))
+                continue
+            }
             let request:MonitorBotMenuRequest=entry.recordID.map{.incident($0)} ?? .destination(entry.destination)
             attentionMenu.addItem(routeItem(entry.title,request,symbol:"exclamationmark.circle"))
         }
+        if let line=summary.securityLine {attentionMenu.addItem(menuNote(line))}
         attentionMenu.addItem(routeItem(summary.items.count>8 ? "View all attention items…":"View overview…",.destination(.overview),symbol:"square.grid.2x2"))
         if monitoringModel.selected==nil {attentionMenu.addItem(routeItem("Add connection…",.connect,symbol:"plus"))}
         else {attentionMenu.addItem(menuCommand("Refresh Status",#selector(refresh(_:)),symbol:"arrow.clockwise"))}
@@ -754,6 +765,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func navigateFromMenu(_ request:MonitorBotMenuRequest) {
         showMonitorBot()
         monitoringModel.menuRequest=request
+    }
+    @objc private func openSecurityFromMenu() {
+        showMonitorBot()
+        CSMacSecurityBrief.shared.open(finding:nil)
     }
     @objc private func selectMenuDestination(_ sender:NSMenuItem) {
         if let request=sender.representedObject as? MonitorBotMenuRequest {navigateFromMenu(request)}

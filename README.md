@@ -50,6 +50,25 @@ The incident editor supports affected-component selection, severity and state, s
 
 Dry runs keep the editor and its text open, with confirmation in the fixed action footer. Monitoring restores the last selected connection. Background refreshes retain write exclusion until the outstanding action completes.
 
+## Security
+
+Security shows what cState Monitor found when it scanned your code. It needs a cState Monitor connection with Security turned on. The sidebar row **Security** sits after On call. Without a connection the row is hidden. The pane tells you plainly when the server has Security off, when the token cannot read it, or when the server is too old to have it.
+
+- **Findings** lists open findings in sections by severity. A row shows the severity, the title, `repository · file:line`, whether the code uses the package ("Used" or "Not used") and the age. Filter by repository, kind and state. **Hide not used** hides findings in code the project does not use and shows how many it hides. Search covers title, file and package. **J** and **K** move, **Return** opens, **D** dismisses and **S** snoozes.
+- **Dependencies** lists package advisories in risk order, with the reachability, known-exploited and EPSS marks the server reports, then package updates.
+- **Repositories** shows the branch, last scan, progress and month spend of each repository. **Scan now** starts a scan. **Scan at half price** shows only when AI is on and the provider offers batch. A batch scan waits at the provider. The pane shows "Waiting for Claude · hunting · 42 requests" and the time of the next check. You can also edit a repository, delete its checkout and add a repository.
+- **Setup** holds the AI providers (with the half-price batch switch), the budgets and the alert rules.
+
+A finding opens in a sheet: what it is, where it is (the lines around it), the trace, why it is confirmed, whether the code uses it, and the suggested fix. **Write a change** asks the server's AI provider for a diff. That uses tokens, so it only runs when you ask. You can send the finding to an agent, copy it as a prompt, open it in the git host, dismiss it with a reason, snooze it or reopen it. A dismiss or snooze from the list has an Undo for eight seconds. **Open fix PR** shows only when the server reports a fix pull request.
+
+**Send to agent** opens Codex or Claude Code in a Terminal window on this Mac, in the repository folder, with the prompt from the server already typed. The agent asks before it changes anything. cState passes no flag that skips those prompts. If no agent is installed, the sheet says so and offers **Copy as prompt**. The Mac App Store build cannot start other programs, so it offers **Copy as prompt** only.
+
+Changing anything (add or edit a repository, start or stop a scan, dismiss, snooze, AI keys, budgets, alerts) needs a token with the `admin` right. Reading needs `security`. cState does not call a repository secure. An empty list reads "No open findings in the last scan".
+
+The menu bar attention list shows "N critical or high findings" and opens Security. Overview and Inbox show the same count. Security data is read while the pane or the menu is in use: every 5 seconds during a scan, every 30 seconds while a scan waits at the provider, and every minute otherwise.
+
+The server's list of Security alerts for Inbox is not available yet. The Inbox row comes from the finding counts. The Security alert events that cState Cloud forwards to the phone and Mac are not mapped yet either. A tap on such a push opens Security when it arrives.
+
 ## AI and Devices
 
 The main sidebar includes **AI** and **Devices**, with **This Mac** beneath Devices. These local sections work without adding a status page or MonitorBot connection.

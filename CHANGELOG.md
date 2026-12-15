@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased Security — 2026-12-15
+
+- Added a **Security** pane that reads cState Monitor's `/v1/security` API: Findings, Dependencies, Repositories and Setup. The sidebar row shows only with a connected cState Monitor. The pane says plainly when Security is off on the server, when the token cannot read it or when the server is too old.
+- Findings has severity sections, reachability chips (Used or Not used), filters, search, **Hide not used** with a count, and J, K, Return, D and S keys. Dismiss and snooze can be undone for eight seconds.
+- A finding opens a sheet with the code excerpt, trace, why it is confirmed, reachability and the fix. **Write a change** asks the server's AI provider for a diff only when you ask. **Open fix PR** shows only when the server sends one.
+- Repositories shows progress, month spend and scan history. Scans can run at half price when the AI provider offers batch. A waiting batch scan shows the step, the request count and the next check. Setup manages AI providers, budgets and alert rules.
+- **Send to agent** opens Codex or Claude Code in Terminal with the server's prompt, without any flag that skips the agent's approval prompts. If no agent is installed, the sheet offers **Copy as prompt**. The Mac App Store build offers **Copy as prompt** only.
+- The menu bar attention list, Overview and Inbox show open critical and high findings and open the pane.
+- Added `Tests/MonitorBot/SecurityDecodeAcceptance.swift`. It checks the Security models against unknown fields and values, and the client against a stubbed server.
+
 ## Unreleased device icons and resource warnings — 2026-11-01
 
 - Added Phosphor Regular icons to the sidebar, workspace toolbar and device readouts, retaining native selection, action targets and accessibility names.
