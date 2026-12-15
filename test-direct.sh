@@ -18,7 +18,7 @@ test -x "$helper_executable"
 test -x "$power_executable"
 power_plist="$app_dir/Contents/Library/LaunchDaemons/com.uncascade.cstate.macos.powerhelper.plist"
 test "$(plutil -extract BundleProgram raw "$power_plist")" = "Contents/Resources/CStatePowerHelper"
-test "$(plutil -extract MachServices.lt\\.mantas\\.cstate\\.powerhelper raw "$power_plist")" = "true"
+test "$(plutil -extract MachServices.com\\.uncascade\\.cstate\\.macos\\.powerhelper raw "$power_plist")" = "true"
 power_signature="$(codesign -dvvv "$power_executable" 2>&1)"
 grep -q '^Identifier=com.uncascade.cstate.macos.powerhelper$' <<<"$power_signature"
 grep -q 'flags=.*runtime' <<<"$power_signature"
@@ -32,7 +32,7 @@ test "$(plutil -extract CFBundleIdentifier raw "$app_dir/Contents/Info.plist")" 
   "com.uncascade.cstate.macos"
 test "$(plutil -extract BundleProgram raw "$daemon_plist")" = \
   "Contents/Resources/CStateFanHelper"
-test "$(plutil -extract MachServices.lt\\.mantas\\.cstate\\.fanhelper raw "$daemon_plist")" = \
+test "$(plutil -extract MachServices.com\\.uncascade\\.cstate\\.macos\\.fanhelper raw "$daemon_plist")" = \
   "true"
 
 codesign --verify --deep --strict --verbose=4 "$app_dir"
@@ -54,8 +54,9 @@ grep -qw x86_64 <<<"$helper_architectures"
 main_strings="$(strings -a "$main_executable")"
 helper_strings="$(strings -a "$helper_executable")"
 power_strings="$(strings -a "$power_executable")"
-if grep -Fq 'with administrator privileges' <<<"$main_strings"; then
-  echo "Session transitions must not execute administrator scripts."
+admin_scripts="$(grep -F 'with administrator privileges' <<<"$main_strings" || true)"
+if grep -Fv 'do shell script "/usr/bin/killall coreaudiod" with administrator' <<<"$admin_scripts" | grep -q .; then
+  echo "The only administrator script allowed is the user-started Core Audio restart."
   exit 1
 fi
 if grep -Eq 'AppleSMC|FNum|F0Tg|Ftst|osascript|/bin/sh' <<<"$power_strings"; then
