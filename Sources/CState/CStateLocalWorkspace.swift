@@ -78,19 +78,7 @@ struct CStateLocalWorkspaceView: View {
         case .ai:
             OperatorAIWorkspace(viewModel: model.operatorModel)
         case .devices:
-            ScrollView {
-                Button { navigation.select(.thisMac) } label: {
-                    HStack(spacing: 10) {
-                        CStatePhosphorIcon(name: "laptop").foregroundStyle(CStatePalette.secondary)
-                        Text("This Mac").cStateFont(.body, weight: .medium)
-                        Spacer()
-                        Text(model.device?.machine.name ?? "").cStateFont(.caption).foregroundStyle(CStatePalette.secondary)
-                        CStatePhosphorIcon(name: "caret-right", size: 16).foregroundStyle(CStatePalette.secondary)
-                    }
-                }
-                .buttonStyle(MonitorBotRowStyle())
-                .padding(.horizontal, CSMac.margin).padding(.vertical, 20)
-            }
+            CStateDevicesPane(navigation: navigation, model: model)
         case .thisMac:
             CStateThisMacView(model: model)
         case .inbox:
