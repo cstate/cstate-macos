@@ -15,6 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let networkMenu=NSMenu(title:"Network")
     private let personalMenu=NSMenu(title:"My status")
     private let aiMenu=NSMenu(title:"AI")
+    private let promptsMenu=NSMenu(title:"Prompts")
+    private var promptFlash:DispatchWorkItem?
     private let networkItem=NSMenuItem(title:"Network",action:nil,keyEquivalent:"")
     private let personalItem=NSMenuItem(title:"My status",action:nil,keyEquivalent:"")
     private let postIncidentItem=NSMenuItem(title:"Post an incident…",action:#selector(composeFromMenu),keyEquivalent:"")
@@ -304,6 +306,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             newIncident:#selector(newIncidentFromMenu),newMonitor:#selector(addMonitorFromMenu)
         )
         CSMacCommands.shared.show = { [weak self] in self?.showMonitorBot() }
+        // A change to the prompts, from the window or from the account server, rebuilds the menu bar list.
+        NotificationCenter.default.addObserver(forName:CSPromptStore.changed,object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated{self?.buildPromptsMenu()}}
         // Siri and Shortcuts ask for a place; the window must be open to show it.
         NotificationCenter.default.addObserver(forName:Notification.Name("csIntentRouteChanged"),object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated{self?.showMonitorBot()}}
         #if CSTATE_UI_PREVIEW
@@ -617,6 +621,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(postIncidentItem)
         menu.addItem(menuCommand("Add Monitor…",#selector(addMonitorFromMenu),symbol:"plus"))
         menu.addItem(.separator())
+        // Prompts lead the second group: a person copies one many times a day.
+        let promptsItem=NSMenuItem(title:"Prompts",action:nil,keyEquivalent:"")
+        promptsItem.image=NSImage(systemSymbolName:"text.bubble",accessibilityDescription:"Prompts")
+        promptsItem.submenu=promptsMenu
+        menu.addItem(promptsItem)
+        buildPromptsMenu()
         let macItem=NSMenuItem(title:"This Mac",action:nil,keyEquivalent:"")
         macItem.image=NSImage(systemSymbolName:"laptopcomputer",accessibilityDescription:"This Mac")
         macItem.submenu=macMenu
@@ -688,6 +698,89 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let item=NSMenuItem(title:title,action:action,keyEquivalent:"");item.target=self
         if let symbol {item.image=NSImage(systemSymbolName:symbol,accessibilityDescription:title)}
         return item
+    }
+    // MARK: Prompts
+
+    /// Favorites first with Command-1 to Command-9, then the most copied. Option shows Add to or Remove from Favorites.
+    private func buildPromptsMenu() {
+        let store=CSPromptStore.shared
+        let ranked=store.ranked
+        let favorites=ranked.filter(store.isFavorite)
+        let others=ranked.filter{!store.isFavorite($0)}
+        promptsMenu.removeAllItems()
+        promptsMenu.addItem(menuCommand("Open Prompts…",#selector(openPromptsFromMenu),symbol:"text.bubble"))
+        promptsMenu.addItem(.separator())
+        if ranked.isEmpty {
+            promptsMenu.addItem(menuNote("No prompts yet"))
+        } else {
+            if !favorites.isEmpty {
+                promptsMenu.addItem(promptHeader("Favorites"))
+                for (index,prompt) in favorites.enumerated() {addPrompt(prompt,to:promptsMenu,key:index<9 ? "\(index+1)":"")}
+            }
+            // Ten of the others stay in sight. The rest wait under More.
+            let shown=others.prefix(10),rest=others.dropFirst(10)
+            if !shown.isEmpty {
+                if !favorites.isEmpty {promptsMenu.addItem(.separator())}
+                // Before the first copy the order is by title, so the header says so only once it is true.
+                let header=shown.contains{store.count($0)>0} ? "Most copied" : favorites.isEmpty ? nil : "Other prompts"
+                if let header {promptsMenu.addItem(promptHeader(header))}
+                for prompt in shown {addPrompt(prompt,to:promptsMenu,key:"")}
+            }
+            if !rest.isEmpty {
+                let more=NSMenu(title:"More")
+                for prompt in rest.prefix(60) {addPrompt(prompt,to:more,key:"")}
+                if rest.count>60 {more.addItem(.separator());more.addItem(menuCommand("All \(ranked.count) Prompts…",#selector(openPromptsFromMenu)))}
+                let moreItem=NSMenuItem(title:"More",action:nil,keyEquivalent:"")
+                moreItem.submenu=more
+                promptsMenu.addItem(moreItem)
+            }
+        }
+        promptsMenu.addItem(.separator())
+        promptsMenu.addItem(menuCommand("New Prompt…",#selector(newPromptFromMenu),symbol:"plus"))
+    }
+    private func promptHeader(_ title:String)->NSMenuItem {
+        if #available(macOS 14.0, *) {return NSMenuItem.sectionHeader(title:title)}
+        return menuNote(title)
+    }
+    /// One prompt and its Option alternate. The alternate keeps the same key, as AppKit needs.
+    private func addPrompt(_ prompt:CSPrompt,to menu:NSMenu,key:String) {
+        let item=NSMenuItem(title:prompt.title,action:#selector(copyPromptFromMenu(_:)),keyEquivalent:key)
+        item.target=self;item.representedObject=prompt.id
+        item.toolTip=String(prompt.body.prefix(280))+(prompt.body.count>280 ? "…":"")
+        if !key.isEmpty {item.keyEquivalentModifierMask=[.command]}
+        menu.addItem(item)
+        let favorite=CSPromptStore.shared.isFavorite(prompt)
+        let alternate=NSMenuItem(title:favorite ? "Remove “\(prompt.title)” from Favorites":"Add “\(prompt.title)” to Favorites",action:#selector(togglePromptFavoriteFromMenu(_:)),keyEquivalent:key)
+        alternate.target=self;alternate.representedObject=prompt.id
+        alternate.keyEquivalentModifierMask=key.isEmpty ? [.option]:[.command,.option]
+        alternate.isAlternate=true
+        menu.addItem(alternate)
+    }
+    @objc private func copyPromptFromMenu(_ sender:NSMenuItem) {
+        guard let id=sender.representedObject as? String,let prompt=CSPromptStore.shared.prompt(id) else{return}
+        CSPromptStore.shared.copy(prompt)
+        NSAccessibility.post(element:NSApp as Any,notification:.announcementRequested,userInfo:[.announcement:"Copied \(prompt.title)",.priority:NSAccessibilityPriorityLevel.high.rawValue])
+        // The menu closes on the click. A check in the menu bar for a moment says the text is on the clipboard.
+        promptFlash?.cancel()
+        let check=NSImage(systemSymbolName:"checkmark.circle.fill",accessibilityDescription:"Copied \(prompt.title)")?
+            .withSymbolConfiguration(StatusBarAppearance().iconScale.symbolConfiguration)
+        check?.isTemplate=true
+        statusItem.button?.image=check
+        let restore=DispatchWorkItem{[weak self] in self?.updatePresentation()}
+        promptFlash=restore
+        DispatchQueue.main.asyncAfter(deadline:.now()+1.2,execute:restore)
+    }
+    @objc private func togglePromptFavoriteFromMenu(_ sender:NSMenuItem) {
+        guard let id=sender.representedObject as? String,let prompt=CSPromptStore.shared.prompt(id) else{return}
+        CSPromptStore.shared.toggleFavorite(prompt)
+    }
+    @objc private func openPromptsFromMenu() {
+        showMonitorBot()
+        DispatchQueue.main.async{NotificationCenter.default.post(name:CSMacCommands.go,object:CSMacPane.prompts.rawValue)}
+    }
+    @objc private func newPromptFromMenu() {
+        CSPromptStore.shared.wantsNew=true
+        openPromptsFromMenu()
     }
     private func routeItem(_ title:String,_ request:MonitorBotMenuRequest,symbol:String?=nil)->NSMenuItem {
         let item=menuCommand(title,#selector(selectMenuDestination(_:)),symbol:symbol);item.representedObject=request;return item
@@ -1029,6 +1122,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        // The prompt list is built before the menu opens, so Command-1 to Command-9 work at once.
+        buildPromptsMenu()
+        Task { await CSPromptStore.shared.refresh() }
         if displaySleepOverride {
             displaySleepOverride = false
             _ = reconcilePowerAssertion()
