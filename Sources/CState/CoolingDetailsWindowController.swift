@@ -83,7 +83,7 @@ final class CoolingDetailsWindowController: NSWindowController {
             weight: .medium
         )
 
-        stateLabel.font = .systemFont(ofSize: 22, weight: .semibold)
+        stateLabel.font = CSTypeface.nsFont(size: 22, weight: .semibold)
         stateLabel.lineBreakMode = .byTruncatingTail
         temperatureLabel.font = .monospacedDigitSystemFont(
             ofSize: 34,
@@ -113,11 +113,11 @@ final class CoolingDetailsWindowController: NSWindowController {
         details.column(at: 0).xPlacement = .trailing
         details.column(at: 1).xPlacement = .leading
         [modelValue, fansValue, helperValue].forEach {
-            $0.font = .systemFont(ofSize: 13, weight: .medium)
+            $0.font = CSTypeface.nsFont(size: 13, weight: .medium)
         }
 
         let sensorTitle = NSTextField(labelWithString: "Temperature sensors")
-        sensorTitle.font = .systemFont(ofSize: 13, weight: .semibold)
+        sensorTitle.font = CSTypeface.nsFont(size: 13, weight: .semibold)
         sensorStack.orientation = .vertical
         sensorStack.alignment = .leading
         sensorStack.spacing = 6
@@ -130,7 +130,7 @@ final class CoolingDetailsWindowController: NSWindowController {
 
         noteLabel.maximumNumberOfLines = 0
         noteLabel.textColor = .secondaryLabelColor
-        noteLabel.font = .systemFont(ofSize: 12)
+        noteLabel.font = CSTypeface.nsFont(size: 12)
         noteLabel.setContentCompressionResistancePriority(
             .defaultLow,
             for: .horizontal
@@ -211,7 +211,7 @@ final class CoolingDetailsWindowController: NSWindowController {
                 labelWithString: "No detailed sensor readings are available."
             )
             unavailable.textColor = .secondaryLabelColor
-            unavailable.font = .systemFont(ofSize: 12)
+            unavailable.font = CSTypeface.nsFont(size: 12)
             sensorStack.addArrangedSubview(unavailable)
             return
         }
@@ -220,7 +220,7 @@ final class CoolingDetailsWindowController: NSWindowController {
             let values = sensors.filter { $0.group == group }
             guard !values.isEmpty else { continue }
             let heading = NSTextField(labelWithString: group.title)
-            heading.font = .systemFont(ofSize: 12, weight: .semibold)
+            heading.font = CSTypeface.nsFont(size: 12, weight: .semibold)
             heading.textColor = .secondaryLabelColor
             sensorStack.addArrangedSubview(heading)
             for sensor in values {

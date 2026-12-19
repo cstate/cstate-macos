@@ -418,7 +418,7 @@ private struct MonitorBotMarkdownTextView: NSViewRepresentable {
         guard let view = scroll.documentView as? NSTextView else { return }
         context.coordinator.parent = self
         context.coordinator.updating = true; defer { context.coordinator.updating = false }
-        view.isEditable = enabled; view.font = .systemFont(ofSize: textSize); view.textColor = .labelColor; view.backgroundColor = .textBackgroundColor
+        view.isEditable = enabled; view.font = CSTypeface.nsFont(size: textSize); view.textColor = .labelColor; view.backgroundColor = .textBackgroundColor
         if view.string != text {
             let old = view.string; let oldRange = view.selectedRange()
             view.undoManager?.registerUndo(withTarget: context.coordinator) { coordinator in coordinator.restore(old, selection: oldRange, in: view) }
@@ -454,7 +454,7 @@ private struct MonitorBotMarkdownTextView: UIViewRepresentable {
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.parent = self
         context.coordinator.updating = true; defer { context.coordinator.updating = false }
-        view.isEditable = enabled; view.font = .preferredFont(forTextStyle: .body); view.textColor = .label; view.backgroundColor = .systemBackground
+        view.isEditable = enabled; view.font = CSTypeface.uiFont(.body, size: CSTypeface.size(.body)); view.textColor = .label; view.backgroundColor = .systemBackground
         if view.text != text {
             let old = view.text ?? ""; let range = view.selectedRange
             view.undoManager?.registerUndo(withTarget: context.coordinator) { $0.restore(old, selection: range, in: view) }; view.text = text

@@ -43,8 +43,8 @@ final class AgentDiagnosticsWindowController: NSWindowController {
     private func buildContent() {
         guard let content = window?.contentView else { return }
         let title = NSTextField(labelWithString: "What cState sees")
-        title.font = .systemFont(ofSize: 21, weight: .bold)
-        summaryLabel.font = .systemFont(ofSize: 13)
+        title.font = CSTypeface.nsFont(size: 21, weight: .bold)
+        summaryLabel.font = CSTypeface.nsFont(size: 13)
         summaryLabel.textColor = .secondaryLabelColor
         rows.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         rows.textColor = .labelColor
@@ -60,7 +60,7 @@ final class AgentDiagnosticsWindowController: NSWindowController {
         let refreshButton = NSButton(title: "Refresh Now", target: self, action: #selector(refresh))
         let copyButton = NSButton(title: "Copy", target: self, action: #selector(copyReport))
         let note = NSTextField(wrappingLabelWithString: "This view never uploads process names or paths. It is here to make false positives and missed sessions debuggable on the Mac that sees them.")
-        note.font = .systemFont(ofSize: 12)
+        note.font = CSTypeface.nsFont(size: 12)
         note.textColor = .secondaryLabelColor
 
         let footer = NSStackView(views: [note, NSView(), refreshButton, copyButton])

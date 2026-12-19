@@ -69,6 +69,8 @@ targets:
     sources:
     - path: Sources/CStateWidgets
     - path: Sources/CStateUI/CSSummary.swift
+    - path: Sources/CStateUI/Fonts
+      buildPhase: resources
     settings:
       base:
         CODE_SIGN_ENTITLEMENTS: AppStore/Widgets.entitlements
