@@ -68,53 +68,160 @@ func aiPreview(_ text: String) -> String {
 
 // MARK: Agents
 
+/// The logo of a coding agent, in one color like the other icons. An agent with no logo gets the terminal icon.
+struct AIAgentLogo: View {
+    let id: String
+    var size: CGFloat = 20
+    var body: some View {
+        if NSImage(named: "Agent-" + id) != nil {
+            Image("Agent-" + id).resizable().renderingMode(.template).aspectRatio(contentMode: .fit).frame(width: size, height: size).accessibilityHidden(true)
+        } else {
+            CSIcon("terminal-window", size: size)
+        }
+    }
+}
+
+/// A green dot that breathes while an agent runs. With reduced motion it stays still; the word "Running" carries the state too.
+private struct AIRunningDot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulse = false
+    var body: some View {
+        ZStack {
+            Circle().fill(CSTone.green.fill.opacity(0.35)).frame(width: 8, height: 8)
+                .scaleEffect(pulse ? 2.2 : 1).opacity(pulse ? 0 : 1)
+            Circle().fill(CSTone.green.fill).frame(width: 8, height: 8)
+        }
+        .frame(width: 18, height: 18)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { pulse = true }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 private struct AIAgents: View {
     @ObservedObject var viewModel: OperatorViewModel
     let showSessions: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var installed: Set<String> = AgentInstallScan.cached
+
+    /// One agent of the list: an agent that runs now, is installed, or has a history cState reads.
+    struct Row: Identifiable, Equatable {
+        let id: String
+        let name: String
+        let running: Bool
+        let sessions: Int
+        let note: String?
+        /// The App Store build reads the history of Codex only after the person picks its folder.
+        let needsFolder: Bool
+    }
+
+    private var rows: [Row] {
+        let running = Set(viewModel.snapshot.automations.agentNames)
+        let adapters = Dictionary(viewModel.snapshot.adapterSnapshots.map { ($0.harnessID, $0) }, uniquingKeysWith: { a, _ in a })
+        let live = Dictionary(grouping: viewModel.activeSessions, by: \.harnessID).mapValues(\.count)
+        var list: [Row] = AgentTracker.supportedAgents.compactMap { agent in
+            let adapter = adapters[agent.id]
+            let reads = adapter?.availability == .available
+            let needsFolder = adapter?.availability == .permissionRequired
+            let isRunning = running.contains(agent.name)
+            guard isRunning || installed.contains(agent.id) || reads || needsFolder else { return nil }
+            let sessions = live[agent.id] ?? 0
+            let note: String? = needsFolder ? "Add its folder to see chats and sessions"
+                : isRunning ? (sessions > 0 ? (sessions == 1 ? "1 live session" : "\(sessions) live sessions") : "Keeps this Mac awake while it works")
+                : reads ? "Shows its sessions and chats" : "Shows here when it runs"
+            return Row(id: agent.id, name: agent.name, running: isRunning, sessions: sessions, note: note, needsFolder: needsFolder)
+        }
+        // A running agent that cState knows by name only.
+        for name in running where !list.contains(where: { $0.name == name }) {
+            list.append(Row(id: name.lowercased(), name: name, running: true, sessions: 0, note: "Keeps this Mac awake while it works", needsFolder: false))
+        }
+        return list.sorted { ($0.running ? 0 : 1, $0.needsFolder ? 1 : 0) < ($1.running ? 0 : 1, $1.needsFolder ? 1 : 0) }
+    }
 
     var body: some View {
-        let running = viewModel.snapshot.automations.agentNames
-        let sources = viewModel.snapshot.adapterSnapshots
-        // The count of the sessions that the Sessions tab lists, so the two agree.
+        let rows = self.rows
         let sessions = viewModel.activeSessions.count
-        if running.isEmpty && sources.isEmpty && viewModel.snapshot.refreshedAt != nil {
-            CSMacEmpty("robot", "No agents on this Mac yet", "Start Claude Code or Codex in a terminal. cState then shows what runs and keeps the Mac awake for it.")
-        } else {
-            AIPage {
-                CSMacSection("Running", first: true)
-                if running.isEmpty { CSMacNone(viewModel.snapshot.refreshedAt == nil ? "Looking for agents…" : "No agent runs now") } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(running.enumerated()), id: \.offset) { index, name in
-                            if index > 0 { CSMacLine() }
-                            CSMacItem(title: name) { CSIcon("terminal-window", size: 20).foregroundStyle(CSMac.icon) } trail: { CSBadge(text: "Running", tone: .green) }.csHeight(44)
-                        }
-                        if sessions > 0 {
-                            CSMacLine()
-                            Button(action: showSessions) {
-                                CSMacItem(sessions == 1 ? "1 live session" : "\(sessions) live sessions", chevron: true) { CSIcon("list-bullets", size: 20).foregroundStyle(CSMac.icon) }.csHeight(44)
-                            }.buttonStyle(CSMacRowStyle())
+        let others = AgentTracker.supportedAgents.filter { agent in !rows.contains { $0.id == agent.id } }
+        Group {
+            if rows.isEmpty && viewModel.snapshot.refreshedAt != nil {
+                CSMacEmpty(icon: "robot", title: "No agents on this Mac yet", text: "Install a coding agent and start it. cState finds it, shows its work and keeps the Mac awake for it.") {
+                    AIAgentStrip(agents: Array(AgentTracker.supportedAgents.prefix(8)))
+                }
+            } else {
+                AIPage {
+                    HStack(alignment: .firstTextBaseline) {
+                        CSMacSection("On this Mac", first: true)
+                        Spacer(minLength: 8)
+                        if let date = viewModel.snapshot.refreshedAt {
+                            Text("Checked \(date, style: .relative) ago").csFont(.callout).foregroundStyle(CSColor.secondary).monospacedDigit()
                         }
                     }
-                }
-                CSMacSection("Sources")
-                if sources.isEmpty { CSMacNone(viewModel.snapshot.refreshedAt == nil ? "Looking for agents on this Mac…" : "No agent is installed on this Mac") } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(sources.enumerated()), id: \.element.harnessID) { index, adapter in
-                            if index > 0 { CSMacLine() }
-                            CSMacItem(title: adapter.harnessName) { CSIcon("hard-drive", size: 20).foregroundStyle(CSMac.icon) } trail: {
-                                HStack(spacing: 8) {
-                                    CSBadge(text: adapter.availability.displayTitle, tone: adapter.availability == .available ? .green : adapter.availability == .permissionRequired ? .amber : .grey)
-                                    if adapter.harnessID == "codex" && adapter.availability == .permissionRequired {
-                                        Button { viewModel.actions.connectCodex() } label: { CSLabel("Connect", icon: "plugs-connected") }.csButton()
-                                    }
-                                }
-                            }.csHeight(44)
+                    if rows.isEmpty { CSMacNone("Looking for agents…") } else {
+                        VStack(spacing: 0) {
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                                if index > 0 { CSMacLine() }
+                                AIAgentRow(row: row) { viewModel.actions.connectCodex() }
+                                    .transition(.opacity.combined(with: .offset(y: -4)))
+                            }
+                            if sessions > 0 {
+                                CSMacLine()
+                                Button(action: showSessions) {
+                                    CSMacItem(sessions == 1 ? "1 live session" : "\(sessions) live sessions", chevron: true) { CSIcon("list-bullets", size: 20).foregroundStyle(CSMac.icon) }
+                                }.buttonStyle(CSMacRowStyle())
+                            }
                         }
+                        .animation(reduceMotion ? nil : CSMac.ease(0.22), value: rows)
+                    }
+                    if !others.isEmpty {
+                        CSMacSection("Also works with")
+                        AIAgentStrip(agents: others)
+                        Text("cState finds an agent by itself once it is installed.").csFont(.callout).foregroundStyle(CSColor.secondary).padding(.top, 8)
                     }
                 }
-                if let date = viewModel.snapshot.refreshedAt {
-                    Text("Checked \(date, style: .relative) ago").csFont(.callout).foregroundStyle(CSColor.secondary).monospacedDigit().padding(.top, 14)
+            }
+        }
+        .task { installed = await AgentInstallScan.installedIDs() }
+    }
+}
+
+/// One agent: its logo, its name, what cState sees of it, and the one action it needs.
+private struct AIAgentRow: View {
+    let row: AIAgents.Row
+    let addFolder: () -> Void
+    var body: some View {
+        CSMacItem(title: row.name, note: row.note) {
+            AIAgentLogo(id: row.id).foregroundStyle(row.running ? Color.primary : CSMac.icon)
+        } trail: {
+            if row.needsFolder {
+                Button(action: addFolder) { CSLabel("Add", icon: "plus") }.csButton()
+                    .help("Pick the .codex folder in your home folder")
+            } else if row.running {
+                HStack(spacing: 4) {
+                    AIRunningDot()
+                    Text("Running").csFont(.callout, .semibold).foregroundStyle(CSTone.green.text)
                 }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+/// Small logos of agents, in a row that wraps. Each names its agent on hover and to VoiceOver.
+private struct AIAgentStrip: View {
+    let agents: [AgentDefinition]
+    var body: some View {
+        SecurityWrap(spacing: 6) {
+            ForEach(agents, id: \.id) { agent in
+                HStack(spacing: 6) {
+                    AIAgentLogo(id: agent.id, size: 14)
+                    Text(agent.name).csFont(.callout).lineLimit(1)
+                }
+                .foregroundStyle(CSColor.secondary)
+                .padding(.horizontal, 9).frame(height: 26)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(CSMac.fill))
+                .accessibilityElement(children: .combine)
             }
         }
     }

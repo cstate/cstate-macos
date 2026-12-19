@@ -474,3 +474,44 @@ private struct NativeProcessSnapshotProvider {
         return String(cString: buffer)
     }
 }
+
+/// The agents installed on this Mac, found by their command. A command in the usual folders is found at once.
+/// The others are looked up in one login shell, for tools that a version manager put on its path.
+/// The App Store build is sandboxed and sees no command, so it shows only agents that run.
+enum AgentInstallScan {
+    @MainActor private(set) static var cached: Set<String> = []
+
+    @MainActor static func installedIDs() async -> Set<String> {
+        let found = await Task.detached(priority: .utility) { scan() }.value
+        cached = found
+        return found
+    }
+
+    private static func scan() -> Set<String> {
+        var found = Set<String>()
+        var missing: [String: String] = [:]
+        for agent in AgentTracker.supportedAgents {
+            for command in agent.executableNames {
+                if CStateAgentLauncher.folders.contains(where: { FileManager.default.isExecutableFile(atPath: $0 + "/" + command) }) {
+                    found.insert(agent.id)
+                } else if missing[command] == nil {
+                    missing[command] = agent.id
+                }
+            }
+        }
+        missing = missing.filter { !found.contains($0.value) }
+        guard !missing.isEmpty else { return found }
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        process.arguments = ["-lc", "whence -p -- " + missing.keys.sorted().map(CStateAgentLauncher.quote).joined(separator: " ")]
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return found }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        for line in String(decoding: data, as: UTF8.self).split(separator: "\n") where line.hasPrefix("/") {
+            if let id = missing[(String(line) as NSString).lastPathComponent] { found.insert(id) }
+        }
+        return found
+    }
+}

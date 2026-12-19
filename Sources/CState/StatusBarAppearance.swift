@@ -1,5 +1,65 @@
 import AppKit
 
+/// What the menu bar shows: the cState mark, in one color or with the status in its dot, or a symbol.
+/// The mark carries the status inside it, so the two logo kinds show no separate status dot.
+enum StatusBarIconKind: String, CaseIterable, Codable, Equatable {
+    case logo
+    case logoColor
+    case adaptive
+    case custom
+
+    var title: String {
+        switch self {
+        case .logo: "cState"
+        case .logoColor: "cState color"
+        case .adaptive: "Adaptive"
+        case .custom: "Custom"
+        }
+    }
+
+    /// The text under the choices in Settings.
+    var note: String {
+        switch self {
+        case .logo: "The cState mark in one color. It shows no status."
+        case .logoColor: "The dot inside the c turns red when something needs you, amber when a status is unknown and orange while you are on call."
+        case .adaptive: "The symbol changes with the status: a pulse when all is well, a mark when something needs you."
+        case .custom: "The symbol you pick stays the same."
+        }
+    }
+
+    var isLogo: Bool { self == .logo || self == .logoColor }
+
+    /// Before the kinds there was only the gallery. A picked symbol stays custom; Adaptive moves to the default.
+    static func persisted(from defaults: UserDefaults) -> StatusBarIconKind {
+        if let raw = defaults.string(forKey: CStatePreferenceKey.statusBarIconKind), let kind = StatusBarIconKind(rawValue: raw) { return kind }
+        let style = StatusBarIconStyle.persisted(from: defaults.string(forKey: CStatePreferenceKey.statusBarIconStyle))
+        return style == .adaptive ? .logoColor : .custom
+    }
+}
+
+/// The cState mark for the menu bar. With no status color it is a template image, so macOS colors it like other icons.
+/// With a status color the c takes the menu bar's text color when it is drawn and the dot takes the status color.
+enum StatusBarLogo {
+    static func image(height: CGFloat, dot: NSColor?, description: String) -> NSImage {
+        let size = NSSize(width: ceil(height * CSLogoGeometry.aspect), height: height)
+        let image = NSImage(size: size, flipped: true) { rect in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            var transform = CSLogoGeometry.transform(into: rect)
+            guard let c = CSLogoGeometry.c.copy(using: &transform), let inner = CSLogoGeometry.dot.copy(using: &transform) else { return false }
+            context.addPath(c)
+            context.setFillColor((dot == nil ? NSColor.black : NSColor.labelColor.withAlphaComponent(1)).cgColor)
+            context.fillPath()
+            context.addPath(inner)
+            context.setFillColor((dot ?? NSColor.black).cgColor)
+            context.fillPath()
+            return true
+        }
+        image.isTemplate = dot == nil
+        image.accessibilityDescription = description
+        return image
+    }
+}
+
 /// The primary symbol can be semantic (Adaptive) or a stable personal marker.
 /// The small colored dot continues to carry live state in either case.
 enum StatusBarIconStyle: String, CaseIterable, Codable, Equatable {
@@ -219,6 +279,15 @@ enum StatusBarIconScale: String, CaseIterable, Codable, Equatable {
         }
     }
 
+    /// The height of the cState mark, close to the height of a symbol at this scale.
+    var logoHeight: CGFloat {
+        switch self {
+        case .compact: 14
+        case .standard: 16
+        case .prominent: 18
+        }
+    }
+
     var symbolConfiguration: NSImage.SymbolConfiguration {
         switch self {
         case .compact:
@@ -339,12 +408,14 @@ enum StatusBarIndicator: Equatable {
 }
 
 struct StatusBarAppearance: Equatable {
+    let iconKind: StatusBarIconKind
     let iconStyle: StatusBarIconStyle
     let iconScale: StatusBarIconScale
     let showsColoredStatusDots: Bool
     let dotEmphasis: StatusBarDotEmphasis
 
     init(defaults: UserDefaults = .standard) {
+        iconKind = StatusBarIconKind.persisted(from: defaults)
         iconStyle = StatusBarIconStyle.persisted(
             from: defaults.string(forKey: CStatePreferenceKey.statusBarIconStyle)
         )
@@ -360,19 +431,27 @@ struct StatusBarAppearance: Equatable {
     }
 
     init(
+        iconKind: StatusBarIconKind = .logoColor,
         iconStyle: StatusBarIconStyle,
         iconScale: StatusBarIconScale = .standard,
         showsColoredStatusDots: Bool,
         dotEmphasis: StatusBarDotEmphasis = .standard
     ) {
+        self.iconKind = iconKind
         self.iconStyle = iconStyle
         self.iconScale = iconScale
         self.showsColoredStatusDots = showsColoredStatusDots
         self.dotEmphasis = dotEmphasis
     }
 
+    /// The separate dot beside a symbol. The cState mark shows the status inside itself instead.
+    var showsStatusDot: Bool { !iconKind.isLogo && showsColoredStatusDots }
+
+    /// The symbol of the Custom kind. Adaptive is not a symbol of its own, so it falls back to the first symbol.
+    var customStyle: StatusBarIconStyle { iconStyle == .adaptive ? .moon : iconStyle }
+
     func dotTitle(for indicator: StatusBarIndicator) -> NSAttributedString {
-        guard showsColoredStatusDots, let dotColor = indicator.dotColor else {
+        guard showsStatusDot, let dotColor = indicator.dotColor else {
             return NSAttributedString(string: "")
         }
 

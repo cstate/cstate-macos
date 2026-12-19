@@ -30,7 +30,7 @@ enum CStateAgentLauncher {
     }
 
     private static let known: [(id: String, name: String, command: String)] = [("claude", "Claude Code", "claude"), ("codex", "Codex", "codex")]
-    private static let folders: [String] = {
+    static let folders: [String] = {
         let home = NSHomeDirectory()
         return [home + "/.local/bin", home + "/.claude/local", "/opt/homebrew/bin", "/usr/local/bin", home + "/.npm-global/bin", home + "/.bun/bin", home + "/.volta/bin", home + "/.cargo/bin", "/usr/bin"]
     }()

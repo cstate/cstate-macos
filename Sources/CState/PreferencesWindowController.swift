@@ -61,6 +61,7 @@ enum CStatePreferencesMutation {
     case codexActiveWindowSeconds(Int)
     case aggressiveComfortTarget(Double)
     case aggressiveLaunchBoost(Double)
+    case statusBarIconKind(StatusBarIconKind)
     case statusBarIconStyle(StatusBarIconStyle)
     case statusBarIconScale(StatusBarIconScale)
     case showsColoredStatusDots(Bool)
@@ -166,6 +167,7 @@ private struct PreferencesWindowView: View {
     @AppStorage(CSMac.insetSidebarKey) private var insetSidebar=false
     @AppStorage(CSSkillStore.enabledKey) private var skillsOn=true
     @AppStorage(CStateDockMode.key) private var dockMode=CStateDockMode.current.rawValue
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TabView {
@@ -204,83 +206,78 @@ private struct PreferencesWindowView: View {
                 Picker("Font",selection:$typeface){ForEach(CSTypeface.allCases){Text($0.label).tag($0.rawValue)}}
                 Picker("Text size",selection:Binding(get:{CSTextSize.clamp(interfaceTextSize)},set:{interfaceTextSize=$0})){ForEach(Array(CSTextSize.range),id:\.self){Text(CSTextSize.label($0)).tag($0)}}
             }
-            Section("Menu bar") {
-                ForEach(StatusBarIconStyle.galleryGroups) { group in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(group.title)
-                            .cStateFont(.caption)
-                            .foregroundStyle(CStatePalette.secondary)
-                        LazyVGrid(
-                            columns: Array(
-                                repeating: GridItem(.flexible(), spacing: 8),
-                                count: 6
-                            ),
-                            spacing: 8
-                        ) {
-                            ForEach(group.styles, id: \.self) { style in
-                                iconChoice(style)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 3)
-                }
-                Picker("Icon scale", selection: binding(
-                    get: { viewModel.snapshot.statusBarAppearance.iconScale },
-                    set: { .statusBarIconScale($0) }
-                )) {
-                    ForEach(StatusBarIconScale.allCases, id: \.self) { scale in
-                        Text(scale.title).tag(scale)
-                    }
-                }
-                .csSegmented()
-            }
+            menuBarIconSections
+        }
+        .formStyle(.grouped)
+        .animation(reduceMotion ? nil : CSMac.ease(0.22), value: viewModel.snapshot.statusBarAppearance.iconKind)
+    }
 
-            Section("Status dots") {
-                Toggle("Show colored status dots", isOn: binding(
+    // MARK: Menu bar icon
+
+    /// One choice of four first. The symbol gallery shows only for Custom, the status dot only beside a symbol:
+    /// the cState mark shows the status inside its own dot.
+    @ViewBuilder private var menuBarIconSections: some View {
+        let look = viewModel.snapshot.statusBarAppearance
+        Section {
+            StatusBarKindPicker(selection: look.iconKind, customStyle: look.customStyle) { kind in
+                if kind == .custom && look.iconStyle == .adaptive { viewModel.apply(.statusBarIconStyle(look.customStyle)) }
+                viewModel.apply(.statusBarIconKind(kind))
+            }
+            .padding(.vertical, 2)
+            if look.iconKind == .adaptive {
+                HStack(spacing: 16) {
+                    adaptiveState("waveform.path.ecg", "All well")
+                    adaptiveState("exclamationmark.circle.fill", "Needs you")
+                    adaptiveState("questionmark.circle", "Unknown")
+                }
+            }
+            if look.iconKind == .custom {
+                StatusBarSymbolGrid(selection: look.customStyle) { viewModel.apply(.statusBarIconStyle($0)) }
+            }
+            Picker("Size", selection: binding(
+                get: { viewModel.snapshot.statusBarAppearance.iconScale },
+                set: { .statusBarIconScale($0) }
+            )) {
+                ForEach(StatusBarIconScale.allCases, id: \.self) { scale in
+                    Text(scale.title).tag(scale)
+                }
+            }
+            .csSegmented()
+        } header: { Text("Menu bar icon") } footer: { Text(look.iconKind.note) }
+
+        if !look.iconKind.isLogo {
+            Section("Status dot") {
+                Toggle("Show a colored dot beside the icon", isOn: binding(
                     get: { viewModel.snapshot.statusBarAppearance.showsColoredStatusDots },
                     set: { .showsColoredStatusDots($0) }
                 ))
-                Picker("Dot emphasis", selection: binding(
-                    get: { viewModel.snapshot.statusBarAppearance.dotEmphasis },
-                    set: { .statusBarDotEmphasis($0) }
-                )) {
-                    ForEach(StatusBarDotEmphasis.allCases, id: \.self) { emphasis in
-                        Text(emphasis.title).tag(emphasis)
+                if look.showsColoredStatusDots {
+                    Picker("Dot size", selection: binding(
+                        get: { viewModel.snapshot.statusBarAppearance.dotEmphasis },
+                        set: { .statusBarDotEmphasis($0) }
+                    )) {
+                        ForEach(StatusBarDotEmphasis.allCases, id: \.self) { emphasis in
+                            Text(emphasis.title).tag(emphasis)
+                        }
+                    }
+                    .csSegmented()
+                    HStack(spacing: 14) {
+                        statusDotPreview("Needs you", color: Color(nsColor: .systemRed))
+                        statusDotPreview("Unknown", color: Color(nsColor: .systemYellow))
+                        statusDotPreview("On call", color: Color(nsColor: .systemOrange))
                     }
                 }
-                .csSegmented()
-                .disabled(!viewModel.snapshot.statusBarAppearance.showsColoredStatusDots)
-
-                HStack(spacing: 14) {
-                    statusDotPreview("Timed", color: .red)
-                    statusDotPreview("Agents", color: .blue)
-                    statusDotPreview("Manual", color: .yellow)
-                }
             }
-
-
         }
-        .formStyle(.grouped)
     }
 
-    private func iconChoice(_ style: StatusBarIconStyle) -> some View {
-        let isSelected = viewModel.snapshot.statusBarAppearance.iconStyle == style
-        return Button {
-            viewModel.apply(.statusBarIconStyle(style))
-        } label: {
-            VStack(spacing: 5) {
-                Image(systemName: style.previewSymbolName)
-                    .csSystemFont(17, .semibold)
-                    .symbolRenderingMode(.hierarchical)
-                Text(style.title)
-                    .cStateFont(.caption2)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, minHeight: 50)
+    private func adaptiveState(_ symbol: String, _ title: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).csSystemFont(13, .semibold)
+            Text(title).cStateFont(.caption)
         }
-        .buttonStyle(CStateActionButtonStyle(prominent:isSelected))
-        .accessibilityLabel("Use \(style.title) menu bar icon")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .foregroundStyle(CStatePalette.secondary)
+        .accessibilityElement(children: .combine)
     }
 
     private func statusDotPreview(_ title: String, color: Color) -> some View {
@@ -545,5 +542,85 @@ private struct PreferencesWindowView: View {
             get: get,
             set: { viewModel.apply(set($0)) }
         )
+    }
+}
+
+// MARK: Menu bar icon parts
+
+/// The four kinds of menu bar icon as one row of cards. Each card shows the icon as the menu bar draws it.
+private struct StatusBarKindPicker: View {
+    let selection: StatusBarIconKind
+    let customStyle: StatusBarIconStyle
+    let choose: (StatusBarIconKind) -> Void
+    @Namespace private var space
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(StatusBarIconKind.allCases, id: \.self) { kind in
+                let on = selection == kind
+                Button { choose(kind) } label: {
+                    VStack(spacing: 7) {
+                        preview(kind).frame(height: 22)
+                        // The bold copy keeps the width, so the row does not shift when the weight changes.
+                        Text(kind.title).cStateFont(.caption).fontWeight(.semibold).lineLimit(1).opacity(0)
+                            .overlay { Text(kind.title).cStateFont(.caption).fontWeight(on ? .semibold : .regular).lineLimit(1) }
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 10)
+                    .background {
+                        if on { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(CSMac.thumb).matchedGeometryEffect(id: "thumb", in: space) }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(kind == .logoColor ? "cState color, default" : kind.title)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(CSMac.fill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .animation(reduceMotion ? nil : CSMac.ease(0.2), value: selection)
+    }
+
+    @ViewBuilder private func preview(_ kind: StatusBarIconKind) -> some View {
+        switch kind {
+        case .logo: CSLogoMark(height: 20, dot: .primary)
+        case .logoColor: CSLogoMark(height: 20, dot: Color(nsColor: .systemRed))
+        case .adaptive: Image(systemName: "waveform.path.ecg").csSystemFont(16, .semibold)
+        case .custom: Image(systemName: customStyle.previewSymbolName).csSystemFont(16, .semibold)
+        }
+    }
+}
+
+/// The symbols of the Custom kind, small and in groups. The picked one is ink on orange.
+private struct StatusBarSymbolGrid: View {
+    let selection: StatusBarIconStyle
+    let choose: (StatusBarIconStyle) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(StatusBarIconStyle.galleryGroups) { group in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(group.title).cStateFont(.caption).foregroundStyle(CStatePalette.secondary)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 38, maximum: 38), spacing: 6)], alignment: .leading, spacing: 6) {
+                        ForEach(group.styles.filter { $0 != .adaptive }, id: \.self) { style in
+                            let on = selection == style
+                            Button { choose(style) } label: {
+                                Image(systemName: style.previewSymbolName).csSystemFont(15, .semibold)
+                                    .frame(width: 38, height: 32)
+                                    .foregroundStyle(on ? CSColor.onAction : Color.primary)
+                                    .background(on ? CSColor.action : CSMac.fill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help(style.title)
+                            .accessibilityLabel(style.title)
+                            .accessibilityAddTraits(on ? .isSelected : [])
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 4)
     }
 }

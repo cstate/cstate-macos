@@ -812,7 +812,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let line=summary.securityLine {attentionMenu.addItem(menuNote(line))}
         attentionMenu.addItem(routeItem(summary.items.count>8 ? "View all attention items…":"View overview…",.destination(.overview),symbol:"square.grid.2x2"))
-        if monitoringModel.selected==nil {attentionMenu.addItem(routeItem("Add connection…",.connect,symbol:"plus"))}
+        if monitoringModel.selected==nil {attentionMenu.addItem(routeItem("Add Status Page…",.connect,symbol:"plus"))}
         else {attentionMenu.addItem(menuCommand("Refresh Status",#selector(refresh(_:)),symbol:"arrow.clockwise"))}
         postIncidentItem.isHidden = !monitoringModel.permits("write")
         postIncidentItem.isEnabled = !monitoringModel.busy
@@ -832,7 +832,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let item=menuCommand(connection.mode == .staticPage ? "Open status page":"Open operator dashboard",#selector(openConnectionFromMenu),symbol:"arrow.up.right.square")
             networkMenu.addItem(item)
         }
-        networkMenu.addItem(routeItem("Add connection…",.connect,symbol:"plus"))
+        networkMenu.addItem(routeItem("Add Status Page…",.connect,symbol:"plus"))
 
         personalItem.title="My status · "+summary.personalTitle
         personalMenu.removeAllItems()
@@ -1818,15 +1818,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let appearance = StatusBarAppearance()
         let summary=menuSummary
         let statusIndicator:StatusBarIndicator = summary.hasAttention ? .attention : summary.isUncertain ? .statusUnknown : summary.onCall ? .onCall : .idle
-        let statusSymbolName = appearance.iconStyle.symbolName(
-            for: summary.hasAttention ? "exclamationmark.circle.fill" : summary.isUncertain ? "questionmark.circle" : "waveform.path.ecg"
-        )
-        let statusImage = NSImage(
-            systemSymbolName: statusSymbolName,
-            accessibilityDescription: "cState · "+summary.title
-        )?.withSymbolConfiguration(appearance.iconScale.symbolConfiguration)
-        statusImage?.isTemplate = true
-        statusItem.length = appearance.showsColoredStatusDots && statusIndicator.dotColor != nil
+        let adaptiveSymbol = summary.hasAttention ? "exclamationmark.circle.fill" : summary.isUncertain ? "questionmark.circle" : "waveform.path.ecg"
+        let statusImage: NSImage?
+        switch appearance.iconKind {
+        case .logo, .logoColor:
+            statusImage = StatusBarLogo.image(
+                height: appearance.iconScale.logoHeight,
+                dot: appearance.iconKind == .logoColor ? statusIndicator.dotColor?.nsColor : nil,
+                description: "cState · "+summary.title
+            )
+        case .adaptive, .custom:
+            let symbol = appearance.iconKind == .adaptive ? adaptiveSymbol : appearance.customStyle.previewSymbolName
+            statusImage = NSImage(systemSymbolName: symbol, accessibilityDescription: "cState · "+summary.title)?
+                .withSymbolConfiguration(appearance.iconScale.symbolConfiguration)
+            statusImage?.isTemplate = true
+        }
+        statusItem.length = appearance.showsStatusDot && statusIndicator.dotColor != nil
             ? NSStatusItem.variableLength
             : NSStatusItem.squareLength
         statusItem.button?.image = statusImage
@@ -2692,6 +2699,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return AgentTracker(codexSessionTracker: tracker)
 #endif
             }()
+        case .statusBarIconKind(let kind):
+            defaults.set(kind.rawValue, forKey: CStatePreferenceKey.statusBarIconKind)
+            updatePresentation()
+            return
         case .statusBarIconStyle(let style):
             defaults.set(style.rawValue, forKey: CStatePreferenceKey.statusBarIconStyle)
             updatePresentation()
