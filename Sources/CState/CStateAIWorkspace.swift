@@ -654,9 +654,13 @@ struct AISwitch: View {
 struct WelcomeAgentsStep: View {
     @State private var installed = AgentInstallScan.cached
     @State private var scanned = !AgentInstallScan.cached.isEmpty
+    @State private var showsAll = false
     @AppStorage("automaticAgentAwake") private var keepAwake = true
+    /// The list shows this many agents. A button shows the rest.
+    private let shortList = 5
     var body: some View {
         let found = AgentTracker.supportedAgents.filter { installed.contains($0.id) }
+        let shown = showsAll || found.count <= shortList + 1 ? found : Array(found.prefix(shortList))
         VStack(alignment: .leading, spacing: 14) {
             if !scanned {
                 HStack(spacing: 10) { ProgressView().controlSize(.small); Text("Looking for agents").foregroundStyle(CSColor.secondary) }
@@ -665,7 +669,7 @@ struct WelcomeAgentsStep: View {
                     .csFont(.body).foregroundStyle(CSColor.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 VStack(spacing: 0) {
-                    ForEach(Array(found.enumerated()), id: \.element.id) { index, agent in
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, agent in
                         if index > 0 { CSMacLine() }
                         HStack(spacing: 12) {
                             AIAgentLogo(id: agent.id)
@@ -676,11 +680,28 @@ struct WelcomeAgentsStep: View {
                         .padding(.horizontal, 14).csHeight(40)
                         .transition(.opacity)
                     }
+                    if shown.count < found.count {
+                        CSMacLine()
+                        Button { withAnimation(CSMotion.ease(0.25)) { showsAll = true } } label: {
+                            HStack(spacing: 8) {
+                                Text("Show \(found.count - shown.count) more").csFont(.body, .semibold)
+                                CSIcon("caret-down", .bold, size: 12)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 14).csHeight(40).contentShape(Rectangle())
+                        }
+                        .buttonStyle(CSMacRowStyle())
+                        .accessibilityLabel("Show \(found.count - shown.count) more agents")
+                    }
                 }
                 .background(CSMac.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            Toggle("Keep this Mac awake while agents work", isOn: $keepAwake).toggleStyle(SwitchToggleStyle(tint: CSColor.action))
-            Text("Your iPhone shows them too when both are signed in to the same cState account.").csFont(.footnote).foregroundStyle(CSColor.secondary)
+            Toggle(isOn: $keepAwake) {
+                Text("Keep this Mac awake while agents work").csFont(.body).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch).controlSize(.small).tint(CSColor.action)
+            .padding(.horizontal, 14).csHeight(44)
+            .background(CSMac.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .animation(CSMotion.ease(0.25), value: installed)
         .task {

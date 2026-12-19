@@ -125,15 +125,6 @@ struct AgentTracker {
             ]
         ),
         AgentDefinition(
-            id: "gemini-cli",
-            name: "Gemini CLI",
-            executableNames: ["gemini"],
-            commandMarkers: [
-                "/@google/gemini-cli/"
-            ],
-            excludedMarkers: []
-        ),
-        AgentDefinition(
             id: "antigravity-cli",
             name: "Antigravity CLI",
             executableNames: ["agy"],
