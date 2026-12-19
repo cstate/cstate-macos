@@ -100,3 +100,14 @@ SIL Open Font License, Version 1.1. The full licence text ships in the app as
 
 Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors
 (https://github.com/googlefonts/atkinson-hyperlegible-next)
+
+## skills, nostics, tar and yaml
+
+The skills helper in `Contents/Resources/cstate-skills` bundles these npm packages without changes:
+
+- `skills` 1.11.0 by Vercel, MIT License, https://github.com/vercel-labs/skills
+- `nostics` 1.4.0, MIT License
+- `tar` 8.1.10 by Isaac Z. Schlueter, Blue Oak Model License 1.0.0, https://github.com/isaacs/node-tar
+- `yaml` 2.9.1 by Eemeli Aro, ISC License, https://github.com/eemeli/yaml
+
+Each package's full licence text ships in its own folder.

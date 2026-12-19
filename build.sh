@@ -48,6 +48,19 @@ cp \
 cp "$script_dir/Config/PowerHelper/com.uncascade.cstate.macos.powerhelper.plist" "$helper_plist_dir/"
 cp "$script_dir/THIRD_PARTY_NOTICES.md" "$app_dir/Contents/Resources/"
 
+# The skills helper (plan 025): the pinned `skills` package runs with the person's own Node, so installs match
+# `npx skills`. Only the direct build gets it; the App Store build copies the command instead.
+cli_dir="$script_dir/../cstate-cli"
+skills_dir="$app_dir/Contents/Resources/cstate-skills"
+if [[ -f "$cli_dir/lib/skills-helper.js" && -d "$cli_dir/node_modules/skills" ]]; then
+  mkdir -p "$skills_dir/lib" "$skills_dir/node_modules"
+  cp "$cli_dir/lib/skills-helper.js" "$skills_dir/lib/"
+  print -r -- '{"private": true, "type": "module"}' > "$skills_dir/package.json"
+  for package in skills nostics tar yaml; do cp -R "$cli_dir/node_modules/$package" "$skills_dir/node_modules/"; done
+else
+  echo "Skipping the skills helper: run npm install in ../cstate-cli first."
+fi
+
 for arch in arm64 x86_64; do
   xcrun swiftc \
     -O \
