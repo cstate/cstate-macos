@@ -76,6 +76,12 @@ final class CompanionMacBridge {
     private var lastFullSyncStartedAt: Date?
     private var syncGeneration: UInt64 = 0
     private let deviceIDValue: String
+    // The link through cState Cloud, used while this Mac is signed in to a cState account.
+    private var relayTimer: Timer?
+    private var relayTask: Task<Void, Never>?
+    private var lastRelayFingerprint: Data?
+    private var lastRelayPublishedAt: Date?
+    static let relayInterval: TimeInterval = 4
 
     private(set) var diagnostics = CompanionSyncDiagnostics() {
         didSet { onDiagnosticsChange?(diagnostics) }
@@ -137,6 +143,10 @@ final class CompanionMacBridge {
             }
         }
         commandTimer?.tolerance = 0.5
+        relayTimer = Timer.scheduledTimer(withTimeInterval: Self.relayInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.relayTick() }
+        }
+        relayTimer?.tolerance = 1
         synchronize(force: true)
     }
 
@@ -152,6 +162,75 @@ final class CompanionMacBridge {
         commandTask = nil
         statusPublishTask?.cancel()
         statusPublishTask = nil
+        relayTimer?.invalidate()
+        relayTimer = nil
+        relayTask?.cancel()
+        relayTask = nil
+    }
+
+    // MARK: cState Cloud link
+
+    /// Sends this Mac's status to cState Cloud and runs the commands an iPhone queued there.
+    /// It works without iCloud. The commands go through the same ledger and handler as iCloud commands.
+    private func relayTick() {
+        guard relayTask == nil, CSCloud.shared.signedIn else { return }
+        relayTask = Task { @MainActor [weak self] in
+            await self?.performRelay()
+            self?.relayTask = nil
+        }
+    }
+
+    /// Asks for a status send on the next tick, after a change on this Mac.
+    func relayStatusChanged() { lastRelayFingerprint = nil }
+
+    private func performRelay() async {
+        let cloud = CSCloud.shared
+        let now = Date()
+        let status = statusProvider().refreshingLastSeen(at: now)
+        let fingerprint = statusFingerprint(status)
+        // Battery and power change all the time: send a change at most every 12 seconds, and a heartbeat every 45.
+        // A finished command clears the fingerprint, so its new state goes out on the next tick.
+        let since = now.timeIntervalSince(lastRelayPublishedAt ?? .distantPast)
+        if lastRelayFingerprint == nil || (fingerprint != lastRelayFingerprint && since > 12) || since > 45 {
+            guard let data = try? CompanionJSON.encoder.encode(status), let json = String(data: data, encoding: .utf8) else { return }
+            do {
+                try await cloud.linkMac(id: deviceIDValue, name: status.displayName, json: json)
+                lastRelayFingerprint = fingerprint
+                lastRelayPublishedAt = now
+            } catch {
+                Self.logger.error("cState Cloud status send failed: \(error.localizedDescription, privacy: .public)")
+                return
+            }
+        }
+        let pending: [CSCloud.MacCommand]
+        do { pending = try await cloud.pendingMacCommands(mac: deviceIDValue) } catch {
+            Self.logger.error("cState Cloud command poll failed: \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        for item in pending {
+            guard let text = item.command?.data, let data = text.data(using: .utf8),
+                  let command = try? CompanionJSON.decoder.decode(CompanionRemoteCommand.self, from: data) else {
+                try? await cloud.finishMacCommand(mac: deviceIDValue, id: item.id, done: false, json: nil)
+                continue
+            }
+            var result: CompanionRemoteResult
+            if let entry = commandLedger[command.nonce] {
+                result = entry.result ?? CompanionRemoteResult(
+                    commandID: command.id, accepted: false, executed: false, completedAt: Date(),
+                    message: "A previous attempt may have run. cState did not repeat it."
+                )
+            } else {
+                markCommandExecuting(command)
+                result = commandHandler(command)
+                result.status = statusProvider().refreshingLastSeen(at: result.completedAt)
+                markCommandCompleted(command, result: result)
+            }
+            let json = (try? CompanionJSON.encoder.encode(result)).flatMap { String(data: $0, encoding: .utf8) }
+            try? await cloud.finishMacCommand(mac: deviceIDValue, id: item.id, done: true, json: json)
+            diagnostics.processedCommandCount += 1
+            diagnostics.lastCommandAt = Date()
+            lastRelayFingerprint = nil
+        }
     }
 
     func synchronize(force: Bool = false, now: Date = Date()) {

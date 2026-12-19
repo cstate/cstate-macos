@@ -680,7 +680,7 @@ struct WelcomeAgentsStep: View {
                 .background(CSMac.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             Toggle("Keep this Mac awake while agents work", isOn: $keepAwake).toggleStyle(SwitchToggleStyle(tint: CSColor.action))
-            Text("Your iPhone can show them too. Open cState there with the same Apple Account.").csFont(.footnote).foregroundStyle(CSColor.secondary)
+            Text("Your iPhone shows them too when both are signed in to the same cState account.").csFont(.footnote).foregroundStyle(CSColor.secondary)
         }
         .animation(CSMotion.ease(0.25), value: installed)
         .task {
