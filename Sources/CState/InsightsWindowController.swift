@@ -101,13 +101,7 @@ struct InsightsView: View {
                 Label("View", systemImage: "chart.xyaxis.line")
                     .cStateFont(.subheadline,weight:.semibold)
                     .foregroundStyle(CStatePalette.secondary)
-                Picker("View", selection: $viewModel.tab) {
-                    ForEach(InsightsTab.allCases) { tab in
-                        Text(tab.title).tag(tab)
-                    }
-                }
-                .csSegmented()
-                .labelsHidden()
+                CSSegmentedPicker("View", selection: $viewModel.tab, options: InsightsTab.allCases.map { (value: $0, title: $0.title) }, showsTitle: false)
                 .help("Choose the activity you want to inspect")
                 Spacer()
             }

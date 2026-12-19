@@ -72,9 +72,10 @@ func aiPreview(_ text: String) -> String {
 struct AIAgentLogo: View {
     let id: String
     var size: CGFloat = 20
+    @CSScale private var scale
     var body: some View {
         if NSImage(named: "Agent-" + id) != nil {
-            Image("Agent-" + id).resizable().renderingMode(.template).aspectRatio(contentMode: .fit).frame(width: size, height: size).accessibilityHidden(true)
+            Image("Agent-" + id).resizable().renderingMode(.template).aspectRatio(contentMode: .fit).frame(width: size * scale, height: size * scale).accessibilityHidden(true)
         } else {
             CSIcon("terminal-window", size: size)
         }
@@ -84,14 +85,15 @@ struct AIAgentLogo: View {
 /// A green dot that breathes while an agent runs. With reduced motion it stays still; the word "Running" carries the state too.
 private struct AIRunningDot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @CSScale private var scale
     @State private var pulse = false
     var body: some View {
         ZStack {
-            Circle().fill(CSTone.green.fill.opacity(0.35)).frame(width: 8, height: 8)
+            Circle().fill(CSTone.green.fill.opacity(0.35)).frame(width: 8 * scale, height: 8 * scale)
                 .scaleEffect(pulse ? 2.2 : 1).opacity(pulse ? 0 : 1)
-            Circle().fill(CSTone.green.fill).frame(width: 8, height: 8)
+            Circle().fill(CSTone.green.fill).frame(width: 8 * scale, height: 8 * scale)
         }
-        .frame(width: 18, height: 18)
+        .frame(width: 18 * scale, height: 18 * scale)
         .onAppear {
             guard !reduceMotion else { return }
             withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { pulse = true }
@@ -219,7 +221,7 @@ private struct AIAgentStrip: View {
                     Text(agent.name).csFont(.callout).lineLimit(1)
                 }
                 .foregroundStyle(CSColor.secondary)
-                .padding(.horizontal, 9).frame(height: 26)
+                .padding(.horizontal, 9).csHeight(26)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(CSMac.fill))
                 .accessibilityElement(children: .combine)
             }
@@ -430,7 +432,7 @@ private struct AILane: View {
                 CSIcon("caret-right", .bold, size: 11).foregroundStyle(CSMac.icon).csHeight(28)
                 Text("\(threads.count)").csFont(.callout, .semibold).foregroundStyle(CSColor.secondary).monospacedDigit()
                 // The name reads from top to bottom. The rotation turns it about its top left corner, then the offset brings it back into the rail.
-                Text(name).csFont(.body, .semibold).lineLimit(1).frame(width: 168, alignment: .leading)
+                Text(name).csFont(.body, .semibold).lineLimit(1).csWidth(168, alignment: .leading)
                     .rotationEffect(.degrees(90), anchor: .topLeading).offset(x: 19)
                     .frame(width: 20, height: 168, alignment: .topLeading)
                 Spacer(minLength: 0)

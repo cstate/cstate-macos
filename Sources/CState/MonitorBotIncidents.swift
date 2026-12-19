@@ -47,9 +47,8 @@ struct MonitorBotIncidents: View {
                 filterMenu
             }
             HStack {
-                Picker("Incident state", selection: $filter.state) {
-                    Text("All").tag("all"); Text("Active").tag("active"); Text("Resolved").tag("completed"); Text("Archived").tag("archived")
-                }.labelsHidden().csSegmented().controlSize(.large).frame(maxWidth: 400, minHeight: controlHeight, alignment: .leading)
+                CSSegmentedPicker("Incident state", selection: $filter.state, options: [(value: "all", title: "All"), (value: "active", title: "Active"), (value: "completed", title: "Resolved"), (value: "archived", title: "Archived")], showsTitle: false)
+                    .frame(minHeight: controlHeight, alignment: .leading)
                 Spacer(minLength: 0)
             }
             HStack {

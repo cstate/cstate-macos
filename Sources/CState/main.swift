@@ -1833,9 +1833,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 .withSymbolConfiguration(appearance.iconScale.symbolConfiguration)
             statusImage?.isTemplate = true
         }
+        // A dot beside the icon needs room. Otherwise Compact fits the icon, as most menu bar icons do,
+        // and Wide keeps the square slot, which is as wide as the menu bar is tall.
         statusItem.length = appearance.showsStatusDot && statusIndicator.dotColor != nil
             ? NSStatusItem.variableLength
-            : NSStatusItem.squareLength
+            : appearance.isWide ? NSStatusItem.squareLength : NSStatusItem.variableLength
         statusItem.button?.image = statusImage
         statusItem.button?.imagePosition = .imageLeft
         statusItem.button?.attributedTitle = appearance.dotTitle(for: statusIndicator)
@@ -2701,6 +2703,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }()
         case .statusBarIconKind(let kind):
             defaults.set(kind.rawValue, forKey: CStatePreferenceKey.statusBarIconKind)
+            updatePresentation()
+            return
+        case .statusBarIconWide(let wide):
+            defaults.set(wide, forKey: CStatePreferenceKey.statusBarIconWide)
             updatePresentation()
             return
         case .statusBarIconStyle(let style):

@@ -111,8 +111,8 @@ struct MonitorBotIncidentEditor: View {
                         }
                         if affectsStatus {
                             ViewThatFits(in: .horizontal) {
-                                HStack(spacing: 8) { Text("Severity").cStateFont(.body).frame(width: 64, alignment: .leading); severityPicker.csSegmented().frame(width: 360, alignment: .leading) }.fixedSize(horizontal: true, vertical: false)
-                                HStack(spacing: 8) { Text("Severity").cStateFont(.body).frame(width: 64, alignment: .leading); severityPicker.pickerStyle(.menu) }
+                                HStack(spacing: 8) { Text("Severity").cStateFont(.body).csWidth(64, alignment: .leading); CSSegmentedPicker("Severity", selection: $draft.severity, options: Self.severities, showsTitle: false) }.fixedSize(horizontal: true, vertical: false)
+                                HStack(spacing: 8) { Text("Severity").cStateFont(.body).csWidth(64, alignment: .leading); severityPicker.pickerStyle(.menu) }
                             }
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
@@ -189,7 +189,7 @@ struct MonitorBotIncidentEditor: View {
     }
     private var typePicker: some View {
         HStack(spacing: 8) {
-            Text("Type").cStateFont(.body).frame(width: 64, alignment: .leading)
+            Text("Type").cStateFont(.body).csWidth(64, alignment: .leading)
             Picker("Type", selection: $draft.kind) {
                 Text("Incident").tag("incident"); Text("Maintenance").tag("maintenance"); Text("Announcement").tag("announcement")
                 if !["incident", "maintenance", "announcement"].contains(draft.kind) { Text(draft.kind.capitalized).tag(draft.kind) }
@@ -198,12 +198,13 @@ struct MonitorBotIncidentEditor: View {
     }
     private var statePicker: some View {
         HStack(spacing: 8) {
-            Text("State").cStateFont(.body).frame(width: 64, alignment: .leading)
+            Text("State").cStateFont(.body).csWidth(64, alignment: .leading)
             Picker("State", selection: $draft.state) {
                 Text("Active").tag("active"); Text(affectsStatus ? "Resolved" : "Completed").tag("completed"); Text("Archived").tag("archived")
             }.labelsHidden().controlSize(.large).frame(width: 140)
         }
     }
+    private static let severities: [(value: String, title: String)] = [(value: "notice", title: "Notice"), (value: "disrupted", title: "Disrupted"), (value: "down", title: "Major outage")]
     private var severityPicker: some View {
         Picker("Severity", selection: $draft.severity) { Text("Notice").tag("notice"); Text("Disrupted").tag("disrupted"); Text("Major outage").tag("down") }.labelsHidden().controlSize(.large)
     }
@@ -367,7 +368,7 @@ private struct MonitorBotMarkdownEditor: View {
             HStack {
                 Text("Update").cStateFont(.subheadline, weight: .semibold)
                 Spacer()
-                Picker("Editor mode", selection: $preview) { Text("Write").tag(false); Text("Preview").tag(true) }.labelsHidden().csSegmented().controlSize(.large).frame(width: 140, height: formatTarget)
+                CSSegmentedPicker("Editor mode", selection: $preview, options: [(value: false, title: "Write"), (value: true, title: "Preview")], showsTitle: false).frame(height: formatTarget)
             }
             VStack(spacing: 0) {
                 HStack(spacing: 8) {

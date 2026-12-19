@@ -62,6 +62,7 @@ enum CStatePreferencesMutation {
     case aggressiveComfortTarget(Double)
     case aggressiveLaunchBoost(Double)
     case statusBarIconKind(StatusBarIconKind)
+    case statusBarIconWide(Bool)
     case statusBarIconStyle(StatusBarIconStyle)
     case statusBarIconScale(StatusBarIconScale)
     case showsColoredStatusDots(Bool)
@@ -169,21 +170,28 @@ private struct PreferencesWindowView: View {
     @AppStorage(CStateDockMode.key) private var dockMode=CStateDockMode.current.rawValue
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @AppStorage("csSettingsTabV1") private var tab = "appearance"
+    private static let tabs: [(id: String, title: String)] = [("appearance", "Appearance"), ("general", "General"), ("automation", "Automation"), ("safety", "Safety"), ("data", "Data & iPhone")]
+
+    /// The app's own tab bar: the system one keeps its small text at every text size.
     var body: some View {
-        TabView {
-            appearanceTab
-                .tabItem { Label("Appearance", systemImage: "circle.lefthalf.filled") }
-            generalTab
-                .tabItem { Label("General", systemImage: "gearshape") }
-            automationTab
-                .tabItem { Label("Automation", systemImage: "terminal") }
-            safetyTab
-                .tabItem { Label("Safety", systemImage: "shield.checkered") }
-            dataTab
-                .tabItem { Label("Data & iPhone", systemImage: "iphone") }
+        VStack(spacing: 0) {
+            CSMacSegmented(options: Self.tabs, selection: $tab, label: "Settings")
+                .padding(.top, 14).padding(.bottom, 6).padding(.horizontal, 20)
+            Group {
+                switch tab {
+                case "general": generalTab
+                case "automation": automationTab
+                case "safety": safetyTab
+                case "data": dataTab
+                default: appearanceTab
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .transition(.opacity)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: tab)
         }
         .tint(CStatePalette.action)
-        .padding(20)
         .frame(minWidth: 560, minHeight: 530)
         .csTypefaceRoot()
     }
@@ -196,7 +204,7 @@ private struct PreferencesWindowView: View {
                 Toggle("Menu bar",isOn:binding(get:{viewModel.snapshot.showsMenuBarIcon},set:{.showsMenuBarIcon($0)})).accessibilityLabel("Show cState in menu bar")
             }
             Section {
-                Picker("Sidebar",selection:$insetSidebar){Text("Edge to edge").tag(false);Text("Rounded panel").tag(true)}.csSegmented()
+                CSSegmentedPicker("Sidebar", selection: $insetSidebar, options: [(value: false, title: "Edge to edge"), (value: true, title: "Rounded panel")])
             } header: {Text("Main window")} footer: {Text("Edge to edge is the standard sidebar. Rounded panel draws it with a margin, as macOS 26 does.")}
             Section {
                 Toggle("Skills",isOn:$skillsOn)
@@ -234,15 +242,14 @@ private struct PreferencesWindowView: View {
             if look.iconKind == .custom {
                 StatusBarSymbolGrid(selection: look.customStyle) { viewModel.apply(.statusBarIconStyle($0)) }
             }
-            Picker("Size", selection: binding(
+            CSSegmentedPicker("Size", selection: binding(
                 get: { viewModel.snapshot.statusBarAppearance.iconScale },
                 set: { .statusBarIconScale($0) }
-            )) {
-                ForEach(StatusBarIconScale.allCases, id: \.self) { scale in
-                    Text(scale.title).tag(scale)
-                }
-            }
-            .csSegmented()
+            ), options: StatusBarIconScale.allCases.map { (value: $0, title: $0.title) })
+            CSSegmentedPicker("Spacing", selection: binding(
+                get: { viewModel.snapshot.statusBarAppearance.isWide },
+                set: { .statusBarIconWide($0) }
+            ), options: [(value: false, title: "Compact"), (value: true, title: "Wide")])
         } header: { Text("Menu bar icon") } footer: { Text(look.iconKind.note) }
 
         if !look.iconKind.isLogo {
@@ -252,15 +259,10 @@ private struct PreferencesWindowView: View {
                     set: { .showsColoredStatusDots($0) }
                 ))
                 if look.showsColoredStatusDots {
-                    Picker("Dot size", selection: binding(
+                    CSSegmentedPicker("Dot size", selection: binding(
                         get: { viewModel.snapshot.statusBarAppearance.dotEmphasis },
                         set: { .statusBarDotEmphasis($0) }
-                    )) {
-                        ForEach(StatusBarDotEmphasis.allCases, id: \.self) { emphasis in
-                            Text(emphasis.title).tag(emphasis)
-                        }
-                    }
-                    .csSegmented()
+                    ), options: StatusBarDotEmphasis.allCases.map { (value: $0, title: $0.title) })
                     HStack(spacing: 14) {
                         statusDotPreview("Needs you", color: Color(nsColor: .systemRed))
                         statusDotPreview("Unknown", color: Color(nsColor: .systemYellow))
@@ -596,18 +598,19 @@ private struct StatusBarKindPicker: View {
 private struct StatusBarSymbolGrid: View {
     let selection: StatusBarIconStyle
     let choose: (StatusBarIconStyle) -> Void
+    @CSScale private var scale
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(StatusBarIconStyle.galleryGroups) { group in
                 VStack(alignment: .leading, spacing: 6) {
                     Text(group.title).cStateFont(.caption).foregroundStyle(CStatePalette.secondary)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 38, maximum: 38), spacing: 6)], alignment: .leading, spacing: 6) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 38 * scale, maximum: 38 * scale), spacing: 6)], alignment: .leading, spacing: 6) {
                         ForEach(group.styles.filter { $0 != .adaptive }, id: \.self) { style in
                             let on = selection == style
                             Button { choose(style) } label: {
                                 Image(systemName: style.previewSymbolName).csSystemFont(15, .semibold)
-                                    .frame(width: 38, height: 32)
+                                    .csWidth(38).csHeight(32)
                                     .foregroundStyle(on ? CSColor.onAction : Color.primary)
                                     .background(on ? CSColor.action : CSMac.fill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                                     .contentShape(Rectangle())

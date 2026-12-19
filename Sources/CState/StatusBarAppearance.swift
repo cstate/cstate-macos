@@ -410,12 +410,15 @@ enum StatusBarIndicator: Equatable {
 struct StatusBarAppearance: Equatable {
     let iconKind: StatusBarIconKind
     let iconStyle: StatusBarIconStyle
+    /// Wide gives the icon a square slot as tall as the menu bar. Compact, the default, fits the slot to the icon.
+    let isWide: Bool
     let iconScale: StatusBarIconScale
     let showsColoredStatusDots: Bool
     let dotEmphasis: StatusBarDotEmphasis
 
     init(defaults: UserDefaults = .standard) {
         iconKind = StatusBarIconKind.persisted(from: defaults)
+        isWide = defaults.bool(forKey: CStatePreferenceKey.statusBarIconWide)
         iconStyle = StatusBarIconStyle.persisted(
             from: defaults.string(forKey: CStatePreferenceKey.statusBarIconStyle)
         )
@@ -433,12 +436,14 @@ struct StatusBarAppearance: Equatable {
     init(
         iconKind: StatusBarIconKind = .logoColor,
         iconStyle: StatusBarIconStyle,
+        isWide: Bool = false,
         iconScale: StatusBarIconScale = .standard,
         showsColoredStatusDots: Bool,
         dotEmphasis: StatusBarDotEmphasis = .standard
     ) {
         self.iconKind = iconKind
         self.iconStyle = iconStyle
+        self.isWide = isWide
         self.iconScale = iconScale
         self.showsColoredStatusDots = showsColoredStatusDots
         self.dotEmphasis = dotEmphasis

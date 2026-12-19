@@ -1111,13 +1111,7 @@ private struct OperatorSessions: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Picker("Sessions", selection: $viewModel.sessionScope) {
-                    ForEach(OperatorViewModel.SessionScope.allCases) { scope in
-                        Text(scope.rawValue).tag(scope)
-                    }
-                }
-                .csSegmented()
-                .frame(width: 180)
+                CSSegmentedPicker("Sessions", selection: $viewModel.sessionScope, options: OperatorViewModel.SessionScope.allCases.map { (value: $0, title: $0.rawValue) }, showsTitle: false)
                 Spacer()
                 Text(viewModel.sessionScope == .live ? "Live local work" : "Latest local sessions")
                     .foregroundStyle(CStatePalette.secondary)
