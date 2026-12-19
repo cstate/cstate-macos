@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-// The AI pane of the main window: the agents that run on this Mac, their sessions, the Codex board and the automation.
+// The AI pane of the main window: the agents that run on this Mac, their sessions, the board of Codex and Claude app chats and the automation.
 // It uses the kit of the other panes: flat rows on the page margin, grey section titles, 28 pt controls.
 
 struct OperatorAIWorkspace: View {
@@ -294,6 +294,10 @@ private struct AIBoard: View {
         viewModel.selectedHarness = "All harnesses"; viewModel.selectedProject = "All projects"; viewModel.selectedDirectory = "All folders"
         viewModel.selectedBoardStatus = "All statuses"; viewModel.pinnedThreadsOnly = false; viewModel.includesArchivedThreads = false
     }
+    /// The sandboxed build reads the Claude app's chat list only after the person picks its folder once.
+    private var allowClaudeApp: some View {
+        Button { viewModel.allowClaudeApp() } label: { CSLabel("Allow", icon: "folder-open") }.csButton()
+    }
 
     var body: some View {
         content
@@ -310,10 +314,20 @@ private struct AIBoard: View {
     @ViewBuilder private var content: some View {
         let threads = viewModel.boardThreads
         if viewModel.snapshot.codexThreads.isEmpty {
-            CSMacEmpty("chat-circle-text", viewModel.snapshot.adapterSnapshots.isEmpty ? "Looking for Codex chats" : "No Codex chats yet",
-                       viewModel.snapshot.adapterSnapshots.isEmpty ? "" : "The board shows the chats of Codex on this Mac. Start a chat in Codex and it shows here.")
+            CSMacEmpty(icon: "chat-circle-text", title: viewModel.snapshot.adapterSnapshots.isEmpty ? "Looking for chats" : "No chats yet",
+                       text: viewModel.snapshot.adapterSnapshots.isEmpty ? "" : "The board shows the chats of Codex and the Claude app on this Mac. Start a chat in either app and it shows here.") {
+                if viewModel.claudeAppNeedsAccess { allowClaudeApp }
+            }
         } else {
             VStack(alignment: .leading, spacing: 0) {
+                if viewModel.claudeAppNeedsAccess {
+                    HStack(spacing: 8) {
+                        CSIcon("folder-open", size: 16).foregroundStyle(CSMac.icon)
+                        Text("Show the chats of the Claude app here too.").csFont(.callout).foregroundStyle(CSColor.secondary)
+                        Spacer(minLength: 8)
+                        allowClaudeApp
+                    }.padding(.horizontal, CSMac.margin).padding(.bottom, 10)
+                }
                 HStack(spacing: 8) {
                     Text(threads.count == 1 ? "1 chat" : "\(threads.count) chats").csFont(.callout).foregroundStyle(CSColor.secondary).monospacedDigit()
                     Spacer(minLength: 8)
@@ -477,11 +491,14 @@ private struct AICard: View {
                         .csFont(.callout, .medium).foregroundStyle(aiTone(state).text)
                 }
                 HStack(spacing: 6) {
+                    // The app that keeps the chat, once Codex and the Claude app share the board.
+                    AIAgentLogo(id: thread.source.agentID, size: 12).foregroundStyle(CSMac.icon).help(thread.source.appName)
                     if state != .unknown {
                         Circle().fill(aiTone(state).fill).frame(width: 7, height: 7)
                         Text(state.title).foregroundStyle(aiTone(state) == .grey ? CSColor.secondary : aiTone(state).text)
                     }
                     if thread.isPinned { CSIcon("push-pin", .fill, size: 11).accessibilityLabel("Pinned") }
+                    Text(viewModel.boardProjectName(thread)).lineLimit(1).truncationMode(.tail).layoutPriority(-1)
                     Spacer(minLength: 4)
                     Text(relativeTime(thread.updatedAt)).monospacedDigit()
                 }.csFont(.callout).foregroundStyle(CSColor.secondary).lineLimit(1)
@@ -490,7 +507,7 @@ private struct AICard: View {
         }
         .buttonStyle(AICardStyle())
         .contextMenu {
-            Button("Open in Codex") { viewModel.openInCodex(thread) }
+            Button("Open in \(thread.source.appName)") { viewModel.openInApp(thread) }
             if viewModel.boardGrouping == .workflow {
                 Divider()
                 ForEach(viewModel.workflowLanes, id: \.self) { lane in Button("Move to \(lane)") { viewModel.moveToWorkflowLane(lane, thread: thread) } }
@@ -548,7 +565,8 @@ struct AIThreadSheet: View {
                     }
                     let preview = aiPreview(thread.preview)
                     if !preview.isEmpty {
-                        CSMacSection("Last message")
+                        // The Claude app writes a short summary after each turn. cState does not read its messages.
+                        CSMacSection(thread.source == .codex ? "Last message" : "Last turn")
                         Text(preview).csFont(.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(12).background(CSMac.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
@@ -557,7 +575,7 @@ struct AIThreadSheet: View {
                         VStack(alignment: .leading, spacing: 12) {
                             ForEach(thread.messages) { message in
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(message.role == .user ? "You" : "Codex").csFont(.callout, .semibold).foregroundStyle(CSColor.secondary)
+                                    Text(message.role == .user ? "You" : thread.source.appName).csFont(.callout, .semibold).foregroundStyle(CSColor.secondary)
                                     Text(message.text).csFont(.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                                 }
                             }
@@ -573,9 +591,9 @@ struct AIThreadSheet: View {
                 }
                 Spacer()
                 Button("Close") { dismiss() }.csButton().keyboardShortcut(.cancelAction)
-                Button { viewModel.openInCodex(thread); dismiss() } label: { CSLabel("Open in Codex", icon: "arrow-square-out") }.csButton(.primary)
+                Button { viewModel.openInApp(thread); dismiss() } label: { CSLabel("Open in \(thread.source.appName)", icon: "arrow-square-out") }.csButton(.primary)
                     // Return runs the action from a hidden button, so no system default button draws white on the action color.
-                    .background(Button("") { viewModel.openInCodex(thread); dismiss() }.keyboardShortcut(.defaultAction).opacity(0).accessibilityHidden(true))
+                    .background(Button("") { viewModel.openInApp(thread); dismiss() }.keyboardShortcut(.defaultAction).opacity(0).accessibilityHidden(true))
             }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 16)
         }
         .frame(width: 520).frame(minHeight: 280, idealHeight: 480, maxHeight: 640).background(CSMac.page).csTypefaceRoot()

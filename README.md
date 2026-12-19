@@ -73,7 +73,7 @@ The server's list of Security alerts for Inbox is not available yet. The Inbox r
 
 The main sidebar includes **AI** and **Devices**, with **This Mac** beneath Devices. These local sections work without adding a status page or MonitorBot connection.
 
-AI brings the existing local Agents, Sessions, Board, Skills and Automation tools into the main window. It uses the existing Codex/Hermes adapters and source permissions; it does not introduce a cloud AI service. Board grouping and all filters remain available through native menus.
+AI brings the existing local Agents, Sessions, Board, Skills and Automation tools into the main window. It uses the existing Codex/Hermes adapters and source permissions; it does not introduce a cloud AI service. Board grouping and all filters remain available through native menus. The Board also shows the sessions of the Claude desktop app, grouped by its own sidebar sections. Those cards are read-only: cState cannot move them between sections, and **Open in Claude** opens the session in the Claude app.
 
 This Mac shows live CPU and memory usage, local disk capacity/available space, battery and power source, estimated power when reported, temperature, fan RPMs and available sensors. About this Mac includes macOS, processor count, thermal state and uptime. It reuses the Sleep Switch-derived readers; device values refresh every five seconds while the app is active, and **⌘R** refreshes the selected workspace.
 

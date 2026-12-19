@@ -35,6 +35,33 @@ struct CodexThreadMessage: Equatable, Identifiable {
     let createdAt: Date
 }
 
+/// The desktop app that keeps a chat on the board. Codex threads and the
+/// sessions of the Claude app share one board and one model.
+enum BoardChatSource: String, Equatable, CaseIterable {
+    case codex
+    case claudeApp
+
+    /// The name in the agent filter and in "Open in …".
+    var appName: String {
+        switch self {
+        case .codex: "Codex"
+        case .claudeApp: "Claude"
+        }
+    }
+
+    /// The agent logo in the shared icon catalog.
+    var agentID: String {
+        switch self {
+        case .codex: "codex"
+        case .claudeApp: "claude-code"
+        }
+    }
+
+    /// cState writes section changes only to Codex. The Claude app keeps its
+    /// sections in its own browser storage, which is not safe to write.
+    var allowsSectionMoves: Bool { self == .codex }
+}
+
 struct CodexThreadMirror: Equatable, Identifiable {
     let id: String
     let title: String
@@ -43,6 +70,7 @@ struct CodexThreadMirror: Equatable, Identifiable {
     let projectName: String?
     let sectionID: String?
     let sectionName: String?
+    /// The place of the card in its section. Lower comes first.
     let sectionPosition: Int?
     let isPinned: Bool
     let isArchived: Bool
@@ -53,6 +81,12 @@ struct CodexThreadMirror: Equatable, Identifiable {
     let completedAt: Date?
     let messages: [CodexThreadMessage]
     let recentActivity: CompanionWorkActivity?
+    let source: BoardChatSource
+    /// The place of the section itself in the app's sidebar, when the app
+    /// keeps one apart from the cards. Codex leaves it empty.
+    let sectionOrder: Int?
+    /// A work state the app reports directly. It wins over `status`.
+    let reportedWorkState: CompanionWorkState?
 
     init(
         id: String,
@@ -71,7 +105,10 @@ struct CodexThreadMirror: Equatable, Identifiable {
         startedAt: Date?,
         completedAt: Date?,
         messages: [CodexThreadMessage],
-        recentActivity: CompanionWorkActivity? = nil
+        recentActivity: CompanionWorkActivity? = nil,
+        source: BoardChatSource = .codex,
+        sectionOrder: Int? = nil,
+        reportedWorkState: CompanionWorkState? = nil
     ) {
         self.id = id
         self.title = title
@@ -90,6 +127,9 @@ struct CodexThreadMirror: Equatable, Identifiable {
         self.completedAt = completedAt
         self.messages = messages
         self.recentActivity = recentActivity
+        self.source = source
+        self.sectionOrder = sectionOrder
+        self.reportedWorkState = reportedWorkState
     }
 
     var boardLane: String { sectionName ?? "No section" }
@@ -282,6 +322,7 @@ extension OperatorSession {
 
 extension CodexThreadMirror {
     func remoteWorkState(now _: Date = Date()) -> CompanionWorkState {
+        if let reportedWorkState { return reportedWorkState }
         if let code = latestTurnErrorCode?.trimmingCharacters(in: .whitespacesAndNewlines),
            !code.isEmpty {
             switch code {

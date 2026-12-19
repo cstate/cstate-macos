@@ -44,8 +44,15 @@ struct CompanionOperatorRequestHandler {
                 }
                 try coordinator.setThreadWorkflowLane(lane, threadID: thread.id)
             case "section":
+                // The Claude app keeps its sections in storage it holds open, so the Mac only reads them.
+                guard thread.source.allowsSectionMoves else {
+                    throw CompanionOperatorRequestError.unavailable("Claude app chats move only in the Claude app on your Mac.")
+                }
                 let requested = parameters["sectionID"] ?? ""
-                let section = threads.compactMap(\.sectionID).first { CompanionOperatorProjection.key("section", $0) == requested }
+                if threads.contains(where: { !$0.source.allowsSectionMoves && $0.sectionID.map { CompanionOperatorProjection.key("section", $0) } == requested }) {
+                    throw CompanionOperatorRequestError.unavailable("That is a section of the Claude app. Codex chats move only between Codex sections.")
+                }
+                let section = threads.filter(\.source.allowsSectionMoves).compactMap(\.sectionID).first { CompanionOperatorProjection.key("section", $0) == requested }
                 guard requested == "none" || section != nil else { throw CompanionOperatorRequestError.unavailable("This Codex section is no longer available.") }
                 try coordinator.moveCodexThread(thread.id, toSectionID: section)
                 refresh()

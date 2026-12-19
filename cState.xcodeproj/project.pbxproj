@@ -86,6 +86,7 @@
 		A17C967308A80FAD3032F728 /* CStateAgentLauncher.swift in Sources */ = {isa = PBXBuildFile; fileRef = D75D045EBFE9A3EFFD7439B2 /* CStateAgentLauncher.swift */; };
 		A74302DC6151FDCDFA7E8C54 /* SSHPostQuantumHotfix.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8129B7504A261FA0D757C650 /* SSHPostQuantumHotfix.swift */; };
 		A93B65C29A84E115659FB6E0 /* CodexThreadMirrorAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D1D5333D7E475D126211C4E /* CodexThreadMirrorAdapter.swift */; };
+		B7F2D79C4DAFD5BEDB771655 /* ClaudeAppSessionMirrorAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC87ECFA3598C54CF1724949 /* ClaudeAppSessionMirrorAdapter.swift */; };
 		A9BA65080976CDC020936706 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 1103F244A9478EF3F3399A33 /* AppIcon.icon */; };
 		AA304D30A140376DC63614EA /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = 8375105D814C9BEF494DF563 /* THIRD_PARTY_NOTICES.md */; };
 		AEAC15DADCC6CFE9575A1F7A /* MonitorBotIncidents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D7505CC0247D746B62B0A49 /* MonitorBotIncidents.swift */; };
@@ -181,6 +182,7 @@
 		363E4DC570586E4F6227601B /* HermesOperatorAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesOperatorAdapter.swift; sourceTree = "<group>"; };
 		3665991212EB2AE5B4A72566 /* NetworkAvailabilityMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkAvailabilityMonitor.swift; sourceTree = "<group>"; };
 		3D1D5333D7E475D126211C4E /* CodexThreadMirrorAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexThreadMirrorAdapter.swift; sourceTree = "<group>"; };
+		CC87ECFA3598C54CF1724949 /* ClaudeAppSessionMirrorAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeAppSessionMirrorAdapter.swift; sourceTree = "<group>"; };
 		3E1311FEEB84227BEE980E30 /* AwakeSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AwakeSession.swift; sourceTree = "<group>"; };
 		3E4617D50DB23DB8D7FD3291 /* InsightsModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsModels.swift; sourceTree = "<group>"; };
 		4388E8B5D36463DF7C7A5633 /* CSPrompts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSPrompts.swift; sourceTree = "<group>"; };
@@ -299,6 +301,7 @@
 				DD597B05F5B5C8CD53C2B1D3 /* AppLinks.swift */,
 				AB344729CA14751F5821F9B3 /* AudioRestartController.swift */,
 				3E1311FEEB84227BEE980E30 /* AwakeSession.swift */,
+				CC87ECFA3598C54CF1724949 /* ClaudeAppSessionMirrorAdapter.swift */,
 				259F10C0CBFDF8B41673B1E8 /* CodexDirectoryAccess.swift */,
 				148B2F930A550F97E5D753E4 /* CodexOperatorAdapter.swift */,
 				877C63FEBA0F58193F8C6EAB /* CodexSessionTracker.swift */,
@@ -649,6 +652,7 @@
 				B87E13F827D2EADD41AC08E8 /* CStateMenuSummary.swift in Sources */,
 				57D74024F550C2385B5CFE04 /* CStateNavigationSupport.swift in Sources */,
 				DC4E09A0981707F6147725D1 /* CStatePreferences.swift in Sources */,
+				B7F2D79C4DAFD5BEDB771655 /* ClaudeAppSessionMirrorAdapter.swift in Sources */,
 				673B8B238F8221BB21C2397A /* CodexDirectoryAccess.swift in Sources */,
 				65D0E101B5650691D478B09E /* CodexOperatorAdapter.swift in Sources */,
 				F099B7EFCB24BB6DD3E2BDBE /* CodexSessionTracker.swift in Sources */,

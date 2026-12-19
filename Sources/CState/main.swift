@@ -1327,7 +1327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func companionOperatorSnapshot() -> CompanionOperatorSnapshot {
         CompanionOperatorProjection.make(
-            sessions: operatorCoordinator.sessions(), threads: lastOperatorRefreshResult?.codexMirror.threads ?? [],
+            sessions: operatorCoordinator.sessions(), threads: lastOperatorRefreshResult?.boardThreads ?? [],
             skills: operatorCoordinator.skills(), sources: lastOperatorRefreshResult?.adapters ?? [],
             workflowLanes: operatorCoordinator.threadWorkflowLanes(),
             sharingEnabled: UserDefaults.standard.bool(forKey: CompanionOperatorProjection.sharingKey),
@@ -1544,7 +1544,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func handleOperatorRequest(_ parameters: [String: String]) throws -> CompanionOperatorContent? {
         try CompanionOperatorRequestHandler(
-            coordinator: operatorCoordinator, threads: { self.lastOperatorRefreshResult?.codexMirror.threads ?? [] },
+            coordinator: operatorCoordinator, threads: { self.lastOperatorRefreshResult?.boardThreads ?? [] },
             defaults: .standard, refresh: { self.requestOperatorRefresh(force: true) },
             setPreference: { key, enabled in
                 switch key {
@@ -2520,7 +2520,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             refreshedAt: lastOperatorRefreshResult?.refreshedAt,
             adapterSnapshots: lastOperatorRefreshResult?.adapters ?? [],
             sessions: operatorCoordinator.sessions(),
-            codexThreads: lastOperatorRefreshResult?.codexMirror.threads ?? [],
+            codexThreads: lastOperatorRefreshResult?.boardThreads ?? [],
             threadWorkflowLanes: operatorCoordinator.threadWorkflowLanes(),
             skills: operatorCoordinator.skills(),
             machine: localMachineSnapshot,

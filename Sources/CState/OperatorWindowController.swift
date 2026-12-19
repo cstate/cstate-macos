@@ -133,7 +133,8 @@ final class OperatorViewModel: ObservableObject {
 
     enum BoardGrouping: String, CaseIterable, Identifiable {
         case status = "Status"
-        case codexSection = "Codex sections"
+        /// The sidebar sections of each app: Codex sections, then Claude app sections.
+        case codexSection = "Sections"
         case workflow = "Workflow"
 
         var id: String { rawValue }
@@ -249,7 +250,8 @@ final class OperatorViewModel: ObservableObject {
     }
 
     var boardHarnesses: [String] {
-        ["All harnesses", "Codex"]
+        let claude = snapshot.codexThreads.contains { $0.source == .claudeApp }
+        return ["All harnesses", BoardChatSource.codex.appName] + (claude ? [BoardChatSource.claudeApp.appName] : [])
     }
 
     var boardProjects: [String] {
@@ -263,7 +265,7 @@ final class OperatorViewModel: ObservableObject {
     private var boardStatusCandidates: [CodexThreadMirror] {
         snapshot.codexThreads
             .filter { includesArchivedThreads || !$0.isArchived }
-            .filter { _ in selectedHarness == "All harnesses" || selectedHarness == "Codex" }
+            .filter { selectedHarness == "All harnesses" || selectedHarness == $0.source.appName }
             .filter { selectedProject == "All projects" || boardProjectName($0) == selectedProject }
             .filter { selectedDirectory == "All folders" || boardDirectoryName($0) == selectedDirectory }
             .filter { !pinnedThreadsOnly || $0.isPinned }
@@ -296,14 +298,22 @@ final class OperatorViewModel: ObservableObject {
         }
     }
 
+    /// Codex sections keep their order. Claude app sections follow, in the
+    /// order of the Claude app's sidebar. "No section" stays last.
     private var lanesForCodexSections: [String] {
-        let lanes = Array(Set(boardThreads.map { boardLane(for: $0) }))
+        let threads = boardThreads
+        let lanes = Array(Set(threads.map { boardLane(for: $0) }))
+        func place(_ lane: String) -> (Int, Int) {
+            if let codex = threads.first(where: { $0.source == .codex && $0.boardLane == lane }) {
+                return (0, codex.sectionPosition ?? Int.max)
+            }
+            return (1, threads.first(where: { $0.boardLane == lane })?.sectionOrder ?? Int.max)
+        }
         return lanes.sorted { leftLane, rightLane in
             if leftLane == "No section" { return false }
             if rightLane == "No section" { return true }
-            let leftPosition = boardThreads.first(where: { thread in thread.boardLane == leftLane })?.sectionPosition ?? Int.max
-            let rightPosition = boardThreads.first(where: { thread in thread.boardLane == rightLane })?.sectionPosition ?? Int.max
-            if leftPosition != rightPosition { return leftPosition < rightPosition }
+            let left = place(leftLane), right = place(rightLane)
+            if left != right { return left < right }
             return leftLane.localizedCaseInsensitiveCompare(rightLane) == .orderedAscending
         }
     }
@@ -332,12 +342,24 @@ final class OperatorViewModel: ObservableObject {
         }
     }
 
+    /// The Codex section behind a lane. Claude app sections never qualify.
     func sectionID(for lane: String) -> String? {
-        boardThreads.first { boardLane(for: $0) == lane }?.sectionID
+        boardThreads.first { $0.source == .codex && boardLane(for: $0) == lane }?.sectionID
     }
 
     func moveToCodexSection(_ lane: String, thread: CodexThreadMirror) {
         guard boardGrouping == .codexSection else { return }
+        // The Claude app keeps its sections in storage it holds open, so cState only reads them.
+        guard thread.source.allowsSectionMoves else {
+            if boardLane(for: thread) != lane {
+                boardMoveIssue = "Claude app chats move only in the Claude app. cState shows its sections but cannot change them."
+            }
+            return
+        }
+        guard lane == "No section" || boardThreads.contains(where: { $0.source == .codex && boardLane(for: $0) == lane }) else {
+            boardMoveIssue = "\(lane) is a section of the Claude app. Codex chats move only between Codex sections."
+            return
+        }
         let targetSectionID = sectionID(for: lane)
         do {
             try moveCodexThread(thread.id, targetSectionID)
@@ -362,11 +384,31 @@ final class OperatorViewModel: ObservableObject {
         }
     }
 
+    /// Opens a chat in the app that keeps it. The Claude app opens the session
+    /// itself through its `claude://` link.
+    func openInApp(_ thread: CodexThreadMirror) {
+        switch thread.source {
+        case .codex: openInCodex(thread)
+        case .claudeApp: ClaudeAppSessionMirrorAdapter.open(sessionID: thread.id)
+        }
+    }
+
+    /// The board can read Claude app chats only after the person allows it in
+    /// the sandboxed build. The direct build reads them in place.
+    var claudeAppNeedsAccess: Bool {
+        ClaudeAppDirectoryAccess.shared.needsAccess && ClaudeAppDirectoryAccess.isAppInstalled
+    }
+
+    func allowClaudeApp() {
+        guard ClaudeAppDirectoryAccess.shared.requestAccess() else { return }
+        refresh()
+    }
+
     /// Codex does not currently expose a supported public deep link for a
     /// particular local thread. Focus its app when it is already running, or
     /// launch it otherwise; this is deliberately not implemented by touching
     /// Codex's private state database.
-    func openInCodex(_ thread: CodexThreadMirror) {
+    private func openInCodex(_ thread: CodexThreadMirror) {
         if let runningCodex = NSWorkspace.shared.runningApplications.first(where: {
             $0.bundleURL?.lastPathComponent == "Codex.app" || $0.localizedName == "Codex"
         }) {
@@ -746,8 +788,8 @@ private struct OperatorBoard: View {
                 } else {
                     OperatorEmptyState(
                         title: viewModel.snapshot.codexThreads.isEmpty && !viewModel.snapshot.adapterSnapshots.isEmpty
-                            ? "No Codex chats available yet"
-                            : "Scanning your local Codex catalog",
+                            ? "No Codex or Claude app chats yet"
+                            : "Looking for Codex and Claude app chats",
                         symbol: "rectangle.3.group.bubble"
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -764,7 +806,7 @@ private struct OperatorBoard: View {
                     thread: thread,
                     project: viewModel.boardProjectName(thread),
                     dismiss: { viewModel.selectedCodexThread = nil },
-                    openInCodex: { viewModel.openInCodex(thread) }
+                    openInCodex: { viewModel.openInApp(thread) }
                 )
                 .frame(maxWidth: 720, maxHeight: 640)
                 .padding(36)
@@ -774,7 +816,7 @@ private struct OperatorBoard: View {
 
     private var toolbar: some View {
         HStack(spacing: 12) {
-            Label("Codex", systemImage: "terminal").cStateFont(.headline)
+            Label("Chats", systemImage: "terminal").cStateFont(.headline)
             Text("\(viewModel.boardThreads.count) chats").cStateFont(.body).foregroundStyle(CStatePalette.secondary)
             Spacer(minLength: 8)
             Menu {
@@ -1032,7 +1074,7 @@ private struct CodexThreadDetail: View {
             Divider()
             VStack(alignment: .leading, spacing: 18) {
                 Button(action: openInCodex) {
-                    Label("Open in Codex", systemImage: "arrow.up.forward.app")
+                    Label("Open in \(thread.source.appName)", systemImage: "arrow.up.forward.app")
                         .cStateFont(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 7)

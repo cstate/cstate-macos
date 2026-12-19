@@ -1,0 +1,502 @@
+import AppKit
+import Foundation
+
+/// Mirrors the session list of the Claude desktop app (the sessions of its
+/// Code tab) from the app's own files. It only reads. The app keeps:
+///
+/// - one JSON record per session in
+///   `claude-code-sessions/<account>/<organization>/local_<id>.json`
+///   (title, folder, pin as `isStarred`, `isArchived`, times, turn state);
+/// - the ids of archived sessions in `archived-sessions.idx` next to them;
+/// - its sidebar sections in `claude_desktop_config.json`, under
+///   `preferences.epitaxyPrefs`: `dframe-code-sections` (order and name) and
+///   `dframe-group-scopes` (which section holds which session).
+///
+/// The sections are a copy of the app's browser storage, which the running
+/// app holds open and rewrites. cState never writes any of these files, so
+/// Claude cards do not move between sections on the board.
+///
+/// Session records are large (prompt and tool snapshots), so each file is
+/// parsed once and kept until its modification date or size changes. Like the
+/// Codex mirror, titles and folders stay in memory and are never persisted.
+final class ClaudeAppSessionMirrorAdapter {
+    static let bundleIdentifier = "com.anthropic.claudefordesktop"
+
+    private let rootDirectory: () -> URL?
+    private let maximumSessions: Int
+    private let maximumArchivedSessions: Int
+    private let isAppRunning: () -> Bool
+    private let lock = NSLock()
+    private var records: [String: Cached<SessionRecord?>] = [:]
+    private var archive: Cached<Set<String>>?
+    private var sidebars: Cached<[String: Sidebar]>?
+
+    init(
+        rootDirectory: @escaping () -> URL?,
+        maximumSessions: Int = 400,
+        maximumArchivedSessions: Int = 60,
+        isAppRunning: @escaping () -> Bool = {
+            !NSRunningApplication.runningApplications(withBundleIdentifier: ClaudeAppSessionMirrorAdapter.bundleIdentifier).isEmpty
+        }
+    ) {
+        self.rootDirectory = rootDirectory
+        self.maximumSessions = max(1, maximumSessions)
+        self.maximumArchivedSessions = max(0, maximumArchivedSessions)
+        self.isAppRunning = isAppRunning
+    }
+
+    func snapshot() -> CodexMirrorSnapshot {
+        lock.lock()
+        defer { lock.unlock() }
+        let manager = FileManager.default
+        guard let root = rootDirectory(), manager.fileExists(atPath: root.path) else { return .unavailable }
+        let sessionsRoot = root.appendingPathComponent("claude-code-sessions", isDirectory: true)
+        guard manager.fileExists(atPath: sessionsRoot.path) else { return .unavailable }
+        guard let scope = newestScope(in: sessionsRoot) else {
+            return CodexMirrorSnapshot(isAvailable: false, threads: [], issue: "cState cannot read the chat list of the Claude app.")
+        }
+        guard !scope.files.isEmpty else { return CodexMirrorSnapshot(isAvailable: true, threads: [], issue: nil) }
+
+        let archived = archivedIDs(in: scope.directory)
+        let byDate = scope.files.sorted { $0.stamp.modified > $1.stamp.modified }
+        let selected = byDate.filter { !archived.contains($0.sessionID) }.prefix(maximumSessions)
+            + byDate.filter { archived.contains($0.sessionID) }.prefix(maximumArchivedSessions)
+
+        var parsed: [SessionRecord] = []
+        var keep: [String: Cached<SessionRecord?>] = [:]
+        for file in selected {
+            let key = file.url.path
+            if let cached = records[key], cached.stamp == file.stamp {
+                keep[key] = cached
+                if let record = cached.value { parsed.append(record) }
+                continue
+            }
+            if let record = Self.record(at: file.url) {
+                keep[key] = Cached(stamp: file.stamp, value: record)
+                parsed.append(record)
+            } else if let old = records[key]?.value {
+                // The app may be mid-write. Keep the last good copy and read again next time.
+                keep[key] = Cached(stamp: FileStamp(modified: .distantPast, size: -1), value: old)
+                parsed.append(old)
+            } else {
+                keep[key] = Cached(stamp: file.stamp, value: nil)
+            }
+        }
+        records = keep
+        guard !parsed.isEmpty else {
+            return CodexMirrorSnapshot(isAvailable: false, threads: [], issue: "The chat list of the Claude app changed its format.")
+        }
+
+        let allSidebars = sidebars(in: root)
+        let sidebar = allSidebars?[scope.key] ?? (allSidebars?.count == 1 ? allSidebars?.values.first : nil)
+        let threads = mirrors(parsed, sidebar: sidebar ?? Sidebar(), archived: archived, appRunning: isAppRunning())
+        return CodexMirrorSnapshot(
+            isAvailable: true,
+            threads: threads,
+            issue: sidebar == nil ? "The sections of the Claude app are unavailable." : nil
+        )
+    }
+
+    /// Opens one session in the Claude app. The app answers `claude://` links;
+    /// its own session tools hand out `claude://claude.ai/epitaxy/<session id>`.
+    /// Without the link, the app is only brought forward.
+    @MainActor
+    static func open(sessionID: String) {
+        if let url = URL(string: "claude://claude.ai/epitaxy/" + sessionID), NSWorkspace.shared.open(url) { return }
+        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).first {
+            running.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+            return
+        }
+        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) else { return }
+        NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    // MARK: Board cards
+
+    private func mirrors(_ records: [SessionRecord], sidebar: Sidebar, archived: Set<String>, appRunning: Bool) -> [CodexThreadMirror] {
+        let byID = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return records.compactMap { record -> CodexThreadMirror? in
+            // A side chat (/btw) sits inside its session in the app's sidebar, not as a row of its own.
+            guard !record.isSideChat else { return nil }
+            let isArchived = record.isArchived || archived.contains(record.id)
+            let sectionID = section(for: record, isArchived: isArchived, sidebar: sidebar, records: byID)
+            let section = sectionID.flatMap { sidebar.sections[$0] }
+            // Pinned cards come first in their section, then the order the person dragged, then the most recent.
+            let rank: Int? = record.isPinned ? 0 : section.flatMap { $0.userOrder[record.id] }.map { $0 + 1 }
+            let running = record.isTurnOpen && appRunning
+            let (state, status) = workState(record, running: running)
+            let updatedAt = record.lastActivityAt ?? record.createdAt ?? Date.distantPast
+            return CodexThreadMirror(
+                id: record.id,
+                title: record.title,
+                preview: record.summary ?? "",
+                cwd: record.folder,
+                projectName: nil,
+                sectionID: section == nil ? nil : sectionID,
+                sectionName: section?.name,
+                sectionPosition: rank,
+                isPinned: record.isPinned,
+                isArchived: isArchived,
+                status: status,
+                latestTurnErrorCode: nil,
+                updatedAt: updatedAt,
+                startedAt: running ? record.turnOpenAt : record.createdAt,
+                completedAt: running ? nil : record.lastTurnEdgeAt,
+                messages: [],
+                recentActivity: nil,
+                source: .claudeApp,
+                sectionOrder: section?.order,
+                reportedWorkState: state
+            )
+        }
+        .sorted {
+            if $0.isArchived != $1.isArchived { return !$0.isArchived }
+            if $0.isPinned != $1.isPinned { return $0.isPinned }
+            return $0.updatedAt > $1.updatedAt
+        }
+    }
+
+    /// The app files a session in a section of its own choice. A session it
+    /// started from another one (a fork or a linked session) shows in the
+    /// section of that session until the person files it apart.
+    private func section(for record: SessionRecord, isArchived: Bool, sidebar: Sidebar, records: [String: SessionRecord]) -> String? {
+        if let own = sidebar.assignments[record.id] { return own }
+        guard !isArchived else { return nil }
+        var current = record
+        for _ in 0..<5 {
+            guard !sidebar.filedApart.contains(current.id), let parentID = current.parentID else { return nil }
+            if let inherited = sidebar.assignments[parentID] { return inherited }
+            guard let parent = records[parentID] else { return nil }
+            current = parent
+        }
+        return nil
+    }
+
+    /// The app's own marks: a question or an approval waits, a turn runs, or
+    /// the summary the app wrote after the last turn.
+    private func workState(_ record: SessionRecord, running: Bool) -> (CompanionWorkState, CodexThreadStatus) {
+        if record.needsPerson { return (.blocked, .waiting) }
+        if running { return (.active, .running) }
+        if record.wasStopped { return (.stopped, .stopped) }
+        switch record.summaryCategory {
+        case "blocked": return (.waiting, .waiting)
+        case "review_ready": return (.reviewReady, .finished)
+        case "completed": return (.finished, .finished)
+        default: return record.completedTurns > 0 ? (.finished, .finished) : (.unknown, .unknown)
+        }
+    }
+
+    // MARK: Files
+
+    private func newestScope(in sessionsRoot: URL) -> Scope? {
+        let manager = FileManager.default
+        guard let accounts = try? manager.contentsOfDirectory(at: sessionsRoot, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
+            return nil
+        }
+        var best: Scope?
+        for account in accounts {
+            for organization in (try? manager.contentsOfDirectory(at: account, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [] {
+                guard let entries = try? manager.contentsOfDirectory(
+                    at: organization,
+                    includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey],
+                    options: [.skipsHiddenFiles]
+                ) else { continue }
+                let files = entries.compactMap { url -> SessionFile? in
+                    let name = url.lastPathComponent
+                    guard name.hasPrefix("local_"), name.hasSuffix(".json"),
+                          let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]),
+                          values.isRegularFile == true else { return nil }
+                    return SessionFile(
+                        url: url,
+                        sessionID: String(name.dropLast(5)),
+                        stamp: FileStamp(modified: values.contentModificationDate ?? .distantPast, size: values.fileSize ?? 0)
+                    )
+                }
+                let scope = Scope(directory: organization, key: account.lastPathComponent + "/" + organization.lastPathComponent, files: files)
+                if best == nil || scope.newest > best!.newest { best = scope }
+            }
+        }
+        return best
+    }
+
+    private func archivedIDs(in directory: URL) -> Set<String> {
+        let url = directory.appendingPathComponent("archived-sessions.idx")
+        guard let stamp = Self.stamp(of: url) else { archive = nil; return [] }
+        if let archive, archive.stamp == stamp { return archive.value }
+        guard let data = try? Data(contentsOf: url),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let ids = object["archived"] as? [String] else {
+            return archive?.value ?? []
+        }
+        let value = Set(ids)
+        archive = Cached(stamp: stamp, value: value)
+        return value
+    }
+
+    /// Reads only `preferences.epitaxyPrefs` of the app's settings file. Every
+    /// other value in that file is dropped right after parsing.
+    private func sidebars(in root: URL) -> [String: Sidebar]? {
+        let url = root.appendingPathComponent("claude_desktop_config.json")
+        guard let stamp = Self.stamp(of: url) else { sidebars = nil; return nil }
+        if let sidebars, sidebars.stamp == stamp { return sidebars.value }
+        guard let data = try? Data(contentsOf: url),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let preferences = (object["preferences"] as? [String: Any])?["epitaxyPrefs"] as? [String: Any] else {
+            return sidebars?.value
+        }
+        let sectionScopes = preferences["dframe-code-sections"] as? [String: Any] ?? [:]
+        let groupScopes = preferences["dframe-group-scopes"] as? [String: Any] ?? [:]
+        var value: [String: Sidebar] = [:]
+        for key in Set(sectionScopes.keys).union(groupScopes.keys) {
+            value[key] = Sidebar(sections: sectionScopes[key] as? [String: Any], groups: groupScopes[key] as? [String: Any])
+        }
+        sidebars = Cached(stamp: stamp, value: value)
+        return value
+    }
+
+    private static func record(at url: URL) -> SessionRecord? {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return SessionRecord(object)
+    }
+
+    private static func stamp(of url: URL) -> FileStamp? {
+        guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]) else { return nil }
+        return FileStamp(modified: values.contentModificationDate ?? .distantPast, size: values.fileSize ?? 0)
+    }
+}
+
+// MARK: Parsed values
+
+private struct FileStamp: Equatable {
+    let modified: Date
+    let size: Int
+}
+
+private struct Cached<Value> {
+    let stamp: FileStamp
+    let value: Value
+}
+
+private struct SessionFile {
+    let url: URL
+    let sessionID: String
+    let stamp: FileStamp
+}
+
+private struct Scope {
+    let directory: URL
+    /// `<account>/<organization>`, the key of the app's sidebar settings.
+    let key: String
+    let files: [SessionFile]
+    var newest: Date { files.map(\.stamp.modified).max() ?? .distantPast }
+}
+
+/// The fields of one session record that the board uses. Message text,
+/// prompts and tool data in the record are not kept.
+private struct SessionRecord {
+    let id: String
+    let title: String
+    let folder: String
+    let isPinned: Bool
+    let isArchived: Bool
+    let isSideChat: Bool
+    let parentID: String?
+    let createdAt: Date?
+    let lastActivityAt: Date?
+    let turnOpenAt: Date?
+    let lastTurnEdgeAt: Date?
+    let isTurnOpen: Bool
+    let needsPerson: Bool
+    let wasStopped: Bool
+    let summaryCategory: String?
+    let summary: String?
+    let completedTurns: Int
+
+    init?(_ object: [String: Any]) {
+        guard let id = object["sessionId"] as? String, !id.isEmpty else { return nil }
+        self.id = id
+        let title = (object["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.title = title.isEmpty ? "Untitled chat" : title
+        // The folder the person chose. `cwd` can be a worktree inside it.
+        self.folder = (object["originCwd"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (object["cwd"] as? String) ?? ""
+        isPinned = object["isStarred"] as? Bool ?? false
+        isArchived = object["isArchived"] as? Bool ?? false
+        let spawnedFrom = object["spawnedFrom"] as? [String: Any]
+        isSideChat = (spawnedFrom?["btw"] as? Bool ?? false) && !(object["lineageDetached"] as? Bool ?? false)
+        parentID = (object["forkedFromSessionId"] as? String) ?? (spawnedFrom?["sessionId"] as? String)
+        createdAt = Self.date(object["createdAt"])
+        lastActivityAt = Self.date(object["lastActivityAt"])
+        let openedAt = Self.date(object["turnOpenAt"])
+        let edgeAt = Self.date(object["lastTurnEdgeAt"])
+        turnOpenAt = openedAt
+        lastTurnEdgeAt = edgeAt
+        // A turn is open while `turnOpenAt` is newer than the last turn edge, or while the app names what it is open for.
+        if let openedAt {
+            isTurnOpen = object["turnOpenFor"] is String || openedAt > (edgeAt ?? .distantPast)
+        } else {
+            isTurnOpen = false
+        }
+        needsPerson = object["standingAsk"] is [String: Any] || (object["interruptedAwaitingPerson"] as? Bool ?? false)
+        wasStopped = object["lastTurnStopped"] as? Bool ?? false
+        // The app's summary of the last turn counts only while it belongs to the latest reply.
+        let turnSummary = object["postTurnSummary"] as? [String: Any]
+        let isCurrent = (object["postTurnSummaryFor"] as? String) == (object["lastAssistantUuid"] as? String)
+        summaryCategory = isCurrent ? turnSummary?["status_category"] as? String : nil
+        let detail = (turnSummary?["status_detail"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        summary = isCurrent && !detail.isEmpty ? String(detail.prefix(360)) : nil
+        completedTurns = (object["completedTurns"] as? NSNumber)?.intValue ?? 0
+    }
+
+    private static func date(_ value: Any?) -> Date? {
+        guard let number = value as? NSNumber else { return nil }
+        let raw = number.doubleValue
+        guard raw > 0 else { return nil }
+        return Date(timeIntervalSince1970: raw > 100_000_000_000 ? raw / 1_000 : raw)
+    }
+}
+
+/// The sidebar of one account and organization: its own sections, in order,
+/// and which section holds which session.
+private struct Sidebar {
+    struct Section {
+        let name: String
+        let order: Int
+        /// The order the person dragged the sessions into, when they did.
+        let userOrder: [String: Int]
+    }
+
+    var sections: [String: Section] = [:]
+    var assignments: [String: String] = [:]
+    var filedApart: Set<String> = []
+
+    init() {}
+
+    init(sections sectionScope: [String: Any]?, groups groupScope: [String: Any]?) {
+        let listed = (sectionScope?["sections"] as? [[String: Any]]) ?? []
+        let groups = (groupScope?["groups"] as? [[String: Any]]) ?? []
+        let orders = (groupScope?["order"] as? [String: Any]) ?? [:]
+        var names: [String: String] = [:]
+        for group in groups {
+            guard let id = group["id"] as? String else { continue }
+            names[id] = group["name"] as? String
+        }
+        var placed: [String: Int] = [:]
+        for section in listed {
+            guard let id = section["id"] as? String, (section["kind"] as? String) == "manual" else { continue }
+            placed[id] = (section["order"] as? NSNumber)?.intValue ?? Int.max
+            if names[id] == nil { names[id] = section["name"] as? String }
+        }
+        // A section the app has not placed yet goes after the placed ones, in the order of its list.
+        let lastPlaced = placed.values.filter { $0 != Int.max }.max() ?? 0
+        for (index, group) in groups.enumerated() {
+            guard let id = group["id"] as? String, placed[id] == nil else { continue }
+            placed[id] = lastPlaced + 1 + index
+        }
+        for (id, order) in placed {
+            let name = (names[id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let keys = (orders[id] as? [String]) ?? []
+            var userOrder: [String: Int] = [:]
+            for (index, key) in keys.enumerated() { userOrder[Self.sessionID(key)] = index }
+            sections[id] = Section(name: name.isEmpty ? "Untitled section" : name, order: order, userOrder: userOrder)
+        }
+        for (key, value) in (groupScope?["assignments"] as? [String: Any]) ?? [:] {
+            guard let sectionID = value as? String, sections[sectionID] != nil else { continue }
+            assignments[Self.sessionID(key)] = sectionID
+        }
+        filedApart = Set(((groupScope?["filedApart"] as? [String]) ?? []).map(Self.sessionID))
+    }
+
+    /// The app keys sessions as `code:<session id>`.
+    private static func sessionID(_ key: String) -> String {
+        key.hasPrefix("code:") ? String(key.dropFirst(5)) : key
+    }
+}
+
+/// Where cState reads the Claude app's files. The direct build reads the
+/// folder in place. The sandboxed App Store build reads it only after the
+/// person picks it once; the read-only bookmark is kept between launches.
+final class ClaudeAppDirectoryAccess {
+    static let shared = ClaudeAppDirectoryAccess()
+
+    private let bookmarkKey = "claudeAppDirectoryBookmarkV1"
+    private let lock = NSLock()
+    private var granted: URL?
+    private var restored = false
+
+    static var isSandboxed: Bool { ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil }
+
+    /// `~/Library/Application Support/Claude` of the person, outside any sandbox container.
+    static var defaultDirectory: URL {
+        var home = FileManager.default.homeDirectoryForCurrentUser.path
+        if let entry = getpwuid(getuid()), let directory = entry.pointee.pw_dir { home = String(cString: directory) }
+        return URL(fileURLWithPath: home, isDirectory: true)
+            .appendingPathComponent("Library/Application Support/Claude", isDirectory: true)
+    }
+
+    static var isAppInstalled: Bool {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: ClaudeAppSessionMirrorAdapter.bundleIdentifier) != nil
+    }
+
+    var rootDirectory: URL? {
+        guard Self.isSandboxed else { return Self.defaultDirectory }
+        lock.lock()
+        defer { lock.unlock() }
+        restoreIfNeeded()
+        return granted
+    }
+
+    /// True when this build cannot read the Claude app until the person allows it.
+    var needsAccess: Bool { Self.isSandboxed && rootDirectory == nil }
+
+    @MainActor
+    func requestAccess() -> Bool {
+        let panel = NSOpenPanel()
+        panel.title = "Show Claude app chats"
+        panel.message = "Choose the Claude folder. cState only reads the chat list in it."
+        panel.prompt = "Allow"
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.showsHiddenFiles = true
+        panel.directoryURL = Self.defaultDirectory
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let directory = panel.url,
+              FileManager.default.fileExists(atPath: directory.appendingPathComponent("claude-code-sessions").path) else {
+            return false
+        }
+        if let bookmark = try? directory.bookmarkData(
+            options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        ) {
+            UserDefaults.standard.set(bookmark, forKey: bookmarkKey)
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        granted?.stopAccessingSecurityScopedResource()
+        granted = directory.startAccessingSecurityScopedResource() ? directory : nil
+        restored = true
+        return granted != nil
+    }
+
+    private func restoreIfNeeded() {
+        guard !restored else { return }
+        restored = true
+        guard let bookmark = UserDefaults.standard.data(forKey: bookmarkKey) else { return }
+        var isStale = false
+        guard let directory = try? URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope], relativeTo: nil, bookmarkDataIsStale: &isStale),
+              directory.startAccessingSecurityScopedResource() else {
+            UserDefaults.standard.removeObject(forKey: bookmarkKey)
+            return
+        }
+        granted = directory
+        if isStale, let fresh = try? directory.bookmarkData(
+            options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        ) {
+            UserDefaults.standard.set(fresh, forKey: bookmarkKey)
+        }
+    }
+}

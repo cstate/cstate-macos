@@ -11,6 +11,7 @@ cState processes only the local information needed to provide its features:
 - App preferences, such as keep-awake settings and timer choices, are stored locally in macOS user defaults.
 - The direct-download version checks the local process list and Codex task markers to detect supported agent sessions.
 - The Mac App Store version reads Codex task markers only after you select a `.codex` folder. Access is read-only and is stored as an app-scoped macOS security bookmark.
+- The AI board reads the chat list of the Claude desktop app: titles, folders, pins, sections, times and the app's short turn summaries. It does not read messages and never changes the Claude app's files. The direct-download version reads them in place. The Mac App Store version reads them only after you select the Claude folder.
 - Version 2.2.0 can save estimated power readings and coarse agent activity intervals in a local SQLite database so Insights can show history after a restart. Saving is enabled by default, can be paused in **Insights** or **Settings**, and can be deleted from either place. The database is bounded and does not contain prompts, output, file names, command lines, usernames, or serial numbers.
 
 Local information is not sent to the developer. The optional companion shares the information described below through Apple’s private iCloud storage.

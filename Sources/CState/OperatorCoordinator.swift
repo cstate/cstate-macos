@@ -4,8 +4,13 @@ struct OperatorRefreshResult: Equatable {
     let refreshedAt: Date
     let adapters: [OperatorAdapterSnapshot]
     let codexMirror: CodexMirrorSnapshot
+    /// The sessions of the Claude desktop app, read-only.
+    var claudeAppMirror: CodexMirrorSnapshot = .unavailable
     let indexedSkillCount: Int
     let persistenceError: String?
+
+    /// Every chat of the board: Codex threads first, then Claude app sessions.
+    var boardThreads: [CodexThreadMirror] { codexMirror.threads + claudeAppMirror.threads }
 }
 
 /// Serial, local-only ingestion boundary for the menu-bar app. Call this from
@@ -18,6 +23,8 @@ final class OperatorCoordinator {
     private let hermesDatabaseURL: () -> URL
     private let skillSources: () -> [OperatorSkillIndexer.Source]
     private let now: () -> Date
+    /// Keeps parsed Claude app sessions between refreshes, keyed by file date.
+    private let claudeAppSessions: ClaudeAppSessionMirrorAdapter
 
     init(
         store: OperatorStore? = try? OperatorStore(),
@@ -40,7 +47,8 @@ final class OperatorCoordinator {
                 .init(url: home.appendingPathComponent(".agents/skills", isDirectory: true), label: "Agents")
             ]
         },
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        claudeAppRootDirectory: @escaping () -> URL? = { ClaudeAppDirectoryAccess.shared.rootDirectory }
     ) {
         self.store = store
         self.codexSessionsDirectory = codexSessionsDirectory
@@ -48,6 +56,7 @@ final class OperatorCoordinator {
         self.hermesDatabaseURL = hermesDatabaseURL
         self.skillSources = skillSources
         self.now = now
+        self.claudeAppSessions = ClaudeAppSessionMirrorAdapter(rootDirectory: claudeAppRootDirectory)
     }
 
     func refresh() -> OperatorRefreshResult {
@@ -89,6 +98,7 @@ final class OperatorCoordinator {
                 historyDatabaseURL: $0.appendingPathComponent("thread_history_1.sqlite")
             ).snapshot()
         } ?? .unavailable
+        let claudeAppMirror = claudeAppSessions.snapshot()
         let skills = OperatorSkillIndexer(sources: skillSources()).index()
 
         do {
@@ -98,6 +108,7 @@ final class OperatorCoordinator {
                 refreshedAt: refreshedAt,
                 adapters: adapterSnapshots,
                 codexMirror: codexMirror,
+                claudeAppMirror: claudeAppMirror,
                 indexedSkillCount: skills.count,
                 persistenceError: nil
             )
@@ -106,6 +117,7 @@ final class OperatorCoordinator {
                 refreshedAt: refreshedAt,
                 adapters: adapterSnapshots,
                 codexMirror: codexMirror,
+                claudeAppMirror: claudeAppMirror,
                 indexedSkillCount: skills.count,
                 persistenceError: error.localizedDescription
             )
