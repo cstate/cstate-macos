@@ -294,6 +294,13 @@ private struct PreferencesWindowView: View {
 
     private var generalTab: some View {
         Form {
+            Section {
+                LabeledContent("Welcome") {
+                    Button("Show the welcome again") { CSWelcomeState.ask() }.csButton()
+                }
+            } footer: {
+                Text("Pick again what cState shows on this Mac.").csFont(.footnote).foregroundStyle(CSColor.secondary)
+            }
             Section("Manual sessions") {
                 Toggle("Keep the display awake during manual sessions", isOn: binding(
                     get: { viewModel.snapshot.keepDisplayAwake },

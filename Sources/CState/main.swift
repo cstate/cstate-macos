@@ -368,6 +368,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             startKeepingAwake(durationSeconds: defaultDurationSeconds)
         }
 
+        // A new install opens the window, which asks what the person wants cState for.
+        if CSWelcomeState.shouldShow(hasStatusPage: !monitoringModel.connections.isEmpty) {
+            DispatchQueue.main.async { [weak self] in self?.showMonitorBot() }
+        }
+        NotificationCenter.default.addObserver(forName: CSWelcomeState.replay, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.showMonitorBot() }
+        }
+
         refreshState()
         startRefreshTimer()
 #if DEBUG

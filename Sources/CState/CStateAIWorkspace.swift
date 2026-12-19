@@ -647,3 +647,46 @@ struct AISwitch: View {
         .csHeight(note == nil ? 40 : 50)
     }
 }
+
+// MARK: Walkthrough
+
+/// The agents step of the first-launch walkthrough: the agents cState found on this Mac, with their logos.
+struct WelcomeAgentsStep: View {
+    @State private var installed = AgentInstallScan.cached
+    @State private var scanned = !AgentInstallScan.cached.isEmpty
+    @AppStorage("automaticAgentAwake") private var keepAwake = true
+    var body: some View {
+        let found = AgentTracker.supportedAgents.filter { installed.contains($0.id) }
+        VStack(alignment: .leading, spacing: 14) {
+            if !scanned {
+                HStack(spacing: 10) { ProgressView().controlSize(.small); Text("Looking for agents").foregroundStyle(CSColor.secondary) }
+            } else if found.isEmpty {
+                Text("No agent is installed yet. cState finds Claude Code, Codex and others by itself once you install one.")
+                    .csFont(.body).foregroundStyle(CSColor.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(found.enumerated()), id: \.element.id) { index, agent in
+                        if index > 0 { CSMacLine() }
+                        HStack(spacing: 12) {
+                            AIAgentLogo(id: agent.id)
+                            Text(agent.name).csFont(.body)
+                            Spacer()
+                            CSIcon("check", .bold, size: 14).foregroundStyle(CSTone.green.text)
+                        }
+                        .padding(.horizontal, 14).csHeight(40)
+                        .transition(.opacity)
+                    }
+                }
+                .background(CSMac.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            Toggle("Keep this Mac awake while agents work", isOn: $keepAwake).toggleStyle(SwitchToggleStyle(tint: CSColor.action))
+            Text("Your iPhone can show them too. Open cState there with the same Apple Account.").csFont(.footnote).foregroundStyle(CSColor.secondary)
+        }
+        .animation(CSMotion.ease(0.25), value: installed)
+        .task {
+            installed = await AgentInstallScan.installedIDs()
+            scanned = true
+        }
+    }
+}
+

@@ -7,6 +7,7 @@ final class MonitorBotWindowController:NSWindowController {
         let local=CStateLocalWorkspaceModel(operatorModel:operatorModel,deviceProvider:deviceProvider)
         localModel=local
         let root=CSMacRoot(bot:model,refreshLocal:local.refresh){navigation in CStateLocalWorkspaceView(navigation:navigation,model:local)}
+            .environment(\.csWelcomeAgentStep,AnyView(WelcomeAgentsStep()))
         #if CSTATE_UI_PREVIEW && CSTATE_PREVIEW_INACTIVE
         // Exercise a genuinely non-key native window without changing macOS settings.
         let window=CStateInactivePreviewWindow(contentViewController:NSHostingController(rootView:root))
