@@ -38,6 +38,13 @@ struct CompanionOperatorRequestHandler {
         if let thread = threads.first(where: { CompanionOperatorProjection.key("thread", $0.id) == itemID }) {
             switch operation {
             case "readThread": return CompanionOperatorProjection.threadContent(thread)
+            case "openInApp":
+                // The iPhone names only the chat. The Mac builds the link from its own session id.
+                guard thread.source == .claudeApp, let url = ClaudeAppSessionMirrorAdapter.sessionURL(thread.id) else {
+                    throw CompanionOperatorRequestError.unavailable("Only Claude app chats open on the Mac from here.")
+                }
+                DispatchQueue.main.async { ClaudeAppSessionMirrorAdapter.open(url) }
+                return nil
             case "workflow":
                 guard let lane = parameters["lane"], CompanionOperatorProjection.workflowLanes.contains(lane) else {
                     throw CompanionOperatorRequestError.unavailable("Unknown workflow lane.")

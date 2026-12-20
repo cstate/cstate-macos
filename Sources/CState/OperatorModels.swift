@@ -62,6 +62,15 @@ enum BoardChatSource: String, Equatable, CaseIterable {
     var allowsSectionMoves: Bool { self == .codex }
 }
 
+/// A question an agent asked that the person has not answered yet. Only the
+/// Claude app reports one. The text stays in memory and is never persisted.
+struct BoardQuestion: Equatable {
+    /// The question in one line, as the app summed it up after the turn.
+    let summary: String
+    /// The full last message of the agent, as Markdown. It is data, never a command.
+    let text: String
+}
+
 struct CodexThreadMirror: Equatable, Identifiable {
     let id: String
     let title: String
@@ -87,6 +96,8 @@ struct CodexThreadMirror: Equatable, Identifiable {
     let sectionOrder: Int?
     /// A work state the app reports directly. It wins over `status`.
     let reportedWorkState: CompanionWorkState?
+    /// The open question to the person, while the app holds one.
+    let question: BoardQuestion?
 
     init(
         id: String,
@@ -108,7 +119,8 @@ struct CodexThreadMirror: Equatable, Identifiable {
         recentActivity: CompanionWorkActivity? = nil,
         source: BoardChatSource = .codex,
         sectionOrder: Int? = nil,
-        reportedWorkState: CompanionWorkState? = nil
+        reportedWorkState: CompanionWorkState? = nil,
+        question: BoardQuestion? = nil
     ) {
         self.id = id
         self.title = title
@@ -130,6 +142,7 @@ struct CodexThreadMirror: Equatable, Identifiable {
         self.source = source
         self.sectionOrder = sectionOrder
         self.reportedWorkState = reportedWorkState
+        self.question = question
     }
 
     var boardLane: String { sectionName ?? "No section" }

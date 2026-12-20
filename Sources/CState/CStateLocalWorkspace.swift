@@ -36,11 +36,12 @@ final class CStateLocalWorkspaceModel: ObservableObject {
     @Published var inboxNote: String?
     private let remoteInbox = RemoteContextInbox()
 
-    /// Codex chats that stopped and need the person: a question, a failed turn or a usage limit. Older than three days is history, not inbox.
+    /// Chats that stopped and need the person: a question, a failed turn or a usage limit. Older than three days is history, not inbox.
+    /// An open question of a Claude app session stays at any age, until the app drops it.
     var waitingThreads: [CodexThreadMirror] {
         let now = operatorModel.snapshot.refreshedAt ?? Date()
         return operatorModel.snapshot.codexThreads
-            .filter { !$0.isArchived && now.timeIntervalSince($0.updatedAt) < 3 * 86_400 && [.waiting, .blocked, .failed, .rateLimited, .reviewReady].contains($0.remoteWorkState(now: now)) }
+            .filter { !$0.isArchived && ($0.question != nil || now.timeIntervalSince($0.updatedAt) < 3 * 86_400 && [.waiting, .blocked, .failed, .rateLimited, .reviewReady].contains($0.remoteWorkState(now: now))) }
             .sorted { $0.updatedAt > $1.updatedAt }
     }
     func reloadInbox() {

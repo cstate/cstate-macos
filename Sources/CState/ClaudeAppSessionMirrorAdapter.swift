@@ -19,6 +19,11 @@ import Foundation
 /// Session records are large (prompt and tool snapshots), so each file is
 /// parsed once and kept until its modification date or size changes. Like the
 /// Codex mirror, titles and folders stay in memory and are never persisted.
+///
+/// A session that waits for an answer holds `standingAsk` (the id of the
+/// message that asks). Only for those sessions the adapter reads that one
+/// message from the session's transcript in `~/.claude/projects`, from the
+/// end of the file, and keeps it until the question changes.
 final class ClaudeAppSessionMirrorAdapter {
     static let bundleIdentifier = "com.anthropic.claudefordesktop"
 
@@ -30,6 +35,7 @@ final class ClaudeAppSessionMirrorAdapter {
     private var records: [String: Cached<SessionRecord?>] = [:]
     private var archive: Cached<Set<String>>?
     private var sidebars: Cached<[String: Sidebar]>?
+    private let questions = ClaudeTranscriptQuestions()
 
     init(
         rootDirectory: @escaping () -> URL?,
@@ -89,7 +95,8 @@ final class ClaudeAppSessionMirrorAdapter {
 
         let allSidebars = sidebars(in: root)
         let sidebar = allSidebars?[scope.key] ?? (allSidebars?.count == 1 ? allSidebars?.values.first : nil)
-        let threads = mirrors(parsed, sidebar: sidebar ?? Sidebar(), archived: archived, appRunning: isAppRunning())
+        let asked = questions.read(parsed.filter { $0.ask != nil })
+        let threads = mirrors(parsed, sidebar: sidebar ?? Sidebar(), archived: archived, appRunning: isAppRunning(), questions: asked)
         return CodexMirrorSnapshot(
             isAvailable: true,
             threads: threads,
@@ -102,7 +109,29 @@ final class ClaudeAppSessionMirrorAdapter {
     /// Without the link, the app is only brought forward.
     @MainActor
     static func open(sessionID: String) {
-        if let url = URL(string: "claude://claude.ai/epitaxy/" + sessionID), NSWorkspace.shared.open(url) { return }
+        if let url = sessionURL(sessionID) { open(url); return }
+        bringAppForward()
+    }
+
+    /// `claude://claude.ai/epitaxy/local_<uuid>`, and only that form. Nil for any other id.
+    static func sessionURL(_ sessionID: String) -> URL? {
+        guard sessionID.hasPrefix("local_"), UUID(uuidString: String(sessionID.dropFirst(6))) != nil else { return nil }
+        let url = URL(string: "claude://claude.ai/epitaxy/" + sessionID)
+        guard let url, url.scheme == "claude", url.host == "claude.ai", url.path == "/epitaxy/" + sessionID,
+              url.query == nil, url.fragment == nil else { return nil }
+        return url
+    }
+
+    /// Opens a link from `sessionURL(_:)`. When the link does not open, the app comes forward.
+    @MainActor
+    static func open(_ url: URL) {
+        guard let sessionID = url.pathComponents.last, sessionURL(sessionID) == url else { return }
+        if NSWorkspace.shared.open(url) { return }
+        bringAppForward()
+    }
+
+    @MainActor
+    private static func bringAppForward() {
         if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).first {
             running.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
             return
@@ -113,7 +142,7 @@ final class ClaudeAppSessionMirrorAdapter {
 
     // MARK: Board cards
 
-    private func mirrors(_ records: [SessionRecord], sidebar: Sidebar, archived: Set<String>, appRunning: Bool) -> [CodexThreadMirror] {
+    private func mirrors(_ records: [SessionRecord], sidebar: Sidebar, archived: Set<String>, appRunning: Bool, questions: [String: BoardQuestion]) -> [CodexThreadMirror] {
         let byID = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return records.compactMap { record -> CodexThreadMirror? in
             // A side chat (/btw) sits inside its session in the app's sidebar, not as a row of its own.
@@ -146,7 +175,8 @@ final class ClaudeAppSessionMirrorAdapter {
                 recentActivity: nil,
                 source: .claudeApp,
                 sectionOrder: section?.order,
-                reportedWorkState: state
+                reportedWorkState: state,
+                question: questions[record.id]
             )
         }
         .sorted {
@@ -312,6 +342,19 @@ private struct SessionRecord {
     let summaryCategory: String?
     let summary: String?
     let completedTurns: Int
+    /// The open question, while `standingAsk` is set.
+    let ask: Ask?
+
+    struct Ask: Equatable {
+        /// The id of the assistant message that asks, in the transcript.
+        let messageID: String?
+        /// The app's one-line question, when its summary belongs to that message.
+        let summary: String?
+        /// Transcript ids to try: the last one the app answered from first.
+        let transcriptIDs: [String]
+        /// The folder the transcript is filed under.
+        let cwd: String
+    }
 
     init?(_ object: [String: Any]) {
         guard let id = object["sessionId"] as? String, !id.isEmpty else { return nil }
@@ -346,6 +389,27 @@ private struct SessionRecord {
         let detail = (turnSummary?["status_detail"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         summary = isCurrent && !detail.isEmpty ? String(detail.prefix(360)) : nil
         completedTurns = (object["completedTurns"] as? NSNumber)?.intValue ?? 0
+        ask = Self.ask(object, turnSummary: turnSummary)
+    }
+
+    private static func ask(_ object: [String: Any], turnSummary: [String: Any]?) -> Ask? {
+        guard let standing = object["standingAsk"] as? [String: Any] else { return nil }
+        func text(_ value: Any?) -> String? {
+            guard let value = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+            return value
+        }
+        // An ask without an id belongs to the latest reply, which the app's summary names.
+        let messageID = text(standing["id"]) ?? text(object["postTurnSummaryFor"]) ?? text(object["lastAssistantUuid"])
+        let summarized = text(turnSummary?["summarizes_uuid"])
+        var summary: String?
+        if summarized == nil || summarized == messageID, let line = text(turnSummary?["needs_action"]) {
+            summary = BoardQuestionText.line(line)
+        }
+        var ids: [String] = []
+        for key in ["lastAssistantCliSessionId", "cliSessionId"] {
+            if let id = text(object[key]), !ids.contains(id) { ids.append(id) }
+        }
+        return Ask(messageID: messageID, summary: summary, transcriptIDs: ids, cwd: text(object["cwd"]) ?? text(object["originCwd"]) ?? "")
     }
 
     private static func date(_ value: Any?) -> Date? {
@@ -410,6 +474,159 @@ private struct Sidebar {
     /// The app keys sessions as `code:<session id>`.
     private static func sessionID(_ key: String) -> String {
         key.hasPrefix("code:") ? String(key.dropFirst(5)) : key
+    }
+}
+
+// MARK: Open questions
+
+/// Reads the question of a waiting Claude app session from the session's
+/// transcript, `~/.claude/projects/<folder>/<transcript id>.jsonl`. A
+/// transcript can hold hundreds of megabytes, so only the end of the file is
+/// read, and only again when the question changes. The text is kept in memory
+/// as data: it is shown, never run.
+private final class ClaudeTranscriptQuestions {
+    private struct Entry {
+        let messageID: String
+        let stamp: FileStamp?
+        let text: String?
+    }
+
+    private var entries: [String: Entry] = [:]
+    private var files: [String: URL] = [:]
+    private var misses: [String: Date] = [:]
+
+    /// Runs on the refresh queue, under the adapter's lock.
+    func read(_ records: [SessionRecord]) -> [String: BoardQuestion] {
+        var result: [String: BoardQuestion] = [:]
+        var keep: [String: Entry] = [:]
+        for record in records {
+            guard let ask = record.ask else { continue }
+            let text = fullText(record.id, ask: ask, keep: &keep)
+            let summary = ask.summary ?? text.flatMap { BoardQuestionText.question(in: $0) } ?? "Claude asks you a question."
+            result[record.id] = BoardQuestion(summary: summary, text: text ?? ask.summary ?? summary)
+        }
+        entries = keep
+        return result
+    }
+
+    private func fullText(_ sessionID: String, ask: SessionRecord.Ask, keep: inout [String: Entry]) -> String? {
+        guard let messageID = ask.messageID else { return nil }
+        if let entry = entries[sessionID], entry.messageID == messageID, entry.text != nil {
+            keep[sessionID] = entry
+            return entry.text
+        }
+        guard let url = transcript(ask) else { return nil }
+        let stamp = Self.stamp(of: url)
+        // The message was not in the file yet. Read again only after the file changes.
+        if let entry = entries[sessionID], entry.messageID == messageID, entry.stamp == stamp {
+            keep[sessionID] = entry
+            return nil
+        }
+        let text = Self.message(messageID, in: url)
+        keep[sessionID] = Entry(messageID: messageID, stamp: stamp, text: text)
+        return text
+    }
+
+    private func transcript(_ ask: SessionRecord.Ask) -> URL? {
+        let manager = FileManager.default
+        let root = Self.projectsDirectory
+        for id in ask.transcriptIDs where UUID(uuidString: id) != nil {
+            let name = id + ".jsonl"
+            if let known = files[id], manager.fileExists(atPath: known.path) { return known }
+            if !ask.cwd.isEmpty {
+                let url = root.appendingPathComponent(Self.folderName(ask.cwd), isDirectory: true).appendingPathComponent(name)
+                if manager.fileExists(atPath: url.path) { files[id] = url; return url }
+            }
+            // A long folder gets a shortened name. Look through the folders, at most every five minutes.
+            if let missed = misses[id], Date().timeIntervalSince(missed) < 300 { continue }
+            let folders = (try? manager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+            if let url = folders.lazy.map({ $0.appendingPathComponent(name) }).first(where: { manager.fileExists(atPath: $0.path) }) {
+                files[id] = url
+                misses[id] = nil
+                return url
+            }
+            misses[id] = Date()
+        }
+        return nil
+    }
+
+    /// `~/.claude/projects` of the person, outside any sandbox container.
+    private static var projectsDirectory: URL {
+        var home = FileManager.default.homeDirectoryForCurrentUser.path
+        if let entry = getpwuid(getuid()), let directory = entry.pointee.pw_dir { home = String(cString: directory) }
+        return URL(fileURLWithPath: home, isDirectory: true).appendingPathComponent(".claude/projects", isDirectory: true)
+    }
+
+    /// Claude Code files a transcript under its folder with every other character made a dash.
+    static func folderName(_ path: String) -> String {
+        String(path.unicodeScalars.map { scalar -> Character in
+            scalar.isASCII && CharacterSet.alphanumerics.contains(scalar) ? Character(scalar) : "-"
+        })
+    }
+
+    private static func stamp(of url: URL) -> FileStamp? {
+        guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]) else { return nil }
+        return FileStamp(modified: values.contentModificationDate ?? .distantPast, size: values.fileSize ?? 0)
+    }
+
+    /// The text of one message, found by its id from the end of the file. The
+    /// window grows until it holds the whole line or reaches 8 MB.
+    static func message(_ id: String, in url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let size = try? handle.seekToEnd(), size > 0 else { return nil }
+        let needle = Data("\"uuid\":\"\(id)\"".utf8)
+        for window: UInt64 in [256 << 10, 2 << 20, 8 << 20] {
+            let start = size > window ? size - window : 0
+            guard (try? handle.seek(toOffset: start)) != nil,
+                  let data = try? handle.read(upToCount: Int(size - start)), !data.isEmpty else { return nil }
+            var end = data.endIndex
+            while let match = data.range(of: needle, options: .backwards, in: data.startIndex..<end) {
+                let newline = data[data.startIndex..<match.lowerBound].lastIndex(of: 0x0A)
+                // The line starts before this window. Read a larger one.
+                if newline == nil && start > 0 { break }
+                let lineStart = newline.map { $0 + 1 } ?? data.startIndex
+                let lineEnd = data[match.upperBound...].firstIndex(of: 0x0A) ?? data.endIndex
+                if let text = text(ofLine: data.subdata(in: lineStart..<lineEnd), id: id) { return text }
+                end = match.lowerBound
+            }
+            if start == 0 { return nil }
+        }
+        return nil
+    }
+
+    private static func text(ofLine line: Data, id: String) -> String? {
+        guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+              object["uuid"] as? String == id,
+              let message = object["message"] as? [String: Any] else { return nil }
+        var parts: [String] = []
+        if let content = message["content"] as? String {
+            parts = [content]
+        } else if let blocks = message["content"] as? [[String: Any]] {
+            parts = blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
+        }
+        let text = parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return text.isEmpty ? nil : String(text.prefix(24_000))
+    }
+}
+
+/// Short lines for an open question.
+enum BoardQuestionText {
+    /// One line, without a list mark in front, at most 300 characters.
+    static func line(_ text: String) -> String {
+        var line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        for mark in ["- ", "* ", "• "] where line.hasPrefix(mark) { line.removeFirst(mark.count) }
+        return String(line.prefix(300))
+    }
+
+    /// The last line of a message that asks something, else its first line.
+    static func question(in text: String) -> String? {
+        let lines = text.split(whereSeparator: \.isNewline).map { raw -> String in
+            var line = raw.trimmingCharacters(in: .whitespaces)
+            while let first = line.first, "#>-*• ".contains(first) { line.removeFirst() }
+            return line.replacingOccurrences(of: "**", with: "").trimmingCharacters(in: .whitespaces)
+        }.filter { !$0.isEmpty }
+        return (lines.last { $0.contains("?") } ?? lines.first).map { Self.line($0) }
     }
 }
 

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// What this Mac itself holds for the person: Codex chats that wait, and files sent from an iPhone or iPad.
+// What this Mac itself holds for the person: Codex chats and Claude app sessions that wait, and files sent from an iPhone or iPad.
 // The Inbox pane shows these sections under the requests of the server. Without a status page they are the whole inbox.
 
 struct CStateLocalInbox: View {
@@ -18,14 +18,28 @@ struct CStateLocalInbox: View {
                     ForEach(Array(threads.enumerated()), id: \.element.id) { index, thread in
                         if index > 0 { CSMacLine() }
                         let state = viewModel.workState(for: thread)
-                        Button { viewModel.selectedCodexThread = thread } label: {
-                            CSMacItem(title: thread.title, note: [viewModel.boardProjectName(thread), thread.remoteWorkNote ?? state.title].joined(separator: " · "), chevron: true) {
-                                CSIcon("robot", size: 20).foregroundStyle(CSMac.icon)
-                            } trail: {
-                                CSBadge(text: state.title, tone: aiTone(state))
-                                Text(relativeTime(thread.updatedAt)).csFont(.body).foregroundStyle(CSColor.secondary).monospacedDigit()
+                        if let question = thread.question {
+                            // A question of a Claude app session. It leaves the inbox once the app drops the ask.
+                            HStack(spacing: 10) {
+                                Button { viewModel.selectedCodexThread = thread } label: {
+                                    CSMacItem(title: thread.title, note: question.summary) {
+                                        AIAgentLogo(id: thread.source.agentID, size: 18).foregroundStyle(CSMac.icon)
+                                    } trail: {
+                                        Text(relativeTime(thread.updatedAt)).csFont(.body).foregroundStyle(CSColor.secondary).monospacedDigit()
+                                    }
+                                }.buttonStyle(CSMacRowStyle()).help(question.summary)
+                                Button { viewModel.openInApp(thread) } label: { CSLabel("Answer in \(thread.source.appName)", icon: "arrow-square-out") }.csButton(.primary)
                             }
-                        }.buttonStyle(CSMacRowStyle())
+                        } else {
+                            Button { viewModel.selectedCodexThread = thread } label: {
+                                CSMacItem(title: thread.title, note: [viewModel.boardProjectName(thread), thread.remoteWorkNote ?? state.title].joined(separator: " · "), chevron: true) {
+                                    CSIcon("robot", size: 20).foregroundStyle(CSMac.icon)
+                                } trail: {
+                                    CSBadge(text: state.title, tone: aiTone(state))
+                                    Text(relativeTime(thread.updatedAt)).csFont(.body).foregroundStyle(CSColor.secondary).monospacedDigit()
+                                }
+                            }.buttonStyle(CSMacRowStyle())
+                        }
                     }
                 }
             }

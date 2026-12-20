@@ -49,6 +49,18 @@ struct CompanionOperatorThread: Codable, Equatable, Identifiable {
     let activity: CompanionWorkActivity?
     var folderID: String? = nil
     var folderName: String? = nil
+    /// The app that keeps the chat: "codex" or "claude". Older Macs send none, which means Codex.
+    var source: String? = nil
+    /// The open question in one line, while the agent waits for the person.
+    var question: String? = nil
+    /// The full question as Markdown, at most 8,000 characters. It is shown, never run.
+    var questionText: String? = nil
+}
+
+extension CompanionOperatorThread {
+    var isClaude: Bool { source == "claude" }
+    /// True while the agent waits for the person to answer a question.
+    var waitsForAnswer: Bool { question != nil }
 }
 
 struct CompanionOperatorSkill: Codable, Equatable, Identifiable {

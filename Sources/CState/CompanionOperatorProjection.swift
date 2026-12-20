@@ -29,14 +29,21 @@ enum CompanionOperatorProjection {
                 threadID: sharingEnabled ? thread.map { key("thread", $0.id) } : nil
             )
         }
-        let projectedThreads: [CompanionOperatorThread] = sharingEnabled ? threads.sorted { $0.updatedAt > $1.updatedAt }.prefix(180).map { thread in
+        // Open questions come first, so the size limit below never drops one.
+        let projectedThreads: [CompanionOperatorThread] = sharingEnabled ? threads.sorted {
+            if ($0.question != nil) != ($1.question != nil) { return $0.question != nil }
+            return $0.updatedAt > $1.updatedAt
+        }.prefix(180).map { thread in
             CompanionOperatorThread(id: key("thread", thread.id), title: String(thread.title.prefix(200)),
                 projectName: thread.projectName.map { String($0.prefix(100)) }, sectionID: thread.sectionID.map { key("section", $0) },
                 sectionName: thread.sectionName.map { String($0.prefix(100)) }, workflowLane: workflowLanes[thread.id] ?? "Inbox",
                 isPinned: thread.isPinned, isArchived: thread.isArchived, state: thread.remoteWorkState(now: now),
                 updatedAt: thread.updatedAt, activity: thread.recentActivity,
                 folderID: thread.cwd.isEmpty ? nil : key("folder", thread.cwd),
-                folderName: thread.cwd.isEmpty ? nil : String(URL(fileURLWithPath: thread.cwd).lastPathComponent.prefix(100)))
+                folderName: thread.cwd.isEmpty ? nil : String(URL(fileURLWithPath: thread.cwd).lastPathComponent.prefix(100)),
+                source: thread.source == .claudeApp ? "claude" : "codex",
+                question: thread.question.map { String($0.summary.prefix(300)) },
+                questionText: thread.question.map { String($0.text.prefix(8_000)) })
         } : []
         let projectedSkills: [CompanionOperatorSkill] = sharingEnabled ? skills.prefix(300).map {
             CompanionOperatorSkill(id: key("skill", $0.id), name: String($0.skill.name.prefix(160)), sourceGroup: String($0.skill.sourceGroup.prefix(80)),

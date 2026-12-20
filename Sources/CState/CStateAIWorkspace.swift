@@ -483,7 +483,9 @@ private struct AICard: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(thread.title).csFont(.body, .semibold).lineLimit(2).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                 let preview = aiPreview(thread.preview)
-                if !preview.isEmpty {
+                if let question = thread.question {
+                    AIQuestionLine(text: question.summary)
+                } else if !preview.isEmpty {
                     Text(preview).csFont(.callout).foregroundStyle(CSColor.secondary).lineLimit(2).multilineTextAlignment(.leading)
                 }
                 if let note = thread.remoteWorkNote {
@@ -535,6 +537,37 @@ private struct AICardStyle: ButtonStyle {
     }
 }
 
+/// An open question of an agent on a card: a flat orange mark, then the question in one to three lines.
+struct AIQuestionLine: View {
+    let text: String
+    var lines = 3
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            AIWaitingMark()
+            Text(text).csFont(.callout, .medium).lineLimit(lines).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// "Waiting for you": black on the brand orange, no shadow.
+struct AIWaitingMark: View {
+    var body: some View {
+        HStack(spacing: 4) {
+            CSIcon("chat-circle-text", .bold, size: 11)
+            Text("Waiting for you")
+        }
+        .csFont(.caption, .semibold).foregroundStyle(CSColor.onAction)
+        .padding(.horizontal, 7).padding(.vertical, 2)
+        .background(CSColor.action, in: Capsule())
+    }
+}
+
+/// The text of an agent message. Inline Markdown (bold, code, links) shows; line breaks stay.
+func aiMarkdown(_ text: String) -> AttributedString {
+    (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+}
+
 // MARK: One chat
 
 struct AIThreadSheet: View {
@@ -558,13 +591,20 @@ struct AIThreadSheet: View {
                         HStack(alignment: .firstTextBaseline, spacing: 6) { CSIcon("warning", .fill, size: 14); Text(note).fixedSize(horizontal: false, vertical: true) }
                             .csFont(.body, .medium).foregroundStyle(aiTone(state).text).padding(.bottom, 10)
                     }
+                    if let question = thread.question {
+                        // The question as the agent wrote it. It is shown as text and never run.
+                        AIWaitingMark().padding(.bottom, 8)
+                        Text(aiMarkdown(question.text)).csFont(.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(12).background(CSMac.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .padding(.bottom, 12)
+                    }
                     VStack(spacing: 0) {
                         if !thread.cwd.isEmpty { fact("Folder", (thread.cwd as NSString).abbreviatingWithTildeInPath); CSMacLine() }
                         if let activity = thread.recentActivity { fact("Last step", activity.title); CSMacLine() }
                         fact("Changed", thread.updatedAt == .distantPast ? "—" : thread.updatedAt.formatted(date: .abbreviated, time: .shortened))
                     }
                     let preview = aiPreview(thread.preview)
-                    if !preview.isEmpty {
+                    if thread.question == nil, !preview.isEmpty {
                         // The Claude app writes a short summary after each turn. cState does not read its messages.
                         CSMacSection(thread.source == .codex ? "Last message" : "Last turn")
                         Text(preview).csFont(.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
@@ -591,7 +631,7 @@ struct AIThreadSheet: View {
                 }
                 Spacer()
                 Button("Close") { dismiss() }.csButton().keyboardShortcut(.cancelAction)
-                Button { viewModel.openInApp(thread); dismiss() } label: { CSLabel("Open in \(thread.source.appName)", icon: "arrow-square-out") }.csButton(.primary)
+                Button { viewModel.openInApp(thread); dismiss() } label: { CSLabel(thread.question == nil ? "Open in \(thread.source.appName)" : "Answer in \(thread.source.appName)", icon: "arrow-square-out") }.csButton(.primary)
                     // Return runs the action from a hidden button, so no system default button draws white on the action color.
                     .background(Button("") { viewModel.openInApp(thread); dismiss() }.keyboardShortcut(.defaultAction).opacity(0).accessibilityHidden(true))
             }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 16)
