@@ -85,7 +85,7 @@ SOFTWARE.
 
 ## Acari Sans
 
-The app text uses Acari Sans (Regular, Medium, Bold), bundled as WOFF2 files.
+The app text uses Acari Sans (Regular, Medium, Bold), bundled as TrueType files converted from the WOFF2 release without changes to the outlines.
 SIL Open Font License, Version 1.1. The full licence text ships in the app as
 `AcariSans-OFL.txt`.
 

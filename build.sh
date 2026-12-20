@@ -132,7 +132,7 @@ done
 xcrun lipo -create "$arch_dir/cStateWidgets-arm64" "$arch_dir/cStateWidgets-x86_64" -output "$widget_dir/Contents/MacOS/cState Widgets"
 # The widgets draw the font the person chose, so they carry the font files too.
 mkdir -p "$widget_dir/Contents/Resources"
-cp "$script_dir/Sources/CStateUI/Fonts/"*.{woff2,ttf} "$widget_dir/Contents/Resources/"
+cp "$script_dir/Sources/CStateUI/Fonts/"*.ttf "$widget_dir/Contents/Resources/"
 app_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$script_dir/Info.plist")"
 app_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$script_dir/Info.plist")"
 sed -e 's/$(EXECUTABLE_NAME)/cState Widgets/' -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)/com.uncascade.cstate.macos.widgets/' \
