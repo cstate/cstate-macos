@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased Dock icon — 2026-12-20
+
+- New default app icon: a black mark on orange, the same as the iPhone app.
+- Settings > Appearance > Dock icon offers Orange, Classic (the old icon), Black, White and Night.
+- macOS has no alternate app icons, so cState draws the chosen icon while it runs. A Dock tile plug-in (`cStateDockTile.docktileplugin`) shows it while cState is quit. The app tells the plug-in each choice, and on each launch, through a distributed notification.
+- A chosen icon other than Orange does not follow the dark or tinted Dock styles. Finder shows Orange for a quit cState.
+- Verified: both builds pass, and a test harness loaded the plug-in, sent it a choice and got the drawn icon back. Not verified: the real Dock after a quit, the Settings pane, and Mac App Store review of the plug-in.
+
 ## Unreleased Security — 2026-12-15
 
 - Added a **Security** pane that reads cState Monitor's `/v1/security` API: Findings, Dependencies, Repositories and Setup. The sidebar row shows only with a connected cState Monitor. The pane says plainly when Security is off on the server, when the token cannot read it or when the server is too old.

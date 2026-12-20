@@ -140,6 +140,24 @@ sed -e 's/$(EXECUTABLE_NAME)/cState Widgets/' -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)
   -e "s/\$(CURRENT_PROJECT_VERSION)/$app_build/" -e 's/$(MACOSX_DEPLOYMENT_TARGET)/14.0/' \
   "$script_dir/AppStore/Widgets-Info.plist" > "$widget_dir/Contents/Info.plist"
 
+# The Dock tile plug-in. The Dock loads it while cState is quit, to show the chosen Dock icon.
+dock_tile_dir="$app_dir/Contents/PlugIns/cStateDockTile.docktileplugin"
+mkdir -p "$dock_tile_dir/Contents/MacOS"
+for arch in arm64 x86_64; do
+  xcrun swiftc \
+    -O -parse-as-library -emit-library \
+    -target "$arch-apple-macos13.0" \
+    -module-name cStateDockTile \
+    "$script_dir/Sources/CStateDockTile/"*.swift \
+    "$script_dir/Sources/CStateUI/CSAppIconArt.swift" \
+    -o "$arch_dir/cStateDockTile-$arch"
+done
+xcrun lipo -create "$arch_dir/cStateDockTile-arm64" "$arch_dir/cStateDockTile-x86_64" -output "$dock_tile_dir/Contents/MacOS/cStateDockTile"
+sed -e 's/$(EXECUTABLE_NAME)/cStateDockTile/' -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)/com.uncascade.cstate.macos.docktile/' \
+  -e 's/$(PRODUCT_NAME)/cStateDockTile/' -e "s/\$(MARKETING_VERSION)/$app_version/" \
+  -e "s/\$(CURRENT_PROJECT_VERSION)/$app_build/" -e 's/$(MACOSX_DEPLOYMENT_TARGET)/13.0/' \
+  "$script_dir/AppStore/DockTile-Info.plist" > "$dock_tile_dir/Contents/Info.plist"
+
 cp "$script_dir/Sources/CStateUI/Fonts/"* "$app_dir/Contents/Resources/"
 xcrun actool \
   "$script_dir/AppStore/Assets.xcassets" \
@@ -187,6 +205,11 @@ if [[ "$signing_identity" != "-" ]]; then
   widget_sign_arguments+=(--timestamp)
 fi
 codesign "${widget_sign_arguments[@]}" "$widget_dir"
+dock_tile_sign_arguments=(--force --options runtime --identifier com.uncascade.cstate.macos.docktile --sign "$signing_identity")
+if [[ "$signing_identity" != "-" ]]; then
+  dock_tile_sign_arguments+=(--timestamp)
+fi
+codesign "${dock_tile_sign_arguments[@]}" "$dock_tile_dir"
 codesign "${app_sign_arguments[@]}" "$app_dir"
 
 if [[ "$signing_identity" != "-" ]]; then

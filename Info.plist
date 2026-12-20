@@ -26,6 +26,8 @@
     <string>42</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
+    <key>NSDockTilePlugIn</key>
+    <string>cStateDockTile.docktileplugin</string>
     <key>CFBundleIconName</key>
     <string>AppIcon</string>
     <key>LSMinimumSystemVersion</key>

@@ -1,49 +1,59 @@
 {
-  "fill" : {
-    "solid" : "extended-gray:1.00000,1.00000"
+  "fill": {
+    "solid": "extended-srgb:0.95294,0.41961,0.19608,1.00000"
   },
-  "groups" : [
+  "groups": [
     {
-      "layers" : [
+      "layers": [
         {
-          "fill-specializations" : [
+          "image-name": "Dot.svg",
+          "name": "Dot",
+          "glass": false,
+          "fill-specializations": [
             {
-              "appearance" : "tinted",
-              "value" : "system-light"
-            }
-          ],
-          "image-name" : "CStateCore.svg",
-          "name" : "CStateCore"
-        },
-        {
-          "fill-specializations" : [
-            {
-              "appearance" : "dark",
-              "value" : "system-light"
+              "appearance": "dark",
+              "value": {
+                "solid": "extended-srgb:0.95294,0.41961,0.19608,1.00000"
+              }
             },
             {
-              "appearance" : "tinted",
-              "value" : "system-light"
+              "appearance": "tinted",
+              "value": "system-light"
             }
-          ],
-          "image-name" : "CStateShell.svg",
-          "name" : "CStateShell"
+          ]
+        },
+        {
+          "image-name": "Shell.svg",
+          "name": "Shell",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "extended-srgb:1.00000,0.99216,0.97647,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": "system-light"
+            }
+          ]
         }
       ],
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
+      "shadow": {
+        "kind": "none",
+        "opacity": 0.5
       },
-      "translucency" : {
-        "enabled" : false,
-        "value" : 0.3
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
       }
     }
   ],
-  "supported-platforms" : {
-    "circles" : [
+  "supported-platforms": {
+    "circles": [
       "watchOS"
     ],
-    "squares" : "shared"
+    "squares": "shared"
   }
 }

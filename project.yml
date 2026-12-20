@@ -36,6 +36,10 @@ targets:
     dependencies:
     - target: cStateWidgets
       embed: true
+    - target: cStateDockTile
+      embed: true
+      copy:
+        destination: plugins
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -85,6 +89,27 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.uncascade.cstate.macos.widgets
         PRODUCT_NAME: cState Widgets
         PRODUCT_MODULE_NAME: cStateWidgets
+        SKIP_INSTALL: true
+  cStateDockTile:
+    type: bundle
+    platform: macOS
+    deploymentTarget: '13.0'
+    sources:
+    - path: Sources/CStateDockTile
+    - path: Sources/CStateUI/CSAppIconArt.swift
+    settings:
+      base:
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: C43F5MKJF2
+        CURRENT_PROJECT_VERSION: 42
+        ENABLE_HARDENED_RUNTIME: true
+        GENERATE_INFOPLIST_FILE: false
+        INFOPLIST_FILE: AppStore/DockTile-Info.plist
+        MARKETING_VERSION: 2.5.0
+        PRODUCT_BUNDLE_IDENTIFIER: com.uncascade.cstate.macos.docktile
+        PRODUCT_NAME: cStateDockTile
+        PRODUCT_MODULE_NAME: cStateDockTile
+        WRAPPER_EXTENSION: docktileplugin
         SKIP_INSTALL: true
 schemes:
   cState:

@@ -168,6 +168,7 @@ private struct PreferencesWindowView: View {
     @AppStorage(CSMac.insetSidebarKey) private var insetSidebar=false
     @AppStorage(CSSkillStore.enabledKey) private var skillsOn=true
     @AppStorage(CStateDockMode.key) private var dockMode=CStateDockMode.current.rawValue
+    @AppStorage(CSAppIcon.key) private var dockIcon=CSAppIcon.current.rawValue
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @AppStorage("csSettingsTabV1") private var tab = "appearance"
@@ -203,6 +204,10 @@ private struct PreferencesWindowView: View {
                     .onChange(of:dockMode){_ in CStateDock.apply()}.accessibilityLabel("Show cState in Dock")
                 Toggle("Menu bar",isOn:binding(get:{viewModel.snapshot.showsMenuBarIcon},set:{.showsMenuBarIcon($0)})).accessibilityLabel("Show cState in menu bar")
             }
+            Section {
+                DockIconPicker(selection: CSAppIcon(rawValue: dockIcon) ?? .orange) { dockIcon = $0.rawValue; CStateDockIcon.apply() }
+                    .padding(.vertical, 2)
+            } header: {Text("Dock icon")} footer: {Text("cState shows this icon while it runs. When cState is quit, the Dock and Finder show Orange.")}
             Section {
                 CSSegmentedPicker("Sidebar", selection: $insetSidebar, options: [(value: false, title: "Edge to edge"), (value: true, title: "Rounded panel")])
             } header: {Text("Main window")} footer: {Text("Edge to edge is the standard sidebar. Rounded panel draws it with a margin, as macOS 26 does.")}
@@ -598,6 +603,41 @@ private struct StatusBarKindPicker: View {
         case .adaptive: Image(systemName: "waveform.path.ecg").csSystemFont(16, .semibold)
         case .custom: Image(systemName: customStyle.previewSymbolName).csSystemFont(16, .semibold)
         }
+    }
+}
+
+/// The Dock icons, as tiles in one row, like the menu bar icon kinds.
+private struct DockIconPicker: View {
+    let selection: CSAppIcon
+    let choose: (CSAppIcon) -> Void
+    @Namespace private var space
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(CSAppIcon.allCases) { icon in
+                let on = selection == icon
+                Button { choose(icon) } label: {
+                    VStack(spacing: 7) {
+                        CSAppIconPreview(icon: icon, size: 32)
+                        Text(icon.label).cStateFont(.caption).fontWeight(.semibold).lineLimit(1).opacity(0)
+                            .overlay { Text(icon.label).cStateFont(.caption).fontWeight(on ? .semibold : .regular).lineLimit(1) }
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 10)
+                    .background {
+                        if on { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(CSMac.thumb).matchedGeometryEffect(id: "thumb", in: space) }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(icon.detail)
+                .accessibilityLabel(icon == .orange ? "Orange, default" : icon.label)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(CSMac.fill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .animation(reduceMotion ? nil : CSMac.ease(0.2), value: selection)
     }
 }
 

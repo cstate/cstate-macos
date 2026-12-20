@@ -3700,6 +3700,7 @@ struct CStateApplication {
         CSTypeface.registerFonts()
         CSContrast.start()
         CStateDock.start()
+        CStateDockIcon.apply()
         app.run()
     }
 }
