@@ -1284,7 +1284,7 @@ private struct OperatorSkills: View {
                     HStack {
                         Button("Save tags") { viewModel.saveTags(for: record) }
                         Spacer()
-                        Text("Local only").foregroundStyle(CStatePalette.secondary)
+                        Text("This Mac").foregroundStyle(CStatePalette.secondary)
                     }
                 }
                 OperatorPanel(title: "Use", symbol: "square.and.arrow.up") {

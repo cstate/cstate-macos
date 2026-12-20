@@ -56,7 +56,7 @@ struct CStateMenuSummary {
         else if unknownMonitor || unknownPage {title="Some status is unknown"}
         else {title="Nothing needs attention"}
         if connection==nil {
-            currentShifts=[];onCall=false;personalTitle=local ? "Local only":"Not connected"
+            currentShifts=[];onCall=false;personalTitle=local ? "This Mac":"Not connected"
         } else if stale || error != nil {
             currentShifts=[];onCall=false;personalTitle="Status unavailable"
         } else if let member=snapshot?.status.principal?.memberId {
