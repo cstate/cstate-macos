@@ -8,6 +8,100 @@
 - A `security.response` push opens its response.
 - Verified: a debug build with preview data, and the new requests against a local MonitorBot. Not verified: `build.sh`, and the connection, domain and supplier forms by hand.
 
+## Unreleased cooling helper — 2026-12-22
+
+- **This Mac** has a button to install the cooling helper, and one that opens System Settings when macOS waits for your approval. The menu says **Install Cooling Helper…** where it said Repair.
+- The helper installs on a Mac that ever ran the App Store version. macOS refused it before, with "Operation not permitted". The helper now runs in the sandbox.
+- A helper that waits for approval can be removed.
+- The App Store version says that it cannot control the fans, and links to the help page.
+- Cooling works while Macs Fan Control is open. A cState mode takes the fans over. If another app then changes them, cState stops and macOS controls them.
+- Fewer cooling messages: no airflow alert, and no alert on top of the reason in **This Mac**.
+- On the Power page each fan turns at its own measured speed. Without a fan reading they turn at a calm speed.
+
+## Unreleased workspaces and icons — 2026-12-22
+
+- The switcher at the bottom of the sidebar lists your **workspaces** and **Local**: this Mac and iCloud. Below them are the status pages of the open workspace. A new status page goes into the open workspace.
+- **Sync** on This Mac and on a device has iCloud and each paid workspace. Both can be on at the same time.
+- The battery of an iPhone or iPad shows **when it was last checked**. Click it for a graph: what the device sent, then an estimate of its battery now and in the next hours.
+- **Share with teammates** shows a device to the people in a workspace. It is off until you turn it on for each device and workspace. They see its name, model, system, battery and temperature, and cannot control it.
+- When you are signed in, your initials or your Gravatar picture show beside Settings. Gravatar is off until you turn it on.
+- **This Mac** and the page of an iPhone or iPad use the width of a large window: two columns, or three on an ultrawide display.
+- The app icon has glass layers, light and depth. The default is a black mark on orange, and all orange on black in dark mode. The other Dock icons use the same rendering.
+- Prompt labels are chips, as on iPhone. The line that explained labels is gone.
+
+## Unreleased iPhones and passkeys — 2026-12-22
+
+- **Devices** shows your iPhones and iPads through your cState account or through iCloud. An empty list says what to do and has a QR code for the iPhone app.
+- An iPhone has **Ring**, **Run shortcut** and **Refresh**. A disabled button says why. Refresh says when it is possible again.
+- Shortcuts on the Mac has cState's actions: **Ring an iPhone**, **Send text or a link to an iPhone**, **Run a shortcut on an iPhone**, **Ask an iPhone for its status**, **Check status**, **Post an incident** and **Open cState**. The direct download had none before.
+- An optional notification tells you when the battery of an iPhone is low.
+- The direct download can link an iPhone to its Tailscale device, and shows if that device is online.
+- Sign in with a **passkey**, and manage passkeys in the account settings.
+
+## Unreleased chats and side panel — 2026-12-22
+
+- A chat of Codex or the Claude app opens **beside the board** or the Inbox. In Sessions, a Codex chat opens the same way. It can fill the page or move to its own window.
+- The chat shows its **messages** with their whole text, and a **summary**. **Summarize** asks the chat's own agent for a new one and counts toward its usage.
+- You can **answer from cState**. A Codex chat always takes the message. A Claude chat takes it when the Claude app does not have the chat open. If it does, cState copies your message and opens the chat.
+- The App Store version cannot start an agent. It shows the last messages it has, has no **Summarize**, and always copies your message and opens the chat.
+- The **board** fills the window, has a search and puts chats that wait for you first. It remembers its grouping and its collapsed columns. The Workflow columns show when they are empty, and a chat can be dropped on them.
+- **Open in Codex** opens the chat itself, not only the app.
+- Posts, monitors, prompts, skills, skill kits and security findings open beside their page in place of a dialog. If another form would replace yours, cState asks first. Short forms such as a connection or a shift stay dialogs.
+- The main window opens larger, at 1180 × 740.
+
+## Unreleased one window — 2026-12-22
+
+- The **Operator** and **Remote Inbox** windows are gone. The AI pane and the Inbox pane already did the same work.
+- **Insights** is a page of This Mac. The Cooling section of This Mac shows the helper, what is wrong and what to do, and copies the cooling report.
+- **Devices** lists the Macs of your private iCloud next to those of your account, each once. You can remove a Mac or old records there.
+- **Settings** shows the agents cState sees now, under Automation. The switch for detection diagnostics did nothing and is gone.
+- **Send File to iPhone…** replaces Share Result…. It is in the File menu and under This Mac in the menu bar. The file appears in the Inbox on the iPhone.
+- An iPhone can read and open a shared chat on this Mac, now also a Codex chat. It can no longer move chats, change skills or change settings here. This Mac no longer sends its list of skills.
+- The old monitoring screens that nothing opened are removed.
+
+## Unreleased Floating Panel and motion — 2026-12-22
+
+- New **Floating Panel**: a small window that stays over every app, Space and full-screen window. Open it from the menu bar menu or the Window menu. Its place and state are kept after a restart.
+- The header has four buttons with tooltips: customize, open the cState window, collapse and close. A right-click opens the whole menu bar menu.
+- **Prompts:** one line for each prompt, and one click copies it. Arrows or a two-finger swipe show the next page. A search shows when there is more than one page.
+- **Notes** are a list under the prompts, or a tab of their own. A note opens in the panel with Back, Copy and Done. It can become a prompt, and a deleted note can be undone for eight seconds. Notes stay on this Mac.
+- **Inbox** shows unread items that need you, all that need you, or all unread. The tab and the pill count these rows. Markdown marks no longer show in the question, here and in the main Inbox.
+- **Mac** shows tiles for CPU, memory, swap, storage and battery, with temperature, fans and network as options. CPU and swap traffic are two-minute graphs. Memory and storage are rows of blocks, because they show how full something is. Rings and numbers are options.
+- The battery is one line with the power that this Mac uses now, in watts. Dots run from the charger to the Mac, faster with more power.
+- An orange dot on the Mac tab, the tile, the pill and the sidebar shows that this Mac needs attention: a busy CPU, high memory pressure, fast swap growth, a full disk, heat or a low battery. A line says what is wrong. **Seen** hides the dot until it gets worse.
+- **Customize** changes the tabs and their order, prompts, Inbox, tiles, controls, alerts, pill, width, stay on top, snapping, fade and a global shortcut. The same options are in Settings, under Panel.
+- It collapses to a pill. Click the pill to open it.
+- Drag the panel by its header, an empty part or the pill. It snaps to the edges and corners of each screen, and a quick throw carries it there. Hold Command to place it freely.
+- **Power** is a new page of This Mac. A click on the battery line opens it. A 3D laptop opens its lid, and a click on a part shows its numbers. Under it are the apps that use the processor, volts and amps as shapes, a cable to try at other volts, and a small circuit with two sliders.
+- **Work the chip** keeps the fast cores busy for 10 seconds and shows what that costs. **Compare** marks the watts of now.
+- The battery line shows the same live watts as the Power page. The "Estimated power" row, which only knew the battery current, is gone.
+- The search for running agents uses far less CPU. It tests only new commands and reads the Codex session logs once.
+- This Mac shows the same tiles. Memory no longer warns at 80% used, because macOS fills memory on purpose. Memory pressure decides now.
+- Panes, tabs, rows, counts, meters and copy buttons now move for under 0.3 seconds. Nothing moves after a key press. Reduce Motion keeps only the fades.
+- Empty panes line up with the rows that replace them, and those with a next step show a button. Skills opens on This Mac when there is no team.
+- Shared parts are new for switch rows, control rows, icon swaps and loading lines. The prompt filters and the prompt editor use the shared menu and segments.
+
+## Unreleased Inbox — 2026-12-22
+
+- The Inbox has three views: **Needs you**, **Unread** and **All**, with a project filter. Pages, approvals and cover requests come first and show in every view.
+- Agent chats are grouped as questions, problems, files and finished work. Each row shows the real question or problem and the logo of its app.
+- Claude chats, skills and prompts show the Claude logo. Before, they showed the Claude Code robot.
+- An item can be marked as read or done, or snoozed. The **…** menu does this for all shown items. A new turn in the chat brings it back. cState saves only ids and times, no text.
+- A chat you opened in the Claude app after its last turn counts as read. Codex does not save this, so a Codex chat is read once you open it from cState.
+- The sidebar badge counts unread items that need you. Finished chats do not count.
+- **Show chats from** in the **…** menu turns Claude or Codex off for the Inbox.
+- Right after launch the Inbox says it is reading your chats. It says **All clear** only when it knows.
+- Codex chats stay on the board and in the Inbox while Codex is closed. Before, cState could not read them then.
+- Request cover asks the teammate you choose. Before, the app sent the request to you. Only the teammate who was asked sees Accept.
+- A page shows when it started. Before, it always showed the time of the last refresh.
+
+## Unreleased menu speed and prompt text — 2026-12-22
+
+- The menu bar menu opens at once. cState waited for macOS to report the status of its login item and helpers many times in each refresh, on the main thread. It now keeps the last status and checks for a new one in the background (`AppServiceStatus`).
+- One refresh updates the menu once. A submenu is rebuilt only when its items change, so an open menu keeps its highlight.
+- The Codex session logs are read off the main thread. The status for cState on iPhone is built only when it can be sent.
+- A copied, shared or saved prompt has no empty lines at the start or the end.
+
 ## Unreleased Dock icon — 2026-12-20
 
 - New default app icon: a black mark on orange, the same as the iPhone app.

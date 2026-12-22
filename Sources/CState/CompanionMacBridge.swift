@@ -81,6 +81,12 @@ final class CompanionMacBridge {
     private var relayTask: Task<Void, Never>?
     private var lastRelayFingerprint: Data?
     private var lastRelayPublishedAt: Date?
+    private var relayHistoryFingerprint: Data?
+    private var relayHistorySentAt: Date?
+    /// The iPhones' Live Activities that show this Mac, as Cloud counted them on the last send.
+    private var relayActivities = 0
+    private var relayActivitySentAt: Date?
+    private var relayActivityWork: String?
     static let relayInterval: TimeInterval = 4
 
     private(set) var diagnostics = CompanionSyncDiagnostics() {
@@ -102,7 +108,7 @@ final class CompanionMacBridge {
                 transferID: transfer.id,
                 accepted: false,
                 deliveredAt: Date(),
-                message: "Remote Inbox is unavailable on this Mac."
+                message: "The Inbox of this Mac is unavailable."
             )
         },
         defaults: UserDefaults = .standard,
@@ -173,11 +179,24 @@ final class CompanionMacBridge {
     /// Sends this Mac's status to cState Cloud and runs the commands an iPhone queued there.
     /// It works without iCloud. The commands go through the same ledger and handler as iCloud commands.
     private func relayTick() {
-        guard relayTask == nil, CSCloud.shared.signedIn else { return }
+        guard relayTask == nil, CSCloud.shared.syncs(deviceIDValue) else { return }
         relayTask = Task { @MainActor [weak self] in
             await self?.performRelay()
             self?.relayTask = nil
         }
+    }
+
+    /// The part of the status that teammates may see: no agents, chats, network or build.
+    private static func teamStatus(_ status: CompanionMacStatus) -> String {
+        var team: [String: Any] = ["kind": "mac", "modelName": "Mac", "thermal": status.thermalState, "reportedAt": ISO8601DateFormatter().string(from: status.lastSeen)]
+        let system = ProcessInfo.processInfo.operatingSystemVersion
+        team["system"] = "macOS \(system.majorVersion).\(system.minorVersion)"
+        if let percent = status.batteryPercent {
+            team["battery"] = percent / 100
+            team["batteryState"] = status.isCharging ? "charging" : status.powerSource == .battery ? "unplugged" : "unknown"
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: team, options: .sortedKeys) else { return "{}" }
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// Asks for a status send on the next tick, after a change on this Mac.
@@ -186,17 +205,24 @@ final class CompanionMacBridge {
     private func performRelay() async {
         let cloud = CSCloud.shared
         let now = Date()
-        let status = statusProvider().refreshingLastSeen(at: now)
-        let fingerprint = statusFingerprint(status)
         // Battery and power change all the time: send a change at most every 12 seconds, and a heartbeat every 45.
         // A finished command clears the fingerprint, so its new state goes out on the next tick.
+        // The status takes a while to build on the main thread, so a tick that cannot send it does not build it.
         let since = now.timeIntervalSince(lastRelayPublishedAt ?? .distantPast)
-        if lastRelayFingerprint == nil || (fingerprint != lastRelayFingerprint && since > 12) || since > 45 {
+        let status = lastRelayFingerprint == nil || since > 12 ? statusProvider().refreshingLastSeen(at: now) : nil
+        let fingerprint = status.map(statusFingerprint)
+        if let status, lastRelayFingerprint == nil || fingerprint != lastRelayFingerprint || since > 45 {
             guard let data = try? CompanionJSON.encoder.encode(status), let json = String(data: data, encoding: .utf8) else { return }
             do {
-                try await cloud.linkMac(id: deviceIDValue, name: status.displayName, json: json)
+                relayActivities = try await cloud.linkMac(id: deviceIDValue, name: status.displayName, json: json, team: Self.teamStatus(status))
                 lastRelayFingerprint = fingerprint
                 lastRelayPublishedAt = now
+                await relayActivity(status, now: now)
+                await relayHistory(now: now)
+            } catch CSCloudError.syncOff {
+                // No workspace of this person is paid, or the person took this Mac out of all of them. The next account load tells.
+                await cloud.sync()
+                return
             } catch {
                 Self.logger.error("cState Cloud status send failed: \(error.localizedDescription, privacy: .public)")
                 return
@@ -231,6 +257,44 @@ final class CompanionMacBridge {
             diagnostics.lastCommandAt = Date()
             lastRelayFingerprint = nil
         }
+    }
+
+    /// New figures for the Live Activities on the person's iPhones, so they stay current while the app is closed.
+    /// A change of agents or of the keep-awake session goes at once, the rest once a minute.
+    private func relayActivity(_ status: CompanionMacStatus, now: Date) async {
+        guard relayActivities > 0 else { relayActivityWork = nil; return }
+        var state = CompanionLiveActivityProjection.content(for: status, preferences: CompanionLiveActivityPreferences(), now: now)
+        let work = "\(state.activeSessionCount ?? 0)|\(state.hasManualSession ?? false)|\(state.endsAt?.timeIntervalSince1970 ?? 0)"
+        let urgent = work != relayActivityWork
+        guard urgent || now.timeIntervalSince(relayActivitySentAt ?? .distantPast) >= 55 else { return }
+        // Each phone chose its own metrics. Cloud puts them back for each one.
+        state.primaryMetric = nil; state.metrics = nil
+        var ended: [CompanionLiveActivityOrigin] = []
+        if state.hasManualSession != true { ended.append(.manualSession) }
+        if (state.activeSessionCount ?? 0) == 0 { ended.append(.agents) }
+        // ActivityKit reads dates with the default strategy, not with the ISO dates of the status.
+        guard let data = try? JSONEncoder().encode(state), let object = try? JSONSerialization.jsonObject(with: data) else { return }
+        do {
+            relayActivities = try await CSCloud.shared.updateActivities(mac: deviceIDValue, state: object, ended: ended.map(\.rawValue), urgent: urgent)
+            relayActivitySentAt = now
+            relayActivityWork = work
+        } catch { Self.logger.error("Live Activity send failed: \(error.localizedDescription, privacy: .public)") }
+    }
+
+    /// The recent history for an iPhone without iCloud: at most every 5 minutes, and only when it changed.
+    private func relayHistory(now: Date) async {
+        guard now.timeIntervalSince(relayHistorySentAt ?? .distantPast) >= 300 else { return }
+        let history: CompanionHistorySnapshot
+        if let cachedHistory, let lastHistoryBuiltAt, now.timeIntervalSince(lastHistoryBuiltAt) < 300 { history = cachedHistory }
+        else { history = historyProvider(); cachedHistory = history; lastHistoryBuiltAt = now }
+        relayHistorySentAt = now
+        let fingerprint = historyFingerprint(history)
+        guard fingerprint != relayHistoryFingerprint, let data = try? CompanionJSON.encoder.encode(history),
+              data.count < 200_000, let json = String(data: data, encoding: .utf8) else { return }
+        do {
+            try await CSCloud.shared.sendMacHistory(id: deviceIDValue, json: json)
+            relayHistoryFingerprint = fingerprint
+        } catch { Self.logger.error("cState Cloud history send failed: \(error.localizedDescription, privacy: .public)") }
     }
 
     func synchronize(force: Bool = false, now: Date = Date()) {

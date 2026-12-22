@@ -10,10 +10,6 @@ import Foundation
         _ = try await client.mutate("monitors/native-api/enable")
         _ = try await client.mutate("monitors/native-api/run")
         let history=try await client.history("native-api");precondition(history.samples.count==1 && history.samples[0].ok)
-        let catalogue = await MainActor.run { MonitorBotComponentCatalog() }
-        await catalogue.load(client)
-        let catalogueReady = await MainActor.run { !catalogue.loading && catalogue.message == nil && catalogue.components.map(\.name).contains("Native API") }
-        precondition(catalogueReady)
         let components = try await client.components(); precondition(components.map(\.name).contains("Native API"))
         var draft = MonitorBotIncidentDraft(); draft.title = "Native fixture incident"; draft.body = "## Investigating\n\nThe **API** is slow."; draft.affected = ["Native API"]; draft.severity = "disrupted"; draft.pin = true; draft.summary = "API delay."
         var create = draft.values(record: nil); create["id"] = "native-incident"

@@ -119,6 +119,49 @@ struct CodexThreadMirrorAdapter {
         return messages.reversed()
     }
 
+    /// The newest messages of one chat with their whole text, oldest first, for the chat view. It reads one message more than `limit` to know if there are earlier ones.
+    func chat(_ threadID: String, limit: Int) -> (messages: [CodexThreadMessage], hasEarlier: Bool)? {
+        guard let database = openReadOnly(historyDatabaseURL) else { return nil }
+        defer { sqlite3_close(database) }
+        let sql = """
+        SELECT item_id, item_type, item_json, created_at_ms
+        FROM thread_items
+        WHERE thread_id = ? AND item_type IN ('userMessage', 'agentMessage')
+        ORDER BY rollout_ordinal DESC LIMIT ?;
+        """
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return nil }
+        defer { sqlite3_finalize(statement) }
+        bind(statement, 1, threadID)
+        sqlite3_bind_int(statement, 2, Int32(limit + 1))
+        var rows = 0
+        var messages: [CodexThreadMessage] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            rows += 1
+            guard rows <= limit else { break }
+            let isPerson = text(statement, 1) == "userMessage"
+            guard let object = try? JSONSerialization.jsonObject(with: Data(text(statement, 2).utf8)) as? [String: Any] else { continue }
+            let raw = object["text"] as? String
+                ?? (object["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined(separator: "\n\n") ?? ""
+            let body = isPerson ? AgentChatText.person(raw) : raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !body.isEmpty else { continue }
+            messages.append(CodexThreadMessage(id: text(statement, 0), role: isPerson ? .user : .agent, text: body, createdAt: date(statement, 3) ?? .distantPast))
+        }
+        return (messages.reversed(), rows > limit)
+    }
+
+    /// The file Codex writes the chat to. A process that has the chat open holds this file.
+    func rolloutPath(_ threadID: String) -> String? {
+        guard let database = openReadOnly(stateDatabaseURL) else { return nil }
+        defer { sqlite3_close(database) }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(database, "SELECT rollout_path FROM threads WHERE id = ?;", -1, &statement, nil) == SQLITE_OK, let statement else { return nil }
+        defer { sqlite3_finalize(statement) }
+        bind(statement, 1, threadID)
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        return optionalText(statement, 0)
+    }
+
     private func latestTurn(
         for threadID: String,
         database: OpaquePointer
@@ -250,15 +293,32 @@ struct CodexThreadMirrorAdapter {
         return .unknown
     }
 
+    /// Codex keeps its databases in WAL mode and deletes the `-wal` and `-shm` files when it quits. A read-only
+    /// connection cannot make them again, so every read then fails. With no `-wal` file nobody writes, and the
+    /// database file holds everything: it is then opened as immutable, which needs no extra files.
     private func openReadOnly(_ url: URL) -> OpaquePointer? {
+        if let database = open(url.path, flags: 0), canRead(database) { return database }
+        guard !FileManager.default.fileExists(atPath: url.path + "-wal"),
+              let database = open(url.absoluteString + "?immutable=1", flags: SQLITE_OPEN_URI), canRead(database) else { return nil }
+        return database
+    }
+
+    private func open(_ name: String, flags: Int32) -> OpaquePointer? {
         var database: OpaquePointer?
-        guard sqlite3_open_v2(url.path, &database, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK,
+        guard sqlite3_open_v2(name, &database, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX | flags, nil) == SQLITE_OK,
               let database else {
             if let database { sqlite3_close(database) }
             return nil
         }
         sqlite3_busy_timeout(database, 700)
         return database
+    }
+
+    /// Opening does not touch the file. The first read shows whether it works. Closes the connection when it does not.
+    private func canRead(_ database: OpaquePointer) -> Bool {
+        if sqlite3_exec(database, "SELECT 1 FROM sqlite_master LIMIT 1;", nil, nil, nil) == SQLITE_OK { return true }
+        sqlite3_close(database)
+        return false
     }
 
     private func text(_ statement: OpaquePointer, _ index: Int32) -> String {

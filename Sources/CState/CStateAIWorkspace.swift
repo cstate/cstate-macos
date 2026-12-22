@@ -29,9 +29,7 @@ struct OperatorAIWorkspace: View {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: tab)
         }
         .background(CSMac.page)
-        .sheet(item: $viewModel.selectedCodexThread) { thread in
-            AIThreadSheet(thread: thread, viewModel: viewModel)
-        }
+        .agentChatSide(viewModel)
     }
 }
 
@@ -41,7 +39,7 @@ private struct AIPage<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) { content }
-                .padding(.horizontal, CSMac.margin).padding(.bottom, 24).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, CSMac.margin).padding(.bottom, 24).frame(maxWidth: 764, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -160,7 +158,7 @@ private struct AIAgents: View {
                             Text("Checked \(date, style: .relative) ago").csFont(.callout).foregroundStyle(CSColor.secondary).monospacedDigit()
                         }
                     }
-                    if rows.isEmpty { CSMacNone("Looking for agents…") } else {
+                    if rows.isEmpty { CSMacLoading("Looking for agents…") } else {
                         VStack(spacing: 0) {
                             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                                 if index > 0 { CSMacLine() }
@@ -255,7 +253,7 @@ private struct AISessions: View {
                             row(session)
                         }
                     }
-                    .padding(.horizontal, CSMac.margin).padding(.bottom, 24).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, CSMac.margin).padding(.bottom, 24).frame(maxWidth: 764, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
@@ -284,6 +282,7 @@ private struct AISessions: View {
 
 private struct AIBoard: View {
     @ObservedObject var viewModel: OperatorViewModel
+    @State private var query = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var filters: Int {
@@ -312,7 +311,12 @@ private struct AIBoard: View {
             #endif
     }
     @ViewBuilder private var content: some View {
-        let threads = viewModel.boardThreads
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace)
+        let threads = viewModel.boardThreads.filter { thread in
+            guard !words.isEmpty else { return true }
+            let text = [thread.title, viewModel.boardProjectName(thread), thread.preview, thread.question?.summary ?? ""].joined(separator: " ").lowercased()
+            return words.allSatisfy { text.contains($0) }
+        }
         if viewModel.snapshot.codexThreads.isEmpty {
             CSMacEmpty(icon: "chat-circle-text", title: viewModel.snapshot.adapterSnapshots.isEmpty ? "Looking for chats" : "No chats yet",
                        text: viewModel.snapshot.adapterSnapshots.isEmpty ? "" : "The board shows the chats of Codex and the Claude app on this Mac. Start a chat in either app and it shows here.") {
@@ -331,6 +335,7 @@ private struct AIBoard: View {
                 HStack(spacing: 8) {
                     Text(threads.count == 1 ? "1 chat" : "\(threads.count) chats").csFont(.callout).foregroundStyle(CSColor.secondary).monospacedDigit()
                     Spacer(minLength: 8)
+                    CSMacSearchField(text: $query, prompt: "Search chats")
                     CSMacMenuButton(title: "Group: \(viewModel.boardGrouping.rawValue)", icon: "squares-four") {
                         OperatorViewModel.BoardGrouping.allCases.map { grouping in
                             let item = CSMenuItem(grouping.rawValue) { viewModel.boardGrouping = grouping }
@@ -345,23 +350,40 @@ private struct AIBoard: View {
                         .csFont(.callout).foregroundStyle(CSTone.amber.text).padding(.horizontal, CSMac.margin).padding(.bottom, 8)
                 }
                 if threads.isEmpty {
-                    CSMacEmpty(icon: "funnel", title: "No chat matches the filter", text: "") {
-                        Button { clearFilters() } label: { CSLabel("Clear the filter", icon: "x") }.csButton()
+                    CSMacEmpty(icon: "funnel", title: query.isEmpty ? "No chat matches the filter" : "No chat matches the search", text: "") {
+                        Button { clearFilters(); query = "" } label: { CSLabel("Show all chats", icon: "x") }.csButton()
                     }
                 } else {
                     // Columns scroll sideways. Each column scrolls its own cards, so its title stays in view.
-                    ScrollView(.horizontal) {
-                        HStack(alignment: .top, spacing: 8) {
-                            ForEach(viewModel.boardLanes, id: \.self) { lane in
-                                AILane(name: lane, threads: threads.filter { viewModel.boardLane(for: $0) == lane }, viewModel: viewModel)
+                    let lanes = viewModel.boardLanes.filter { lane in query.isEmpty || threads.contains { viewModel.boardLane(for: $0) == lane } }
+                    GeometryReader { area in
+                        ScrollView(.horizontal) {
+                            HStack(alignment: .top, spacing: 8) {
+                                ForEach(lanes, id: \.self) { lane in
+                                    AILane(name: lane, threads: waitingFirst(threads.filter { viewModel.boardLane(for: $0) == lane }), width: laneWidth(area.size.width, lanes), viewModel: viewModel)
+                                }
                             }
+                            .padding(.horizontal, CSMac.margin - 8).padding(.bottom, 12)
+                            .frame(minHeight: area.size.height, maxHeight: area.size.height, alignment: .top)
+                            .animation(reduceMotion ? nil : CSMac.ease(0.22), value: viewModel.collapsedBoardLanes)
                         }
-                        .padding(.horizontal, CSMac.margin - 8).padding(.bottom, 12)
-                        .animation(reduceMotion ? nil : CSMac.ease(0.22), value: viewModel.collapsedBoardLanes)
                     }
                 }
             }
         }
+    }
+
+    /// The open columns share the width. None gets narrower than 260 points; then the board scrolls sideways.
+    private func laneWidth(_ total: CGFloat, _ lanes: [String]) -> CGFloat {
+        let rails = lanes.filter(viewModel.collapsedBoardLanes.contains).count, open = max(1, lanes.count - rails)
+        let room = total - 2 * (CSMac.margin - 8) - CGFloat(lanes.count - 1) * 8 - CGFloat(rails) * 36
+        return min(420, max(260, room / CGFloat(open)))
+    }
+    /// A chat that waits for the person comes first in its column. The rest keeps the order of the app.
+    private func waitingFirst(_ threads: [CodexThreadMirror]) -> [CodexThreadMirror] {
+        let chats = AgentChats.shared
+        func waits(_ t: CodexThreadMirror) -> Bool { (t.question != nil || t.needsAction != nil) && !chats.isAnswered(t) }
+        return threads.filter(waits) + threads.filter { !waits($0) }
     }
 
     private var filterMenu: [NSMenuItem] {
@@ -397,11 +419,13 @@ private struct AIBoard: View {
 private struct AILane: View {
     let name: String
     let threads: [CodexThreadMirror]
+    let width: CGFloat
     @ObservedObject var viewModel: OperatorViewModel
     @State private var targeted = false
 
     private var collapsed: Bool { viewModel.collapsedBoardLanes.contains(name) }
-    private var moves: Bool { viewModel.boardGrouping == .codexSection }
+    /// A drop changes the section of a Codex chat, or the lane cState keeps itself.
+    private var moves: Bool { viewModel.boardGrouping != .status }
 
     var body: some View {
         Group {
@@ -413,7 +437,7 @@ private struct AILane: View {
             guard moves, let provider = providers.first else { return false }
             provider.loadObject(ofClass: NSString.self) { object, _ in
                 guard let id = object as? String else { return }
-                DispatchQueue.main.async { viewModel.moveDroppedThread(id, toCodexSectionLane: name) }
+                DispatchQueue.main.async { viewModel.dropThread(id, onLane: name) }
             }
             return true
         }
@@ -437,7 +461,7 @@ private struct AILane: View {
                 }.padding(.bottom, 8)
             }
         }
-        .padding(.horizontal, 8).frame(width: 280, alignment: .leading)
+        .padding(.horizontal, 8).frame(width: width, alignment: .leading)
     }
 
     private var rail: some View {
@@ -476,14 +500,16 @@ private struct AIRailStyle: ButtonStyle {
 private struct AICard: View {
     let thread: CodexThreadMirror
     @ObservedObject var viewModel: OperatorViewModel
+    @ObservedObject private var side = CSMacSide.shared
 
     var body: some View {
-        let state = thread.remoteWorkState()
+        let state = thread.remoteWorkState(), answered = AgentChats.shared.isAnswered(thread)
+        let isOpen = side.item?.id == "chat-" + thread.id
         Button { viewModel.selectedCodexThread = thread } label: {
             VStack(alignment: .leading, spacing: 6) {
                 Text(thread.title).csFont(.body, .semibold).lineLimit(2).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                 let preview = aiPreview(thread.preview)
-                if let question = thread.question {
+                if let question = thread.question, !answered {
                     AIQuestionLine(text: question.summary)
                 } else if !preview.isEmpty {
                     Text(preview).csFont(.callout).foregroundStyle(CSColor.secondary).lineLimit(2).multilineTextAlignment(.leading)
@@ -507,7 +533,7 @@ private struct AICard: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(AICardStyle())
+        .buttonStyle(AICardStyle(isOpen: isOpen)).accessibilityAddTraits(isOpen ? .isSelected : [])
         .contextMenu {
             Button("Open in \(thread.source.appName)") { viewModel.openInApp(thread) }
             if viewModel.boardGrouping == .workflow {
@@ -515,19 +541,21 @@ private struct AICard: View {
                 ForEach(viewModel.workflowLanes, id: \.self) { lane in Button("Move to \(lane)") { viewModel.moveToWorkflowLane(lane, thread: thread) } }
             }
         }
-        .onDrag { viewModel.boardGrouping == .codexSection ? NSItemProvider(object: thread.id as NSString) : NSItemProvider() }
+        .onDrag { viewModel.boardGrouping == .status ? NSItemProvider() : NSItemProvider(object: thread.id as NSString) }
     }
 }
 
 private struct AICardStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }
+    let isOpen: Bool
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, isOpen: isOpen) }
     private struct Face: View {
         let configuration: Configuration
+        let isOpen: Bool
         @State private var hover = false
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         var body: some View {
             configuration.label
-                .background(configuration.isPressed ? CSMac.fillHover : hover ? CSMac.fill : CSMac.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(isOpen ? CSMac.selected : configuration.isPressed ? CSMac.fillHover : hover ? CSMac.fill : CSMac.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
                 .onHover { hover = $0 }
@@ -568,85 +596,6 @@ func aiMarkdown(_ text: String) -> AttributedString {
     (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
 }
 
-// MARK: One chat
-
-struct AIThreadSheet: View {
-    let thread: CodexThreadMirror
-    @ObservedObject var viewModel: OperatorViewModel
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        let state = thread.remoteWorkState()
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(thread.title).csFont(.title3, .bold).lineLimit(3).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                    Text(viewModel.boardProjectName(thread)).csFont(.body).foregroundStyle(CSColor.secondary).lineLimit(1)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                if state != .unknown { CSBadge(text: state.title, tone: aiTone(state)) }
-            }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 12)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let note = thread.remoteWorkNote {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) { CSIcon("warning", .fill, size: 14); Text(note).fixedSize(horizontal: false, vertical: true) }
-                            .csFont(.body, .medium).foregroundStyle(aiTone(state).text).padding(.bottom, 10)
-                    }
-                    if let question = thread.question {
-                        // The question as the agent wrote it. It is shown as text and never run.
-                        AIWaitingMark().padding(.bottom, 8)
-                        Text(aiMarkdown(question.text)).csFont(.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(12).background(CSMac.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .padding(.bottom, 12)
-                    }
-                    VStack(spacing: 0) {
-                        if !thread.cwd.isEmpty { fact("Folder", (thread.cwd as NSString).abbreviatingWithTildeInPath); CSMacLine() }
-                        if let activity = thread.recentActivity { fact("Last step", activity.title); CSMacLine() }
-                        fact("Changed", thread.updatedAt == .distantPast ? "—" : thread.updatedAt.formatted(date: .abbreviated, time: .shortened))
-                    }
-                    let preview = aiPreview(thread.preview)
-                    if thread.question == nil, !preview.isEmpty {
-                        // The Claude app writes a short summary after each turn. cState does not read its messages.
-                        CSMacSection(thread.source == .codex ? "Last message" : "Last turn")
-                        Text(preview).csFont(.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(12).background(CSMac.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
-                    if !thread.messages.isEmpty {
-                        CSMacSection("Recent messages")
-                        VStack(alignment: .leading, spacing: 12) {
-                            ForEach(thread.messages) { message in
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(message.role == .user ? "You" : thread.source.appName).csFont(.callout, .semibold).foregroundStyle(CSColor.secondary)
-                                    Text(message.text).csFont(.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                        }
-                    }
-                }.padding(.horizontal, 20).padding(.bottom, 12)
-            }
-            HStack(spacing: 8) {
-                if viewModel.boardGrouping == .workflow {
-                    CSMacMenuButton(title: "Move to", icon: "squares-four") {
-                        viewModel.workflowLanes.map { lane in CSMenuItem(lane) { viewModel.moveToWorkflowLane(lane, thread: thread); dismiss() } }
-                    }
-                }
-                Spacer()
-                Button("Close") { dismiss() }.csButton().keyboardShortcut(.cancelAction)
-                Button { viewModel.openInApp(thread); dismiss() } label: { CSLabel(thread.question == nil ? "Open in \(thread.source.appName)" : "Answer in \(thread.source.appName)", icon: "arrow-square-out") }.csButton(.primary)
-                    // Return runs the action from a hidden button, so no system default button draws white on the action color.
-                    .background(Button("") { viewModel.openInApp(thread); dismiss() }.keyboardShortcut(.defaultAction).opacity(0).accessibilityHidden(true))
-            }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 16)
-        }
-        .frame(width: 520).frame(minHeight: 280, idealHeight: 480, maxHeight: 640).background(CSMac.page).csTypefaceRoot()
-    }
-
-    private func fact(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(label).csFont(.body).foregroundStyle(CSColor.secondary).csWidth(96, alignment: .leading)
-            Text(value).csFont(.body).textSelection(.enabled).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-        }.csHeight(34)
-    }
-}
-
 // MARK: Automation
 
 private struct AIAutomation: View {
@@ -658,30 +607,27 @@ private struct AIAutomation: View {
         AIPage {
             CSMacSection("While agents work", first: true)
             VStack(spacing: 0) {
-                AISwitch(title: "Keep this Mac awake", note: sessions == 0 ? "No agent works now." : "\(sessions == 1 ? "1 live session" : "\(sessions) live sessions") · \(snapshot.agentNames.joined(separator: ", "))",
+                CSMacSwitchRow(title: "Keep this Mac awake", note: sessions == 0 ? "No agent works now." : "\(sessions == 1 ? "1 live session" : "\(sessions) live sessions") · \(snapshot.agentNames.joined(separator: ", "))",
                          isOn: snapshot.keepsAwakeForAgents) { viewModel.perform(viewModel.actions.toggleAgentAwake) }
                 CSMacLine()
-                AISwitch(title: "Wake the display when agents finish", isOn: snapshot.wakeDisplayWhenFinished) { viewModel.perform(viewModel.actions.toggleWakeWhenFinished) }
+                CSMacSwitchRow(title: "Wake the display when agents finish", isOn: snapshot.wakeDisplayWhenFinished) { viewModel.perform(viewModel.actions.toggleWakeWhenFinished) }
             }
             CSMacSection("When the work ends")
             VStack(spacing: 0) {
-                AISwitch(title: "Sleep this Mac", note: snapshot.finishAction == "sleepMacWhenAgentsFinish" ? "Queued. The Mac sleeps when the last agent finishes." : nil,
+                CSMacSwitchRow(title: "Sleep this Mac", note: snapshot.finishAction == "sleepMacWhenAgentsFinish" ? "Queued. The Mac sleeps when the last agent finishes." : nil,
                          isOn: snapshot.finishAction == "sleepMacWhenAgentsFinish") { viewModel.perform(viewModel.actions.toggleSleepWhenFinished) }
                 CSMacLine()
-                AISwitch(title: "Shut down this Mac", note: snapshot.finishAction == "shutdownMacWhenAgentsFinish" ? "Queued. The Mac shuts down when the last agent finishes." : nil,
+                CSMacSwitchRow(title: "Shut down this Mac", note: snapshot.finishAction == "shutdownMacWhenAgentsFinish" ? "Queued. The Mac shuts down when the last agent finishes." : nil,
                          isOn: snapshot.finishAction == "shutdownMacWhenAgentsFinish") { viewModel.perform(viewModel.actions.toggleShutdownWhenFinished) }
             }
-            CSMacSection("Diagnostics")
+            CSMacSection("More")
             VStack(spacing: 0) {
-                AISwitch(title: "Agent triggers", isOn: snapshot.triggersEnabled) { viewModel.perform(viewModel.actions.toggleAgentTriggers) }
+                CSMacSwitchRow(title: "Run your commands when agents start and finish", isOn: snapshot.triggersEnabled) { viewModel.perform(viewModel.actions.toggleAgentTriggers) }
                 CSMacLine()
-                AISwitch(title: "Detection diagnostics", isOn: snapshot.diagnosticsEnabled) { viewModel.perform(viewModel.actions.toggleDiagnostics) }
-                CSMacLine()
-                AISwitch(title: "Save local insights", isOn: snapshot.historyEnabled) { viewModel.perform(viewModel.actions.toggleHistory) }
+                CSMacSwitchRow(title: "Save energy and agent history on this Mac", isOn: snapshot.historyEnabled) { viewModel.perform(viewModel.actions.toggleHistory) }
             }
             CSMacFlow {
                 Button { viewModel.actions.showInsights() } label: { CSLabel("Open insights", icon: "chart-line-up") }.csButton()
-                Button { viewModel.actions.showDiagnostics() } label: { CSLabel("Show diagnostics", icon: "list-bullets") }.csButton()
                 Button { viewModel.actions.showSettings() } label: { CSLabel("Settings…", icon: "gear") }.csButton()
             }.padding(.top, 14)
         }
@@ -689,23 +635,6 @@ private struct AIAutomation: View {
 }
 
 /// A row with a switch at its right end.
-struct AISwitch: View {
-    let title: String
-    var note: String? = nil
-    let isOn: Bool
-    let action: () -> Void
-    var body: some View {
-        Toggle(isOn: Binding(get: { isOn }, set: { _ in action() })) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).csFont(.body, .semibold).lineLimit(1)
-                if let note { Text(note).csFont(.callout).foregroundStyle(CSColor.secondary).lineLimit(2) }
-            }.frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .toggleStyle(.switch).controlSize(.small).tint(CSColor.action)
-        .csHeight(note == nil ? 40 : 50)
-    }
-}
-
 // MARK: Walkthrough
 
 /// The agents step of the first-launch walkthrough: the agents cState found on this Mac, with their logos.
@@ -721,7 +650,7 @@ struct WelcomeAgentsStep: View {
         let shown = showsAll || found.count <= shortList + 1 ? found : Array(found.prefix(shortList))
         VStack(alignment: .leading, spacing: 14) {
             if !scanned {
-                HStack(spacing: 10) { ProgressView().controlSize(.small); Text("Looking for agents").foregroundStyle(CSColor.secondary) }
+                CSMacLoading("Looking for agents…")
             } else if found.isEmpty {
                 Text("No agent is installed yet. cState finds Claude Code, Codex and others by itself once you install one.")
                     .csFont(.body).foregroundStyle(CSColor.secondary).fixedSize(horizontal: false, vertical: true)
@@ -754,10 +683,7 @@ struct WelcomeAgentsStep: View {
                 }
                 .background(CSMac.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            Toggle(isOn: $keepAwake) {
-                Text("Keep this Mac awake while agents work").csFont(.body).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .toggleStyle(.switch).controlSize(.small).tint(CSColor.action)
+            CSMacSwitchRow(title: "Keep this Mac awake while agents work", isOn: keepAwake) { keepAwake.toggle() }
             .padding(.horizontal, 14).csHeight(44)
             .background(CSMac.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }

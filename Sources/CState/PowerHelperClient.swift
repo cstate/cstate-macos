@@ -21,7 +21,9 @@ protocol PowerServiceRegistering {
     var status: SMAppService.Status { get }
     func register() throws
 }
-extension SMAppService: PowerServiceRegistering {}
+extension AppServiceStatus: PowerServiceRegistering {
+    static let powerHelper = AppServiceStatus(.daemon(plistName: PowerHelperConstants.plistName))
+}
 
 final class PowerHelperClient: PowerHelperConnecting {
     private let service: PowerServiceRegistering
@@ -30,7 +32,7 @@ final class PowerHelperClient: PowerHelperConnecting {
     private let lock = NSLock()
     private var connection: NSXPCConnection?
 
-    init(service: PowerServiceRegistering = SMAppService.daemon(plistName: PowerHelperConstants.plistName),
+    init(service: PowerServiceRegistering = AppServiceStatus.powerHelper,
          signatureIsValid: @escaping () -> Bool = PowerHelperClient.currentSignatureIsValid,
          helperIsBundled: @escaping () -> Bool = {
              FileManager.default.fileExists(atPath: Bundle.main.bundleURL.appendingPathComponent("Contents/Library/LaunchDaemons/\(PowerHelperConstants.plistName)").path)

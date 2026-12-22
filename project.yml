@@ -26,6 +26,9 @@ targets:
     - path: Assets/AppIcon.icon
       type: file
       buildPhase: resources
+    - path: Assets/DockIcons
+      type: folder
+      buildPhase: resources
     - path: AppStore/Assets.xcassets
       buildPhase: resources
     - path: AppStore/PrivacyInfo.xcprivacy

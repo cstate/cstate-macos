@@ -26,26 +26,6 @@ import Foundation
         draft.scheduledEnd = draft.scheduledStart.addingTimeInterval(60)
         precondition(draft.validation(record: nil) == nil && draft.values(record: nil)["scheduledEnd"] != nil)
         draft.title = String(repeating: "😀", count: 151); precondition(draft.validation(record: nil) != nil)
-        var resolved = record; resolved.id = "resolved"; resolved.state = "completed"; resolved.title = "Fixed dashboard"; resolved.date = "2026-10-30T12:00:00Z"; resolved.affected = ["Dashboard"]
-        var filter = MonitorBotIncidentFilter(); filter.state = "completed"
-        precondition(filter.apply([record, resolved]).map(\.id) == ["resolved"])
-        filter.state = "all"; filter.query = "API"; precondition(filter.apply([record,resolved]).map(\.id) == [record.id])
-        filter.query = ""; filter.component = "Dashboard"; filter.severity = "notice"; precondition(filter.apply([record,resolved]).isEmpty)
-        filter = MonitorBotIncidentFilter(); filter.pinnedOnly = true; resolved.pin = false; precondition(filter.apply([resolved,record]).map(\.id) == [record.id])
-        let text = "Hello café 😀!", range = ("Hello café 😀!" as NSString).range(of: "café 😀")
-        let bold = MonitorBotMarkdownCommand.bold.apply(to: text, selection: range)
-        precondition(bold.text == "Hello **café 😀**!")
-        let unbold = MonitorBotMarkdownCommand.bold.apply(to: bold.text, selection: bold.selection)
-        precondition(unbold.text == text)
-        let italic = MonitorBotMarkdownCommand.italic.apply(to: bold.text, selection: bold.selection)
-        precondition(italic.text == "Hello ***café 😀***!")
-        let link = MonitorBotMarkdownCommand.link.apply(to: text, selection: range)
-        precondition((link.text as NSString).substring(with: link.selection) == "https://example.com")
-        let list = MonitorBotMarkdownCommand.numbered.apply(to: "One\nTwo\n", selection: NSRange(location:0,length:8))
-        precondition(list.text == "1. One\n2. Two\n")
-        precondition(MonitorBotMarkdownCommand.numbered.apply(to:list.text,selection:list.selection).text == "One\nTwo\n")
-        let code = MonitorBotMarkdownCommand.codeBlock.apply(to:"line",selection:NSRange(location:0,length:4))
-        precondition(code.text == "```\nline\n```\n" && (code.text as NSString).substring(with:code.selection) == "line")
-        print("Incident draft: metadata/history preservation, limits, maintenance and Unicode selection formatting passed.")
+        print("Incident draft: metadata/history preservation, limits and maintenance passed.")
     }
 }

@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let aiMenu=NSMenu(title:"AI")
     private let promptsMenu=NSMenu(title:"Prompts")
     private var promptFlash:DispatchWorkItem?
+    private var menuUpdateQueued=false,statusMenuNeedsUpdate=false,promptsMenuNeedsUpdate=false
     private let networkItem=NSMenuItem(title:"Network",action:nil,keyEquivalent:"")
     private let personalItem=NSMenuItem(title:"My status",action:nil,keyEquivalent:"")
     private let postIncidentItem=NSMenuItem(title:"Post an incident…",action:#selector(composeFromMenu),keyEquivalent:"")
@@ -52,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     )
     private let coolingDetailsItem = NSMenuItem(
         title: "Cooling Details…",
-        action: #selector(showCoolingDetails),
+        action: #selector(showCoolingInThisMac),
         keyEquivalent: ""
     )
     private let coolingAgentsOnlyItem = NSMenuItem(
@@ -95,11 +96,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         action: #selector(showInsights),
         keyEquivalent: ""
     )
-    private let operatorItem = NSMenuItem(
-        title: "Operator…",
-        action: #selector(showOperator),
-        keyEquivalent: ""
-    )
     private let settingsMenu = NSMenu(title: "Settings")
     private let supportMenu = NSMenu(title: AppLinks.menuTitle)
 #if APP_STORE
@@ -132,14 +128,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         action: #selector(deleteHistory),
         keyEquivalent: ""
     )
-    private let remoteInboxItem = NSMenuItem(
-        title: "Remote Inbox…",
-        action: #selector(showRemoteInbox),
-        keyEquivalent: ""
-    )
-    private let shareResultItem = NSMenuItem(
-        title: "Share Result…",
-        action: #selector(shareResult),
+    private let sendFileItem = NSMenuItem(
+        title: "Send File to iPhone…",
+        action: #selector(sendFileToPhone),
         keyEquivalent: ""
     )
     private let companionStatusItem = NSMenuItem(
@@ -202,14 +193,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let sshPostQuantum = SSHPostQuantumHotfix()
     private var sshPostQuantumRunning = false
     private let insightsRecorder = InsightsRecorder()
-    private var insightsWindowController: InsightsWindowController?
+    private lazy var insightsModel = InsightsViewModel(recorder: insightsRecorder)
     private var monitorBotWindowController:MonitorBotWindowController?
-    private var operatorWindowController: OperatorWindowController?
+    private let floatingPanelItem=NSMenuItem(title:"Floating Panel",action:nil,keyEquivalent:"")
+    private var floatingPanelObservation:AnyCancellable?
     private var sharedOperatorViewModel:OperatorViewModel?
     private var preferencesWindowController: CStatePreferencesWindowController?
-    private var companionDeviceManagerWindowController: CompanionDeviceManagerWindowController?
-    private var remoteInboxWindowController: RemoteInboxWindowController?
-    private var agentDiagnosticsWindowController: AgentDiagnosticsWindowController?
     private var companionBridgeEnabled = true
     private let remoteContextInbox = RemoteContextInbox()
     private lazy var companionBridge = CompanionMacBridge(
@@ -235,7 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     transferID: transfer.id,
                     accepted: false,
                     deliveredAt: Date(),
-                    message: "cState could not access its Remote Inbox."
+                    message: "cState could not open the Inbox of this Mac."
                 )
         }
     )
@@ -245,8 +234,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         client: fanHelperClient
     )
     private var coolingProfileItems: [NSMenuItem] = []
-    private var coolingDetailsWindow: CoolingDetailsWindowController?
-    private let coolingWarningShownKey = "coolingWarningShown"
     private let coolingAgentsOnlyKey = "coolingAgentsOnly"
     private var coolingThermalAbortSuppressesAwake = false
     private var coolingProfileRequestPending = false
@@ -287,16 +274,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 #if DEBUG
         let shouldShowInsights = ProcessInfo.processInfo.arguments.contains("--show-insights")
         #if CSTATE_UI_PREVIEW
-        let shouldShowOperator = true
+        let shouldShowWindow = true
         #else
-        let shouldShowOperator = ProcessInfo.processInfo.arguments.contains("--show-operator")
+        let shouldShowWindow = ProcessInfo.processInfo.arguments.contains("--show-window")
         #endif
         // Preview windows should be self-contained: their unsigned debug build
         // cannot initialise the production iCloud container.
-        if shouldShowInsights || shouldShowOperator {
+        if shouldShowInsights || shouldShowWindow {
             companionBridgeEnabled = false
         }
 #endif
+        recheckServices()
+        NotificationCenter.default.addObserver(forName:AppServiceStatus.changed,object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated{self?.reconcileAndUpdatePresentation()}}
         registerDefaults()
         #if CSTATE_UI_PREVIEW
         UserDefaults.standard.set(false,forKey:automaticAgentAwakeKey)
@@ -306,12 +295,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         ApplicationMenu.install(
             target: self, settings: #selector(showPreferences),
-            showOperator: #selector(showOperator), refresh: #selector(refresh(_:)),monitorBot:#selector(showMonitorBot),
+            sendFile: #selector(sendFileToPhone), floatingPanel: #selector(toggleFloatingPanel), refresh: #selector(refresh(_:)),monitorBot:#selector(showMonitorBot),
             newIncident:#selector(newIncidentFromMenu),newMonitor:#selector(addMonitorFromMenu)
         )
         CSMacCommands.shared.show = { [weak self] in self?.showMonitorBot() }
         // A change to the prompts, from the window or from the account server, rebuilds the menu bar list.
-        NotificationCenter.default.addObserver(forName:CSPromptStore.changed,object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated{self?.buildPromptsMenu()}}
+        NotificationCenter.default.addObserver(forName:CSPromptStore.changed,object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated{self?.setNeedsMenuUpdate(prompts:true)}}
         // Siri and Shortcuts ask for a place; the window must be open to show it.
         NotificationCenter.default.addObserver(forName:Notification.Name("csIntentRouteChanged"),object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated{self?.showMonitorBot()}}
         #if CSTATE_UI_PREVIEW
@@ -323,14 +312,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         codexDirectoryAccess.restoreAccess()
 #endif
         configureMenu()
-        monitoringObservation=monitoringModel.objectWillChange.sink { [weak self] _ in
-            DispatchQueue.main.async {self?.updateStatusMenu()}
+        floatingPanelObservation=CStateFloatingPanel.shared.$isOpen.sink{[weak self] open in self?.floatingPanelItem.state=open ? .on:.off}
+        CSMacStats.shared.provider={[weak self] in self?.localDeviceSnapshot}
+        MacPowerModel.shared.openPage={[weak self] in self?.showPower()}
+        CStateFloatingPanel.shared.start(menu:menu,model:{[unowned self] in self.localWorkspaceModel}){[weak self] pane in
+            self?.showMonitorBot()
+            DispatchQueue.main.async{NotificationCenter.default.post(name:CSMacCommands.go,object:pane.rawValue)}
         }
+        monitoringObservation=monitoringModel.objectWillChange.sink { [weak self] _ in self?.setNeedsMenuUpdate() }
         // Security: the count of open critical and high findings joins the attention items. The pane and the menu share one overview.
         CSMacSecurityBrief.shared.follow(monitoringModel)
-        securityObservation=CSMacSecurityBrief.shared.objectWillChange.sink { [weak self] _ in
-            DispatchQueue.main.async {self?.updateStatusMenu()}
-        }
+        securityObservation=CSMacSecurityBrief.shared.objectWillChange.sink { [weak self] _ in self?.setNeedsMenuUpdate() }
 #if APP_STORE
         observeStorefrontForSupportLinks()
 #endif
@@ -338,7 +330,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         networkAvailability.start()
         observeDisplayWake()
 #if DEBUG
-        if !shouldShowInsights && !shouldShowOperator {
+        if !shouldShowInsights && !shouldShowWindow {
             companionBridge.onDiagnosticsChange = { [weak self] diagnostics in
                 self?.updateCompanionDiagnostics(diagnostics)
             }
@@ -383,9 +375,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshState()
         startRefreshTimer()
 #if DEBUG
-        companionBridgeEnabled = !shouldShowInsights && !shouldShowOperator
+        companionBridgeEnabled = !shouldShowInsights && !shouldShowWindow
         if !shouldShowInsights {
-            if !shouldShowOperator {
+            if !shouldShowWindow {
                 companionBridge.start()
             }
         }
@@ -394,19 +386,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.showInsights()
             }
         }
-        if shouldShowOperator {
+        if shouldShowWindow {
             DispatchQueue.main.async { [weak self] in
-                #if CSTATE_UI_PREVIEW
                 self?.showMonitorBot()
-                #else
-                self?.showOperator()
-                #endif
             }
         }
 #else
         companionBridge.start()
-        if CommandLine.arguments.contains("--show-operator") {DispatchQueue.main.async { [weak self] in self?.showOperator() }}
+        if CommandLine.arguments.contains("--show-window") {DispatchQueue.main.async { [weak self] in self?.showMonitorBot() }}
 #endif
+        CStatePhoneWatch.shared.start(iCloud: companionBridgeEnabled)
         if CommandLine.arguments.contains("--monitoring") || CommandLine.arguments.contains("--monitorbot") {DispatchQueue.main.async { [weak self] in self?.showMonitorBot() }}
     }
 
@@ -460,7 +449,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             CStatePreferenceKey.agentTriggerEnabled: false,
             CStatePreferenceKey.agentStartedTriggerCommand: "",
             CStatePreferenceKey.agentFinishedTriggerCommand: "",
-            CStatePreferenceKey.agentDiagnosticsEnabled: false,
             CStatePreferenceKey.codexActiveWindowSeconds: 3 * 60,
             CStatePreferenceKey.statusBarIconStyle: StatusBarIconStyle.adaptive.rawValue,
             CStatePreferenceKey.statusBarIconScale: StatusBarIconScale.standard.rawValue,
@@ -517,11 +505,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         insightsItem.image = NSImage(
             systemSymbolName: "chart.xyaxis.line",
             accessibilityDescription: "Energy and agent insights"
-        )
-        operatorItem.target = self
-        operatorItem.image = NSImage(
-            systemSymbolName: "circle.grid.2x2.fill",
-            accessibilityDescription: "Operator"
         )
 
         automaticAgentAwakeItem.image = NSImage(
@@ -582,15 +565,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             systemSymbolName: "gearshape",
             accessibilityDescription: "cState settings"
         )
-        remoteInboxItem.target = self
-        remoteInboxItem.image = NSImage(
-            systemSymbolName: "tray.and.arrow.down",
-            accessibilityDescription: "Show context received from your companion devices"
-        )
-        shareResultItem.target = self
-        shareResultItem.image = NSImage(
-            systemSymbolName: "square.and.arrow.up",
-            accessibilityDescription: "Offer one selected result to your companion devices"
+        sendFileItem.target = self
+        sendFileItem.image = NSImage(
+            systemSymbolName: "paperplane",
+            accessibilityDescription: "Send a file to your iPhone"
         )
         configureSettingsMenu()
 
@@ -628,6 +606,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(attentionItem)
         let openItem=menuCommand("Open cState…",#selector(showMonitorBot),symbol:"macwindow")
         menu.addItem(openItem)
+        floatingPanelItem.target=self
+        floatingPanelItem.action=#selector(toggleFloatingPanel)
+        floatingPanelItem.image=NSImage(systemSymbolName:"pin",accessibilityDescription:"Floating panel")
+        floatingPanelItem.toolTip="A small panel that stays over every app: prompts, notes, inbox and this Mac. Settings has its options."
+        menu.addItem(floatingPanelItem)
         postIncidentItem.target=self
         postIncidentItem.image=NSImage(systemSymbolName:"plus",accessibilityDescription:"Post an incident")
         menu.addItem(postIncidentItem)
@@ -668,6 +651,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         macMenu.addItem(.separator())
         macMenu.addItem(insightsItem)
+        macMenu.addItem(sendFileItem)
         networkItem.submenu=networkMenu
         networkItem.image=NSImage(systemSymbolName:"network",accessibilityDescription:"Network")
         menu.addItem(networkItem)
@@ -681,10 +665,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         aiMenu.addItem(menuCommand("Open AI…",#selector(showAIFromMenu),symbol:"sparkles"))
         aiMenu.addItem(agentsHeaderItem)
         aiMenu.addItem(agentsSeparator)
-        operatorItem.title="Operator tools…"
-        aiMenu.addItem(operatorItem)
-        aiMenu.addItem(shareResultItem)
-        aiMenu.addItem(remoteInboxItem)
         menu.addItem(.separator())
         menu.addItem(settingsItem)
         menu.addItem(refreshItem)
@@ -719,7 +699,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let ranked=store.ranked
         let favorites=ranked.filter(store.isFavorite)
         let others=ranked.filter{!store.isFavorite($0)}
-        promptsMenu.removeAllItems()
+        let promptsMenu=NSMenu()
+        defer {setItems(of:self.promptsMenu,to:promptsMenu)}
         promptsMenu.addItem(menuCommand("Open Prompts…",#selector(openPromptsFromMenu),symbol:"text.bubble"))
         promptsMenu.addItem(.separator())
         if ranked.isEmpty {
@@ -805,11 +786,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lastMenuRefreshAttempt=Date()
         Task {await monitoringModel.refresh()}
     }
+    /// One refresh changes many published values. The menu follows them once, on the next turn of the main queue.
+    private func setNeedsMenuUpdate(prompts:Bool=false) {
+        if prompts {promptsMenuNeedsUpdate=true} else {statusMenuNeedsUpdate=true}
+        guard !menuUpdateQueued else{return}
+        menuUpdateQueued=true
+        DispatchQueue.main.async {[weak self] in
+            guard let self else{return}
+            self.menuUpdateQueued=false
+            if self.promptsMenuNeedsUpdate {self.promptsMenuNeedsUpdate=false;self.buildPromptsMenu()}
+            if self.statusMenuNeedsUpdate {self.statusMenuNeedsUpdate=false;self.updateStatusMenu()}
+        }
+    }
+    /// Puts new items in a menu only when they differ. A rebuild under the pointer drops the highlight and flickers.
+    private func setItems(of menu:NSMenu,to built:NSMenu) {
+        if Self.sameItems(menu,built) {
+            for (old,new) in zip(menu.items,built.items) {old.isEnabled=new.isEnabled}
+            return
+        }
+        let items=built.items
+        built.removeAllItems()
+        menu.removeAllItems()
+        for item in items {menu.addItem(item)}
+    }
+    private static func sameItems(_ a:NSMenu,_ b:NSMenu)->Bool {
+        a.items.count==b.items.count && zip(a.items,b.items).allSatisfy {old,new in
+            old.title==new.title && old.isSeparatorItem==new.isSeparatorItem && old.action==new.action && old.toolTip==new.toolTip
+                && old.keyEquivalent==new.keyEquivalent && old.keyEquivalentModifierMask==new.keyEquivalentModifierMask
+                && String(describing:old.representedObject)==String(describing:new.representedObject)
+                && (old.submenu.map{sub in new.submenu.map{sameItems(sub,$0)} ?? false} ?? (new.submenu==nil))
+        }
+    }
+    private func recheckServices() {
+        AppServiceStatus.mainApp.recheck()
+        #if !APP_STORE
+        AppServiceStatus.powerHelper.recheck()
+        AppServiceStatus.fanHelper.recheck()
+        #endif
+    }
     private func updateStatusMenu() {
         let summary=menuSummary
+        let attentionMenu=NSMenu(),networkMenu=NSMenu(),personalMenu=NSMenu()
+        defer {
+            setItems(of:self.attentionMenu,to:attentionMenu)
+            setItems(of:self.networkMenu,to:networkMenu)
+            setItems(of:self.personalMenu,to:personalMenu)
+        }
         attentionItem.title=summary.title
         attentionItem.image=NSImage(systemSymbolName:summary.hasAttention ? "exclamationmark.circle.fill":summary.isUncertain ? "questionmark.circle":"checkmark.circle",accessibilityDescription:summary.title)
-        attentionMenu.removeAllItems()
         attentionMenu.addItem(menuNote(summary.connectionTitle))
         if let date=monitoringModel.lastRefreshed {attentionMenu.addItem(menuNote("Checked "+DateFormatter.localizedString(from:date,dateStyle:.none,timeStyle:.short)+(Date().timeIntervalSince(date)>90 ? " · Out of date":"")))}
         if monitoringModel.refreshError != nil {attentionMenu.addItem(menuNote("Connection unavailable · Last known status"))}
@@ -830,7 +854,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         postIncidentItem.isEnabled = !monitoringModel.busy
 
         networkItem.title="Network · "+networkAvailability.status.title
-        networkMenu.removeAllItems()
         networkMenu.addItem(menuNote("This Mac · "+networkAvailability.status.title))
         networkMenu.addItem(menuNote(summary.connectionTitle))
         networkMenu.addItem(.separator())
@@ -841,13 +864,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         networkMenu.addItem(routeItem("Incidents & updates…",.destination(monitoringModel.selected?.mode == .staticPage ? .records:.incidents),symbol:"exclamationmark.circle"))
         if let connection=monitoringModel.selected {
-            let item=menuCommand(connection.mode == .staticPage ? "Open status page":"Open operator dashboard",#selector(openConnectionFromMenu),symbol:"arrow.up.right.square")
+            let item=menuCommand(connection.mode == .staticPage ? "Open status page":"Open dashboard",#selector(openConnectionFromMenu),symbol:"arrow.up.right.square")
             networkMenu.addItem(item)
         }
         networkMenu.addItem(routeItem("Add Status Page…",.connect,symbol:"plus"))
 
         personalItem.title="My status · "+summary.personalTitle
-        personalMenu.removeAllItems()
         personalMenu.addItem(menuNote(summary.personalTitle))
         for shift in summary.currentShifts {personalMenu.addItem(menuNote(shift.title));personalMenu.addItem(menuNote("Until "+CStateMenuSummary.time(shift.end)))}
         personalMenu.addItem(.separator())
@@ -952,6 +974,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 #if !APP_STORE
     @objc private func setUpPowerHelper() {
         let client = PowerHelperClient()
+        AppServiceStatus.powerHelper.reload()
         do {
             try client.register()
             if client.needsApproval { SMAppService.openSystemSettingsLoginItems() }
@@ -964,7 +987,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 #if !APP_STORE
     private func configureCoolingMenu() {
         coolingStatusItem.target = self
-        coolingStatusItem.action = #selector(showCoolingDetails)
+        coolingStatusItem.action = #selector(showCoolingInThisMac)
         coolingStatusItem.image = NSImage(
             systemSymbolName: "fan",
             accessibilityDescription: "Verified cooling state"
@@ -1137,6 +1160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // The prompt list is built before the menu opens, so Command-1 to Command-9 work at once.
         buildPromptsMenu()
         Task { await CSPromptStore.shared.refresh() }
+        recheckServices()
         if displaySleepOverride {
             displaySleepOverride = false
             _ = reconcilePowerAssertion()
@@ -1186,14 +1210,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let tracker = agentTracker
 
         agentScanQueue.async { [weak self] in
-            let latestAgents = tracker.scan()
+            // Reads the session logs from disk, so it stays off the main thread and happens once.
+            let codexSessionCount = tracker.codexSessionTracker.scan()
+            let latestAgents = tracker.scan(codexSessionCount: .some(codexSessionCount))
             DispatchQueue.main.async { [weak self] in
-                self?.completeAgentScan(latestAgents)
+                self?.completeAgentScan(latestAgents, codexSessionCount: codexSessionCount)
             }
         }
     }
 
-    private func completeAgentScan(_ latestAgents: [DetectedAgent]?) {
+    private func completeAgentScan(_ latestAgents: [DetectedAgent]?, codexSessionCount: Int?) {
         agentScanInFlight = false
         guard let latestAgents else { return }
 
@@ -1201,7 +1227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let previousAgentCount = previousAgents.count
         detectedAgents = latestAgents
         lastAgentScanAt = Date()
-        lastCodexSessionCount = agentTracker.codexSessionTracker.scan()
+        lastCodexSessionCount = codexSessionCount
         if previousAgentCount == 0, !latestAgents.isEmpty {
             triggerRunner.run(
                 event: .started,
@@ -1332,11 +1358,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func companionOperatorSnapshot() -> CompanionOperatorSnapshot {
         CompanionOperatorProjection.make(
             sessions: operatorCoordinator.sessions(), threads: lastOperatorRefreshResult?.boardThreads ?? [],
-            skills: operatorCoordinator.skills(), sources: lastOperatorRefreshResult?.adapters ?? [],
+            sources: lastOperatorRefreshResult?.adapters ?? [],
             workflowLanes: operatorCoordinator.threadWorkflowLanes(),
             sharingEnabled: UserDefaults.standard.bool(forKey: CompanionOperatorProjection.sharingKey),
             triggersEnabled: agentTriggerConfiguration.isEnabled,
-            diagnosticsEnabled: UserDefaults.standard.bool(forKey: CStatePreferenceKey.agentDiagnosticsEnabled),
             historyEnabled: insightsRecorder.historyEnabled
         )
     }
@@ -1548,19 +1573,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func handleOperatorRequest(_ parameters: [String: String]) throws -> CompanionOperatorContent? {
         try CompanionOperatorRequestHandler(
-            coordinator: operatorCoordinator, threads: { self.lastOperatorRefreshResult?.boardThreads ?? [] },
+            threads: { self.lastOperatorRefreshResult?.boardThreads ?? [] },
             defaults: .standard, refresh: { self.requestOperatorRefresh(force: true) },
-            setPreference: { key, enabled in
-                switch key {
-                case "history": self.applyPreferencesMutation(.historyEnabled(enabled))
-                case "diagnostics": self.applyPreferencesMutation(.diagnosticsEnabled(enabled))
-                case "triggers":
-                    var configuration = self.agentTriggerConfiguration
-                    configuration.isEnabled = enabled
-                    self.applyPreferencesMutation(.agentTriggers(configuration))
-                default: throw RemoteEnergyError.unavailable("Unknown Operator setting.")
-                }
-            }, didChange: { self.operatorWindowController?.refreshFromBackground() }
+            open: { thread in DispatchQueue.main.async { self.operatorViewModel().openInApp(thread) } }
         ).handle(parameters)
     }
 
@@ -2027,9 +2042,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func agentTitle(_ agent: DetectedAgent) -> String {
+        "\(agent.definition.name) · " + (agent.processCount == 1 ? "1 session" : "\(agent.processCount) sessions")
+    }
+
     private func updateAgentPresentation() {
-        agentItems.forEach(aiMenu.removeItem)
-        agentItems.removeAll()
+        // The rows change only when their text does, so an open menu keeps its highlight.
+        let agentTitles = detectedAgents.count > 1 ? detectedAgents.map(agentTitle) : []
+        let agentRowsAreCurrent = agentItems.map(\.title) == agentTitles
+        if !agentRowsAreCurrent {
+            agentItems.forEach(aiMenu.removeItem)
+            agentItems.removeAll()
+        }
 
 #if APP_STORE
         if !codexDirectoryAccess.isConnected {
@@ -2059,8 +2083,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         if detectedAgents.count == 1, let agent = detectedAgents.first {
-            let sessionText = agent.processCount == 1 ? "1 session" : "\(agent.processCount) sessions"
-            agentsHeaderItem.title = "\(agent.definition.name) · \(sessionText)"
+            agentsHeaderItem.title = agentTitle(agent)
         } else {
             agentsHeaderItem.title = "\(detectedAgents.count) agents · \(sessionCount) sessions"
         }
@@ -2069,7 +2092,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             accessibilityDescription: "\(sessionCount) agent sessions running"
         )
 
-        guard detectedAgents.count > 1 else {
+        guard detectedAgents.count > 1, !agentRowsAreCurrent else {
             return
         }
 
@@ -2078,9 +2101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         for (offset, agent) in detectedAgents.enumerated() {
-            let sessionText = agent.processCount == 1 ? "1 session" : "\(agent.processCount) sessions"
             let item = NSMenuItem(
-                title: "\(agent.definition.name) · \(sessionText)",
+                title: agentTitle(agent),
                 action: nil,
                 keyEquivalent: ""
             )
@@ -2413,16 +2435,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func showInsights() {
-        if insightsWindowController == nil {
-            insightsWindowController = InsightsWindowController(
-                recorder: insightsRecorder
-            )
-        }
-        insightsWindowController?.show()
+        openPane(.thisMac)
+        localWorkspaceModel.insights = insightsModel
     }
 
+    private func showPower() {
+        openPane(.thisMac)
+        localWorkspaceModel.insights = nil
+        localWorkspaceModel.showsPower = true
+    }
+
+    /// Opens the main window on one pane.
+    private func openPane(_ pane: CSMacPane) {
+        showMonitorBot()
+        DispatchQueue.main.async { NotificationCenter.default.post(name: CSMacCommands.go, object: pane.rawValue) }
+    }
+
+    /// What this Mac holds: chats, files and readings. The main window and the floating panel share it, so a mark in one shows in the other.
+    private lazy var localWorkspaceModel:CStateLocalWorkspaceModel={
+        let model=CStateLocalWorkspaceModel(operatorModel:operatorViewModel(),deviceProvider:{[weak self] in self?.localDeviceSnapshot})
+        model.openInsights={[weak self] in self?.showInsights()}
+        if companionBridgeEnabled {model.cloudMacs=CStateCloudMacs()}
+        #if !APP_STORE
+        model.coolingHelpProvider={[weak self] in self?.coolingHelp}
+        model.coolingReport={[weak self] in
+            guard let self else {return nil}
+            return CoolingDiagnosticReport.text(presentation:self.coolingCoordinator.presentation,thermalLevel:ProcessInfoThermalMonitor().currentLevel)
+        }
+        model.manageCoolingHelper={[weak self] in self?.manageCoolingHelper()}
+        #endif
+        return model
+    }()
+
+    @objc private func toggleFloatingPanel(){CStateFloatingPanel.shared.toggle()}
+
     @objc private func showMonitorBot(){
-        if monitorBotWindowController==nil {monitorBotWindowController=MonitorBotWindowController(model:monitoringModel,operatorModel:operatorViewModel(),deviceProvider:{[weak self] in self?.localDeviceSnapshot})}
+        if monitorBotWindowController==nil {monitorBotWindowController=MonitorBotWindowController(model:monitoringModel,local:localWorkspaceModel)}
         monitorBotWindowController?.show()
     }
 
@@ -2497,26 +2545,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         configuration.isEnabled.toggle()
                         self.applyPreferencesMutation(.agentTriggers(configuration))
                     },
-                    toggleDiagnostics: { [weak self] in
-                        guard let self else { return }
-                        self.applyPreferencesMutation(.diagnosticsEnabled(
-                            !UserDefaults.standard.bool(forKey: CStatePreferenceKey.agentDiagnosticsEnabled)
-                        ))
-                    },
                     toggleHistory: { [weak self] in self?.toggleHistorySaving() },
                     showSettings: { [weak self] in self?.showPreferences() },
-                    showInsights: { [weak self] in self?.showInsights() },
-                    showDiagnostics: { [weak self] in self?.showAgentDiagnostics() }
+                    showInsights: { [weak self] in self?.showInsights() }
                 )
             )
         sharedOperatorViewModel=viewModel
         return viewModel
-    }
-
-    @objc private func showOperator() {
-        if operatorWindowController==nil {operatorWindowController=OperatorWindowController(viewModel:operatorViewModel())}
-        operatorWindowController?.show()
-        requestOperatorRefresh(force:true)
     }
 
     private var operatorWindowSnapshot: OperatorWindowSnapshot {
@@ -2536,12 +2571,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 activeSessionCount: detectedAgents.reduce(0) { $0 + $1.processCount },
                 agentNames: detectedAgents.map(\.definition.name).sorted(),
                 triggersEnabled: agentTriggerConfiguration.isEnabled,
-                diagnosticsEnabled: UserDefaults.standard.bool(forKey: CStatePreferenceKey.agentDiagnosticsEnabled),
                 historyEnabled: insightsRecorder.historyEnabled
-            ),
-            remoteInbox: OperatorRemoteInboxSnapshot(
-                rootURL: remoteContextInbox.rootURL,
-                items: remoteContextInbox.items()
             ),
             persistenceError: lastOperatorRefreshResult?.persistenceError
         )
@@ -2597,25 +2627,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 apply: { [weak self] mutation in
                     self?.applyPreferencesMutation(mutation)
                 },
-                showDiagnostics: { [weak self] in
-                    self?.showAgentDiagnostics()
+                detection: { [weak self] in
+                    guard let self else { return .empty }
+                    return AgentDetectionSnapshot(scannedAt: self.lastAgentScanAt, agents: self.detectedAgents, codexSessionCount: self.lastCodexSessionCount)
                 },
-                showCoolingDetails: { [weak self] in
-                    self?.showCoolingDetailsFromPreferences()
-                },
-                showDeviceManager: { [weak self] in
-                    self?.showCompanionDeviceManager()
-                }
+                scanAgents: { [weak self] in self?.requestAgentScan() },
+                showCooling: { [weak self] in self?.showCoolingInThisMac() },
+                showDevices: { [weak self] in self?.openPane(.devices) }
             )
         }
         preferencesWindowController?.show()
-    }
-
-    private func showCompanionDeviceManager() {
-        if companionDeviceManagerWindowController == nil {
-            companionDeviceManagerWindowController = CompanionDeviceManagerWindowController()
-        }
-        companionDeviceManagerWindowController?.show()
     }
 
     private var preferencesSnapshot: CStatePreferencesSnapshot {
@@ -2645,7 +2666,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             lidClosedSafetyMessage: lidClosedSafetyDecision.message,
             lidClosedDiagnostics: lidClosedSleep.diagnosticReport,
             agentTriggers: agentTriggerConfiguration,
-            diagnosticsEnabled: defaults.bool(forKey: CStatePreferenceKey.agentDiagnosticsEnabled),
             codexActiveWindowSeconds: codexActiveWindowSeconds,
             coolingDescription: coolingDescription,
             aggressiveComfortTargetCelsius: aggressiveComfortTargetCelsius,
@@ -2663,7 +2683,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private var launchAtLoginPreferencesTitle: String {
-        switch SMAppService.mainApp.status {
+        switch AppServiceStatus.mainApp.status {
         case .enabled: "Disable Launch at Login"
         case .requiresApproval: "Finish Launch at Login Setup…"
         default: "Enable Launch at Login"
@@ -2698,8 +2718,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             defaults.set(configuration.isEnabled, forKey: CStatePreferenceKey.agentTriggerEnabled)
             defaults.set(configuration.whenAgentsStartCommand, forKey: CStatePreferenceKey.agentStartedTriggerCommand)
             defaults.set(configuration.whenAgentsFinishCommand, forKey: CStatePreferenceKey.agentFinishedTriggerCommand)
-        case .diagnosticsEnabled(let enabled):
-            defaults.set(enabled, forKey: CStatePreferenceKey.agentDiagnosticsEnabled)
         case .codexActiveWindowSeconds(let seconds):
             defaults.set(min(max(seconds, 60), 15 * 60), forKey: CStatePreferenceKey.codexActiveWindowSeconds)
             // The tracker captures its window when first used. Recreate it so
@@ -2785,28 +2803,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         companionBridge.publishStatusChange()
     }
 
-    private func showAgentDiagnostics() {
-        requestAgentScan()
-        if agentDiagnosticsWindowController == nil {
-            agentDiagnosticsWindowController = AgentDiagnosticsWindowController { [weak self] in
-                guard let self else {
-                    return AgentDetectionSnapshot(scannedAt: nil, agents: [], codexSessionCount: nil, note: "cState is no longer running.")
-                }
-                return AgentDetectionSnapshot(
-                    scannedAt: self.lastAgentScanAt,
-                    agents: self.detectedAgents,
-                    codexSessionCount: self.lastCodexSessionCount,
-                    note: "The next automatic scan runs within 15 seconds."
-                )
-            }
-        }
-        agentDiagnosticsWindowController?.show()
-    }
-
-    private func showCoolingDetailsFromPreferences() {
-#if !APP_STORE
-        showCoolingDetails()
-#endif
+    @objc private func showCoolingInThisMac() {
+        localWorkspaceModel.insights = nil
+        openPane(.thisMac)
+        localWorkspaceModel.showsCooling = true
     }
 
     @objc private func toggleHistorySaving() {
@@ -3129,18 +3129,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.updateCoolingPresentation()
-                self.coolingDetailsWindow?.update(presentation)
                 if presentation.hasActiveLease
                     || (!presentation.controlEnabled && presentation.failureReason == nil) {
                     self.coolingProfileRequestPending = false
                 }
             }
         }
-        coolingCoordinator.onFailure = { [weak self] presentation in
+        coolingCoordinator.onFailure = { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self, self.coolingProfileRequestPending else { return }
                 self.coolingProfileRequestPending = false
-                self.presentCoolingFailure(presentation)
+                // The Cooling section says why, so there is no alert on top.
+                self.showCoolingInThisMac()
             }
         }
         coolingCoordinator.onProfileApplicationChange = { [weak self] in
@@ -3198,17 +3198,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         coolingHelperItem.title = switch presentation.registrationState {
         case .requiresSignedBuild:
             "Signed Build Required…"
-        case .notRegistered:
+        // macOS reports notFound for a helper that was never registered.
+        case .notRegistered, .notFound:
             "Install Cooling Helper…"
         case .requiresApproval:
-            "Approve Cooling Helper…"
-        case .notFound:
-            "Repair Cooling Helper…"
+            "Allow Cooling Helper…"
         case .enabled:
             "Cooling Helper Settings…"
         }
         coolingDetailsItem.isEnabled = true
-        coolingDetailsWindow?.update(presentation)
     }
 
     private func coolingStatusTitle(
@@ -3218,12 +3216,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return switch presentation.registrationState {
             case .requiresSignedBuild:
                 "Signed Build Required"
-            case .notRegistered:
+            case .notRegistered, .notFound:
                 "Helper Not Installed"
             case .requiresApproval:
                 "Approval Needed"
-            case .notFound:
-                "Helper Unavailable"
             case .enabled:
                 "Connecting…"
             }
@@ -3242,7 +3238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .unsupported:
             "No Supported Fans"
         case .externalControllerConflict:
-            "Macs Fan Control Is Open"
+            "Set by Another App\(temperature)"
         case .unavailable:
             "Cooling Failed · Details…"
         case .restoreFailed:
@@ -3257,9 +3253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return switch presentation.registrationState {
             case .requiresSignedBuild:
                 "lock"
-            case .requiresApproval:
-                "exclamationmark.triangle"
-            case .notRegistered, .enabled, .notFound:
+            case .notRegistered, .requiresApproval, .enabled, .notFound:
                 "fan"
             }
         }
@@ -3268,9 +3262,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             "fan.fill"
         case .restoreFailed:
             "exclamationmark.triangle"
-        case .externalControllerConflict:
-            "exclamationmark.circle"
-        case .systemControl, .monitoringOnly, .unsupported, .unavailable:
+        case .systemControl, .externalControllerConflict, .monitoringOnly, .unsupported, .unavailable:
             "fan"
         }
     }
@@ -3299,22 +3291,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 FanHelperClientError.requiresSignedBuild
             )
             return
-        }
-
-        if profile != .systemControl,
-           !UserDefaults.standard.bool(forKey: coolingWarningShownKey) {
-            let alert = NSAlert()
-            alert.messageText = "Cooling needs open airflow"
-            alert.informativeText =
-                "Use cState on a hard, ventilated surface. "
-                + "Never rely on fan control to make a closed bag or sleeve safe."
-            alert.addButton(withTitle: "Continue")
-            alert.addButton(withTitle: "Cancel")
-            NSApp.activate(ignoringOtherApps: true)
-            guard alert.runModal() == .alertFirstButtonReturn else {
-                return
-            }
-            UserDefaults.standard.set(true, forKey: coolingWarningShownKey)
         }
 
         coolingProfileRequestPending = profile != .systemControl
@@ -3401,32 +3377,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func showCoolingDetails() {
-        let controller = coolingDetailsWindow
-            ?? CoolingDetailsWindowController()
-        coolingDetailsWindow = controller
-        controller.show(coolingCoordinator.presentation)
-    }
-
-    private func presentCoolingFailure(_ presentation: CoolingPresentationSnapshot) {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = "\(presentation.selectedProfile.menuTitle) cooling could not start"
-        alert.informativeText = [
-            presentation.failureReason ?? "cState could not verify fan control.",
-            presentation.recoverySuggestion
-        ].joined(separator: "\n\n")
-        alert.addButton(withTitle: "OK")
-        alert.addButton(withTitle: "Cooling Details")
-        NSApp.activate(ignoringOtherApps: true)
-        if let window = NSApp.keyWindow ?? operatorWindowController?.window,
-           window.isVisible {
-            alert.beginSheetModal(for: window) { [weak self] response in
-                if response == .alertSecondButtonReturn { self?.showCoolingDetails() }
-            }
-            return
+    /// The Cooling section of This Mac shows this under the readings.
+    private var coolingHelp: CStateCoolingHelp {
+        let presentation = coolingCoordinator.presentation
+        // The person may have just allowed the helper in System Settings.
+        if presentation.registrationState != .enabled { AppServiceStatus.fanHelper.recheck() }
+        let (helper, action): (String, CStateCoolingHelp.Action?) = switch presentation.registrationState {
+        case .requiresSignedBuild: ("Needs the signed app", .learnMore)
+        case .notRegistered, .notFound: ("Not installed", .install)
+        case .requiresApproval: ("Waits for your approval", .allow)
+        case .enabled: ("On", nil)
         }
-        if alert.runModal() == .alertSecondButtonReturn { showCoolingDetails() }
+        return CStateCoolingHelp(helper: helper, problem: presentation.failureReason, advice: presentation.failureReason == nil ? nil : presentation.recoverySuggestion, action: action)
     }
 
     private func handleCoolingThermalAbort(
@@ -3534,19 +3496,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSWorkspace.shared.open(link.url)
     }
 
-    @objc private func showRemoteInbox() {
-        if remoteInboxWindowController == nil {
-            remoteInboxWindowController = RemoteInboxWindowController(inbox: remoteContextInbox)
-        }
-        remoteInboxWindowController?.show()
-    }
-
-    @objc private func shareResult() {
+    /// Puts a file in the Inbox of the iPhone or iPad, through the private iCloud.
+    @objc private func sendFileToPhone() {
         let panel = NSOpenPanel()
+        panel.message = "Choose a file up to 25 MB. It appears in the cState Inbox on your iPhone."
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "Offer Result"
+        panel.prompt = "Send"
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         let accessed = url.startAccessingSecurityScopedResource()
@@ -3555,7 +3512,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
               values.isRegularFile == true,
               CompanionArtifactOfferPolicy.isAllowed(byteCount: Int64(values.fileSize ?? 0))
         else {
-            presentRemoteResultAlert(title: "Result not offered", message: "Choose one file up to 25 MB.")
+            presentSendFileAlert(title: "The file was not sent", message: "Choose one file up to 25 MB.")
             return
         }
 
@@ -3580,21 +3537,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             )
             try FileManager.default.copyItem(at: url, to: stagingFile)
         } catch {
-            presentRemoteResultAlert(title: "Result not offered", message: "cState could not prepare that file.")
+            presentSendFileAlert(title: "The file was not sent", message: "cState could not read that file.")
             return
         }
         Task { @MainActor in
             defer { try? FileManager.default.removeItem(at: stagingDirectory) }
             do {
                 try await CompanionCloudStore().send(offer, assetURL: stagingFile)
-                presentRemoteResultAlert(title: "Result offered", message: "Available to your companion devices for 24 hours.")
+                presentSendFileAlert(title: "The file is in the Inbox of your iPhone", message: "You can open it there for 24 hours.")
             } catch {
-                presentRemoteResultAlert(title: "Result not offered", message: "cState could not publish that result to private iCloud.")
+                presentSendFileAlert(title: "The file was not sent", message: "cState could not reach your private iCloud. Check that this Mac is signed in to iCloud, then try again.")
             }
         }
     }
 
-    private func presentRemoteResultAlert(title: String, message: String) {
+    private func presentSendFileAlert(title: String, message: String) {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
@@ -3630,8 +3587,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard Bundle.main.bundleURL.path.hasPrefix("/Applications/") else { return }
 
         do {
-            if SMAppService.mainApp.status == .notRegistered {
-                try SMAppService.mainApp.register()
+            if AppServiceStatus.mainApp.status == .notRegistered {
+                try AppServiceStatus.mainApp.register()
             }
             defaults.set(true, forKey: launchAtLoginConfiguredKey)
         } catch {
@@ -3640,7 +3597,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateLaunchAtLoginPresentation() {
-        switch SMAppService.mainApp.status {
+        switch AppServiceStatus.mainApp.status {
         case .enabled:
             launchAtLoginItem.state = .on
         case .requiresApproval:
@@ -3652,10 +3609,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleLaunchAtLogin() {
         do {
-            if SMAppService.mainApp.status == .enabled {
-                try SMAppService.mainApp.unregister()
+            if AppServiceStatus.mainApp.reload() == .enabled {
+                try AppServiceStatus.mainApp.unregister()
             } else {
-                try SMAppService.mainApp.register()
+                try AppServiceStatus.mainApp.register()
             }
             UserDefaults.standard.set(true, forKey: launchAtLoginConfiguredKey)
             updateLaunchAtLoginPresentation()

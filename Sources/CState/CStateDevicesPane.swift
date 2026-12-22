@@ -1,32 +1,38 @@
 import AppKit
+import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-// The Devices pane: this Mac, the other Macs of the account, and its iPhones and iPads (plan 026).
-// The phones report through cState Cloud. iOS lets them report only while cState runs or when iOS wakes it,
+// The Devices pane: this Mac, the other Macs of the account and of the private iCloud, and the iPhones and iPads (plan 026).
+// The phones report through the cState account, or through the private iCloud without one. iOS lets them report only while cState runs or when iOS wakes it,
 // so every phone row shows the age of its report and never says "online".
 
 struct CStateDevicesPane: View {
+    @EnvironmentObject private var store: CSStore
     let navigation: CStateLocalNavigation
     @ObservedObject var model: CStateLocalWorkspaceModel
     @ObservedObject private var devices = CSDevicesModel.shared
     @ObservedObject private var cloud = CSCloud.shared
-    @State private var selected: String?
+    @State private var signingIn = false
+    @State private var showsCode = false
+    @AppStorage(CStatePhoneWatch.enabledKey) private var batteryAlerts = false
+    @State private var alertsRefused = false
 
     var body: some View {
         Group {
-            if let id = selected, let phone = devices.phones.first(where: { $0.id == id }) {
-                CStatePhoneDetail(phone: phone, devices: devices) { selected = nil }
+            if let id = devices.opened, let phone = devices.phones.first(where: { $0.id == id }) {
+                CStatePhoneDetail(phone: phone, devices: devices) { devices.opened = nil }.id(id)
             } else {
                 list
             }
         }
         // Every 30 seconds while the pane is open. The phones themselves report less often.
         .task(id: cloud.signedIn) { await devices.poll(every: 30) }
+        .sheet(isPresented: $signingIn) { CSSignInSheet() }
     }
 
-    private var otherMacs: [CSCloud.LinkedMac] {
+    private var otherMacs: [OtherMac] {
         let me = CompanionMachineFingerprint.deviceID()
-        return devices.macs.filter { $0.device_id != me }
+        return devices.macs.filter { $0.device_id != me }.map(OtherMac.init)
     }
 
     private var list: some View {
@@ -38,39 +44,86 @@ struct CStateDevicesPane: View {
                 } trail: { EmptyView() }
             }.buttonStyle(CSMacRowStyle())
 
-            if !otherMacs.isEmpty {
+            if let store = model.cloudMacs {
+                CStateOtherMacs(linked: otherMacs, store: store)
+            } else if !otherMacs.isEmpty {
                 CSMacSection("Other Macs")
-                CSMacRows(data: otherMacs.map(OtherMac.init)) { mac in
-                    CSMacItem(mac.name, note: mac.note) { CSIcon("laptop").foregroundStyle(CSMac.icon) }
+                CSMacRows(data: otherMacs) { mac in
+                    CSMacItem(title: mac.name, note: mac.note) { CSIcon("laptop").foregroundStyle(CSMac.icon) } trail: { CStateMacWorkspaces(device: mac.id, name: mac.name) }
                 }
             }
 
             CSMacSection("iPhones and iPads")
-            if !cloud.signedIn {
-                CSMacItem(title: "Sign in to see your iPhones and iPads", note: "Use the same cState Cloud account on this Mac and on the iPhone or iPad.") {
-                    CSIcon("device-mobile").foregroundStyle(CSMac.icon)
-                } trail: {
-                    Button { NSApp.sendAction(Selector(("showPreferences")), to: nil, from: nil) } label: { CSLabel("Open Settings", icon: "gear") }.csButton()
-                }
-            } else if devices.phones.isEmpty {
-                CSMacNone(devices.loaded ? (devices.error ?? "No iPhone or iPad yet. Open cState on the iPhone or iPad and sign in with the same account.") : "Loading…")
-            } else {
-                CSMacRows(data: devices.phones) { phone in
-                    Button { selected = phone.id } label: {
-                        CSMacItem(title: phone.name, note: phone.note, chevron: true) {
-                            CSIcon(phone.icon).foregroundStyle(CSMac.icon)
-                        } trail: {
-                            if let status = phone.status, status.batteryPercent != nil {
-                                CSIcon(status.batteryIcon, size: 18).foregroundStyle(phone.isStale ? CSMac.faint : CSMac.icon)
-                            }
+            // The rows stay when a refresh fails. The error then says why they are old.
+            CSMacRows(data: devices.phones) { phone in
+                Button { devices.opened = phone.id } label: {
+                    CSMacItem(title: phone.name, note: phone.note, chevron: true) {
+                        CSIcon(phone.icon).foregroundStyle(CSMac.icon)
+                    } trail: {
+                        if let status = phone.status, status.batteryPercent != nil {
+                            CSIcon(status.batteryIcon, size: 18).foregroundStyle(phone.isStale ? CSMac.faint : phone.batteryIsLow ? CSTone.red.text : CSMac.icon)
                         }
-                        .foregroundStyle(phone.isStale ? CSColor.secondary : Color.primary)
-                    }.buttonStyle(CSMacRowStyle())
+                    }
+                    .foregroundStyle(phone.isStale ? CSColor.secondary : Color.primary)
+                }.buttonStyle(CSMacRowStyle())
+            }
+            if !cloud.signedIn {
+                CSMacItem(title: devices.phones.isEmpty ? "See your iPhone and iPad here" : "Ping and send from this Mac",
+                          note: "Sign in to the same cState account on this Mac and on the iPhone or iPad.") {
+                    CSIcon("user-circle").foregroundStyle(CSMac.icon)
+                } trail: {
+                    Button("Sign in") { signingIn = true }.csButton(devices.phones.isEmpty ? .primary : .quiet)
                 }
+            } else if let error = devices.error {
+                CSMacItem(title: "The iPhones and iPads did not load", note: error) {
+                    CSIcon("warning-circle").foregroundStyle(CSTone.red.text)
+                } trail: {
+                    Button("Try again") { Task { await devices.refresh() } }.csButton()
+                }
+            } else if !devices.loaded {
+                CSMacNone("Loading…")
+            } else if devices.phones.isEmpty {
+                empty
+            }
+            if !devices.phones.isEmpty {
+                Toggle("Tell me when a battery is at 20% or less", isOn: Binding(get: { batteryAlerts }, set: { on in
+                    Task { alertsRefused = await !CStatePhoneWatch.setEnabled(on) }
+                })).toggleStyle(.checkbox).csFont(.body).padding(.top, 12)
+                if alertsRefused { Text("Notifications are off for cState. Turn them on in System Settings, Notifications.").csFont(.callout).foregroundStyle(CSColor.secondary).padding(.top, 4) }
             }
             if let note = devices.note { Text(note).csFont(.callout).foregroundStyle(CSColor.secondary).padding(.top, 12) }
+            if !store.isSample, let team = store.place.team, team.entitled { CSTeamDevicesSection(team: team) }
         }
     }
+
+    /// Signed in, and no phone has reported yet.
+    private var empty: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            CSMacItem(title: "No iPhone or iPad yet", note: "Open cState on your iPhone and sign in as \(cloud.user?.email ?? "the same account"). It shows here within a minute.") {
+                CSIcon("device-mobile").foregroundStyle(CSMac.icon)
+            } trail: {
+                Button(showsCode ? "Hide QR code" : "Show QR code") { showsCode.toggle() }.csButton()
+            }
+            if showsCode, let code = Self.code {
+                HStack(spacing: 14) {
+                    // Black on white in both appearances: some cameras do not read an inverted code.
+                    Image(nsImage: code).interpolation(.none).resizable().frame(width: 132, height: 132).padding(10)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .accessibilityLabel("QR code for the iPhone app")
+                    Text("Scan it with the iPhone camera to get cState.").csFont(.callout).foregroundStyle(CSColor.secondary)
+                }.padding(.leading, 34)
+            }
+        }
+    }
+    private static let code: NSImage? = {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data("https://cstate.app/download/ios/".utf8)
+        guard let image = filter.outputImage else { return nil }
+        let rep = NSCIImageRep(ciImage: image)
+        let result = NSImage(size: rep.size)
+        result.addRepresentation(rep)
+        return result
+    }()
 
     private var thisMacNote: String? {
         guard let machine = model.device?.machine else { return nil }
@@ -80,10 +133,20 @@ struct CStateDevicesPane: View {
         return parts.joined(separator: " · ")
     }
 
-    private struct OtherMac: Identifiable {
+    fileprivate struct OtherMac: Identifiable {
         let id: String
         let name: String
         let note: String
+        init(_ mac: CompanionMacStatus) {
+            id = mac.deviceID
+            name = mac.displayName
+            var parts = [(mac.isStale ? "Last seen " : "Updated ") + CSFormat.ago(mac.lastSeen)]
+            if !mac.isStale {
+                if let battery = mac.batteryPercent { parts.append("\(Int(battery.rounded()))%") }
+                if mac.activeSessionCount > 0 { parts.append(mac.activeSessionCount == 1 ? "1 agent session" : "\(mac.activeSessionCount) agent sessions") }
+            }
+            note = parts.joined(separator: " · ")
+        }
         init(_ mac: CSCloud.LinkedMac) {
             id = mac.device_id
             name = mac.name
@@ -93,6 +156,83 @@ struct CStateDevicesPane: View {
             } else {
                 note = "No report yet"
             }
+        }
+    }
+}
+
+/// The other Macs: the ones of the cState Cloud account and the ones that report to the private iCloud, each once.
+private struct CStateOtherMacs: View {
+    let linked: [CStateDevicesPane.OtherMac]
+    @ObservedObject var store: CStateCloudMacs
+    @State private var confirmsOld = false
+
+    private var rows: [CStateDevicesPane.OtherMac] {
+        let me = CompanionMachineFingerprint.deviceID()
+        let cloud = store.macs.filter { $0.deviceID != me }.map(CStateDevicesPane.OtherMac.init)
+        let known = Set(cloud.map(\.id))
+        return cloud + linked.filter { !known.contains($0.id) }
+    }
+
+    var body: some View {
+        // A stack with no rows keeps the loading task alive.
+        VStack(alignment: .leading, spacing: 0) {
+            if !rows.isEmpty || store.issue != nil { CSMacSection("Other Macs") }
+            CSMacRows(data: rows) { mac in
+                CSMacItem(title: mac.name, note: mac.note) {
+                    CSIcon("laptop").foregroundStyle(CSMac.icon)
+                } trail: {
+                    CStateMacWorkspaces(device: mac.id, name: mac.name)
+                    if let record = store.macs.first(where: { $0.deviceID == mac.id }) {
+                        Button { store.pendingRemoval = record } label: { CSIcon("trash", size: 16) }
+                            .buttonStyle(CSMacIconButtonStyle()).help("Remove from iCloud").accessibilityLabel("Remove \(mac.name) from iCloud")
+                    }
+                }
+            }
+            if store.hasDuplicateRecords {
+                HStack(spacing: 12) {
+                    Text("Some Macs are listed more than once.").csFont(.callout).foregroundStyle(CSColor.secondary)
+                    Spacer(minLength: 0)
+                    Button("Remove old records") { confirmsOld = true }.csButton()
+                }.padding(.top, 8)
+            }
+            if let issue = store.issue { Text(issue).csFont(.callout).foregroundStyle(CSColor.secondary).padding(.top, 8) }
+        }
+        .task { store.reload() }
+        .confirmationDialog("Remove \(store.pendingRemoval?.displayName ?? "this Mac")?", isPresented: Binding(get: { store.pendingRemoval != nil }, set: { if !$0 { store.pendingRemoval = nil } }), titleVisibility: .visible, presenting: store.pendingRemoval) { mac in
+            Button("Remove", role: .destructive) { store.remove(mac) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This removes its status, history and waiting commands from your private iCloud. The Mac itself does not change. It shows again when cState on that Mac reports.")
+        }
+        .confirmationDialog("Remove old records?", isPresented: $confirmsOld, titleVisibility: .visible) {
+            Button("Remove old records", role: .destructive) { store.removeStaleDuplicates() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("cState keeps the newest record of each Mac. Records from old versions match by name only, so two Macs with the same name count as one.")
+        }
+    }
+}
+
+/// The workspaces another Mac syncs through. Only a Mac that reports to cState Cloud has them.
+private struct CStateMacWorkspaces: View {
+    @EnvironmentObject private var store: CSStore
+    @ObservedObject private var cloud = CSCloud.shared
+    let device: String
+    let name: String
+    var body: some View {
+        if let chosen = cloud.deviceTeams[device], !cloud.syncTeams.isEmpty {
+            Menu {
+                ForEach(cloud.syncTeams) { team in
+                    let id = team.id.value
+                    Toggle(team.name, isOn: Binding(get: { chosen.contains(id) }, set: { on in
+                        Task {
+                            do { try await cloud.setTeams(on ? chosen + [id] : chosen.filter { $0 != id }, device: device, isPhone: false) }
+                            catch { store.notice = CSNotice(text: error.localizedDescription, tone: .red) }
+                        }
+                    }))
+                }
+            } label: { CSLabel(chosen.isEmpty ? "No workspace" : chosen.count == 1 ? cloud.syncTeams.first { $0.id.value == chosen[0] }?.name ?? "1 workspace" : "\(chosen.count) workspaces", icon: "stack") }
+            .menuStyle(.button).csButton().fixedSize().help("The workspaces \(name) syncs through")
         }
     }
 }
@@ -109,57 +249,92 @@ private struct CStatePhoneDetail: View {
     private var busy: Bool { devices.busy.contains(phone.id) }
 
     var body: some View {
-        CSMacPage {
-            Button(action: back) {
-                HStack(spacing: 4) { CSIcon("caret-left", .bold, size: 12); Text("Devices").csFont(.body, .medium) }
-            }.buttonStyle(.plain).foregroundStyle(CSColor.secondary).padding(.bottom, 10)
-            .keyboardShortcut(.cancelAction)
+        CSMacPage(maxWidth: CSMacColumns.maxPage) {
+            CSMacBack("Devices", action: back)
 
             HStack(spacing: 12) {
                 CSIcon(phone.icon, size: 22).foregroundStyle(CSMac.icon)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(phone.name).csFont(.title3, .bold)
-                    Text(phone.updatedText + ". It reports when cState opens, or when iOS wakes it.").csFont(.callout).foregroundStyle(CSColor.secondary)
+                    Text(phone.updatedText + (phone.isLost ? ". Open cState on it to update." : ". It reports when cState opens, or when iOS wakes it.")).csFont(.callout).foregroundStyle(CSColor.secondary)
                 }
                 Spacer(minLength: 0)
             }.padding(.bottom, 14)
 
             CSMacFlow {
-                Button { Task { await devices.act(.ping, on: phone, from: from) } } label: { CSLabel("Ping", icon: "bell-ringing") }
-                    .csButton(.primary).keyboardShortcut("p", modifiers: .command).help("Ping (⌘P)")
-                Button { sending = true } label: { CSLabel("Send link or text", icon: "paper-plane-tilt") }.csButton()
-                Button { Task { await devices.act(.refresh, on: phone, from: from) } } label: { CSLabel("Refresh", icon: "arrows-clockwise") }
+                Group {
+                    Button { Task { await devices.act(.ping, on: phone, from: from) } } label: { CSLabel("Ping", icon: "bell-ringing") }
+                        .csButton(.primary).keyboardShortcut("p", modifiers: .command).help("Ping (⌘P)")
+                    Button { sending = true } label: { CSLabel("Send link or text", icon: "paper-plane-tilt") }.csButton()
+                    if phone.status?.canRing == true {
+                        Button { Task { await devices.act(.ring, on: phone, from: from) } } label: { CSLabel("Ring", icon: "siren") }
+                            .csButton().help("Sounds an alarm, in silent mode too")
+                    }
+                    if let actions = phone.status?.actions, !actions.isEmpty {
+                        Menu {
+                            ForEach(actions, id: \.self) { action in Button(action) { Task { await devices.act(.run, on: phone, from: from, name: action) } } }
+                        } label: { CSLabel("Run shortcut", icon: "play") }
+                        .menuStyle(.button).csButton().fixedSize()
+                    }
+                }.disabled(busy || !phone.canAlert)
+                // A silent push needs no permission for alerts.
+                TimelineView(.periodic(from: .now, by: 20)) { _ in
+                    let wait = devices.refreshWait(phone)
+                    Button { Task { await devices.act(.refresh, on: phone, from: from) } } label: {
+                        CSLabel(wait.map { "Refresh at \($0.formatted(date: .omitted, time: .shortened))" } ?? "Refresh", icon: "arrows-clockwise")
+                    }
                     .csButton().keyboardShortcut("r", modifiers: .command).help("Ask for a new report (⌘R)")
+                    .disabled(busy || !phone.canPush || wait != nil)
+                }
             }
-            .disabled(busy || !phone.canPush)
-            if !phone.canPush {
-                Text("Ping, Send link or text and Refresh need notifications. Allow notifications for cState on this \(phone.deviceWord), then open cState.").csFont(.callout).foregroundStyle(CSColor.secondary).padding(.top, 8)
+            if let problem = phone.alertProblem {
+                Text(problem).csFont(.callout).foregroundStyle(CSColor.secondary).padding(.top, 8)
             }
             if let note = devices.note { Text(note).csFont(.callout).foregroundStyle(CSColor.secondary).padding(.top, 8) }
 
-            if let s = phone.status {
-                MonitorBotSection(title: "Battery") {
-                    CStateDeviceMetric(title: "Battery", icon: s.batteryIcon, percent: s.battery.map { $0 * 100 }, kind: .battery)
-                    CStateDeviceValue(title: "Charge", icon: "plug", value: s.batteryText)
-                    CStateDeviceValue(title: "Low Power Mode", icon: "lightning", value: s.lowPower ? "On" : "Off")
-                }.padding(.top, 18)
-                MonitorBotSection(title: "Storage") {
-                    CStateDeviceMetric(title: "Storage", icon: "hard-drive", percent: s.storageUsed.map { $0 * 100 }, kind: .storage, detail: s.storageText)
-                }.padding(.top, 18)
-                MonitorBotSection(title: "Device") {
-                    CStateDeviceValue(title: "Model", icon: phone.icon, value: s.modelName.isEmpty ? s.model : s.modelName)
-                    CStateDeviceValue(title: "System", icon: "gear", value: s.system)
-                    CStateDeviceValue(title: "cState", icon: "info", value: s.appVersion)
-                    CStateDeviceValue(title: "Network", icon: "wifi-high", value: s.networkText)
-                    CStateDeviceValue(title: "Temperature", icon: "thermometer", value: s.thermalText)
-                    CStateDeviceValue(title: "Notifications", icon: "bell-ringing", value: s.notificationsText)
-                }.padding(.top, 18)
-            } else {
-                CSMacNone("No report yet. Open cState on the \(phone.deviceWord).").padding(.top, 12)
-            }
+            CSMacColumns {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let s = phone.status {
+                        MonitorBotSection(title: "Battery") {
+                            CSBatteryDisclosure(phone: phone, insets: EdgeInsets(top: 4, leading: 30, bottom: 0, trailing: 0)) { checked, caret in
+                                HStack(alignment: .top, spacing: 12) {
+                                    CStateDeviceMetric(title: "Battery", icon: s.batteryIcon, percent: s.battery.map { $0 * 100 }, kind: .battery, detail: checked)
+                                    caret.padding(.top, 4)
+                                }.padding(.vertical, 6)
+                            }
+                            CStateDeviceValue(title: "Power", icon: "plug", value: s.batteryState == "full" ? "Full, on the charger" : s.isCharging ? "Charging" : s.batteryState == "unplugged" ? "On battery" : "Unknown")
+                            CStateDeviceValue(title: "Low Power Mode", icon: "lightning", value: s.lowPower ? "On" : "Off")
+                        }
+                    } else {
+                        CSMacNone("No report yet. Open cState on the \(phone.deviceWord).").padding(.top, 12)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 0) {
+                    if let s = phone.status {
+                        MonitorBotSection(title: "Device") {
+                            CStateDeviceValue(title: "Model", icon: phone.icon, value: s.modelName.isEmpty ? s.model : s.modelName)
+                            CStateDeviceValue(title: "System", icon: "gear", value: s.system)
+                            CStateDeviceValue(title: "cState", icon: "info", value: s.appVersion)
+                            CStateDeviceValue(title: "Network", icon: "wifi-high", value: s.networkText)
+                            CStateDeviceValue(title: "Temperature", icon: "thermometer", value: s.thermalText)
+                            CStateDeviceValue(title: "Notifications", icon: "bell-ringing", value: s.notificationsText)
+                            CStateDeviceValue(title: "Shortcut", icon: "lightning", value: phone.shortcutAt.map { "Reported " + CSFormat.ago($0) } ?? "Not set up")
+                            CStateDeviceValue(title: "Link", icon: "link-simple", value: phone.viaICloud ? "iCloud" : "cState account")
+                            #if !APP_STORE
+                            if CStateTailscale.command != nil { CStateTailscaleRow(phone: phone.id) }
+                            #endif
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 0) {
+                    CSMacSyncSection(device: phone.id, isPhone: true, iCloudNote: phone.viaICloud ? "On" : "Not used now", first: true)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(.top, 18)
 
-            Button(role: .destructive) { confirmRemove = true } label: { CSLabel("Remove from account", icon: "trash") }
-                .csButton().foregroundStyle(CSTone.red.text).padding(.top, 24)
+            if !phone.viaICloud {
+                Button(role: .destructive) { confirmRemove = true } label: { CSLabel("Remove from account", icon: "trash") }
+                    .csButton().foregroundStyle(CSTone.red.text).padding(.top, 24)
+            }
         }
         .sheet(isPresented: $sending) { CStatePhoneSendSheet(phone: phone, devices: devices, from: from) }
         .confirmationDialog("Remove \(phone.name) from your account?", isPresented: $confirmRemove, titleVisibility: .visible) {

@@ -4,7 +4,7 @@ import AppKit
 /// window or text field rather than whichever controller installed a shortcut.
 @MainActor
 enum ApplicationMenu {
-    static func install(target: AnyObject, settings: Selector, showOperator: Selector, refresh: Selector, monitorBot:Selector?=nil, newIncident:Selector?=nil, newMonitor:Selector?=nil) {
+    static func install(target: AnyObject, settings: Selector, sendFile: Selector, floatingPanel: Selector, refresh: Selector, monitorBot:Selector?=nil, newIncident:Selector?=nil, newMonitor:Selector?=nil) {
         let main = NSMenu()
 
         func submenu(_ title: String) -> NSMenu {
@@ -43,6 +43,8 @@ enum ApplicationMenu {
         if let newIncident {command(file,"New Incident…",newIncident,"n",target:target)}
         if let newMonitor {command(file,"New Monitor…",newMonitor,"n",modifiers:[.command,.shift],target:target)}
         if newIncident != nil || newMonitor != nil {file.addItem(.separator())}
+        command(file, "Send File to iPhone…", sendFile, target: target)
+        file.addItem(.separator())
         command(file, "Close Window", #selector(NSWindow.performClose(_:)), "w")
 
         let edit = submenu("Edit")
@@ -75,7 +77,7 @@ enum ApplicationMenu {
         command(window, "Zoom", #selector(NSWindow.performZoom(_:)))
         window.addItem(.separator())
         if let monitorBot {command(window,"Open cState",monitorBot,target:target)}
-        command(window, "Operator tools", showOperator, target: target)
+        command(window, "Floating Panel", floatingPanel, target: target)
         window.addItem(.separator())
         command(window, "Bring All to Front", #selector(NSApplication.arrangeInFront(_:)), target: NSApp)
         NSApp.windowsMenu = window

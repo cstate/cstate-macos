@@ -231,8 +231,18 @@ enum FanLeaseManagerTests {
             coolingDemand: 1
         )
         expect(
-            conflict.errorCode == .externalControllerConflict,
-            "stops when another controller appears"
+            conflict.succeeded,
+            "keeps cooling when another fan app is only open"
+        )
+        backend.applyError = .ownershipLost
+        let takenOver = manager.renewLease(
+            connectionID: owner,
+            leaseToken: begin.leaseToken!,
+            coolingDemand: 1
+        )
+        expect(
+            takenOver.errorCode == .externalControllerConflict,
+            "stops when another app changes the fans"
         )
         expect(backend.restoreCount == 1, "restores before reporting a conflict")
     }
@@ -364,6 +374,15 @@ enum FanLeaseManagerTests {
             response.snapshot.state == .externalControllerConflict,
             "publishes the verified manual-control conflict"
         )
+        let taken = FanLeaseManager(backend: backend).beginLease(
+            connectionID: UUID(),
+            profileRawValue: FanHelperRequestedProfile.maximum.rawValue
+        )
+        expect(
+            taken.succeeded && backend.restoreCount == 1
+                && backend.appliedDemands == [1],
+            "takes the fans over from another app when the person picks a mode"
+        )
     }
 
     private static func testProfileChangeRequiresVerifiedRestore() {
@@ -430,6 +449,7 @@ enum FanLeaseManagerTests {
 
         backend.restoreError = nil
         backend.externalControllerRunning = true
+        backend.systemControlVerifiedOverride = false
         manager.expireIfNeeded()
         expect(
             backend.restoreCount == attemptsAfterFailure,
@@ -437,6 +457,7 @@ enum FanLeaseManagerTests {
         )
 
         backend.externalControllerRunning = false
+        backend.systemControlVerifiedOverride = nil
         manager.expireIfNeeded()
         expect(
             backend.restoreCount == attemptsAfterFailure + 1

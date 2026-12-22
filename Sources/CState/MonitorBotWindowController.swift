@@ -3,8 +3,7 @@ import SwiftUI
 @MainActor
 final class MonitorBotWindowController:NSWindowController {
     private let localModel:CStateLocalWorkspaceModel
-    init(model:MonitorBotModel,operatorModel:OperatorViewModel,deviceProvider:@escaping()->CStateDeviceSnapshot?){
-        let local=CStateLocalWorkspaceModel(operatorModel:operatorModel,deviceProvider:deviceProvider)
+    init(model:MonitorBotModel,local:CStateLocalWorkspaceModel){
         localModel=local
         let root=CSMacRoot(bot:model,refreshLocal:local.refresh){navigation in CStateLocalWorkspaceView(navigation:navigation,model:local)}
             .environment(\.csWelcomeAgentStep,AnyView(WelcomeAgentsStep()))
@@ -18,7 +17,7 @@ final class MonitorBotWindowController:NSWindowController {
         #if CSTATE_UI_PREVIEW
         window.setContentSize(NSSize(width:760,height:540))
         #else
-        window.setContentSize(NSSize(width:960,height:660))
+        window.setContentSize(NSSize(width:1180,height:740))
         #endif
         window.styleMask.insert([.resizable,.miniaturizable]);window.toolbarStyle = .unified;window.titlebarAppearsTransparent=true;window.styleMask.insert(.fullSizeContentView);window.minSize=NSSize(width:760,height:540);window.center();super.init(window:window)}
     required init?(coder:NSCoder){nil}

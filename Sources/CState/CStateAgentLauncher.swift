@@ -46,6 +46,19 @@ enum CStateAgentLauncher {
         }.value
     }
 
+    /// Where a command is. The login shell is asked at most once for each command.
+    static func executable(_ command: String) -> URL? {
+        found.lock(); defer { found.unlock() }
+        if let known = places[command], FileManager.default.isExecutableFile(atPath: known.path) { return known }
+        guard !missing.contains(command) else { return nil }
+        let url = locate(command)
+        if let url { places[command] = url } else { missing.insert(command) }
+        return url
+    }
+    private static let found = NSLock()
+    private static var places: [String: URL] = [:]
+    private static var missing: Set<String> = []
+
     private static func locate(_ command: String) -> URL? {
         for folder in folders {
             let path = folder + "/" + command

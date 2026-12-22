@@ -22,7 +22,7 @@ struct RemoteContextInbox {
         var errorDescription: String? {
             switch self {
             case .sourceUnavailable:
-                "This Remote Inbox item is no longer available."
+                "This file is no longer in the Inbox."
             case .invalidDestination:
                 "Choose a folder where cState can place the item."
             case .placementFailed:
@@ -39,11 +39,11 @@ struct RemoteContextInbox {
         var errorDescription: String? {
             switch self {
             case .sourceUnavailable:
-                "This Remote Inbox item is no longer available."
+                "This file is no longer in the Inbox."
             case .invalidReceipt:
-                "cState could not remove this Remote Inbox item safely."
+                "cState could not remove this file safely."
             case .removalFailed:
-                "cState could not remove this Remote Inbox item."
+                "cState could not remove this file."
             }
         }
     }
@@ -147,7 +147,7 @@ struct RemoteContextInbox {
             let temporary = directory.appendingPathComponent(".partial-\(UUID().uuidString)")
             try fileManager.copyItem(at: assetURL, to: temporary)
             try fileManager.moveItem(at: temporary, to: destination)
-            return accepted(transfer, at: now, message: "Delivered to Remote Inbox.")
+            return accepted(transfer, at: now, message: "Delivered to the Mac Inbox.")
         } catch {
             return rejected(transfer, at: now, message: "cState could not store this context item.")
         }

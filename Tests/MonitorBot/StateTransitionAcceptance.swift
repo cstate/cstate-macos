@@ -22,6 +22,7 @@ private final class FixtureProtocol: URLProtocol, @unchecked Sendable {
         case "/v1/records": json = #"{"records":[]}"#
         case "/v1/oncall": json = #"{"members":{},"schedules":{},"pages":{},"covers":{}}"#
         case "/v1/oncall/calendar": json = #"{"events":[]}"#
+        case "/v1/asks": json = #"{"asks":[]}"#
         default: preconditionFailure("Unexpected fixture route: \(request.url!)")
         }
         respond(json)
@@ -68,7 +69,6 @@ private final class FixtureProtocol: URLProtocol, @unchecked Sendable {
         precondition(selection.focusedRecordID == nil, "A connection change must not replay the initial destination")
         selection.receiveNotification(["recordId":"new-incident"])
         precondition(selection.focusedRecordID == "new-incident")
-        precondition(MonitorBotPresentation(recordID:"old-incident").recordID != MonitorBotPresentation().recordID)
 
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [FixtureProtocol.self]

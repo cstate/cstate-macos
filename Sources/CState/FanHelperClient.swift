@@ -34,10 +34,12 @@ protocol FanHelperClienting: AnyObject {
     )
 }
 
+extension AppServiceStatus {
+    static let fanHelper = AppServiceStatus(.daemon(plistName: FanHelperConstants.daemonPlistName))
+}
+
 final class FanHelperClient: FanHelperClienting {
-    private let service = SMAppService.daemon(
-        plistName: FanHelperConstants.daemonPlistName
-    )
+    private let service = AppServiceStatus.fanHelper
     private var connection: NSXPCConnection?
 
     var registrationState: FanHelperRegistrationState {
@@ -62,12 +64,12 @@ final class FanHelperClient: FanHelperClienting {
         guard Self.currentApplicationCanUseHelper else {
             throw FanHelperClientError.requiresSignedBuild
         }
-        guard service.status != .enabled else { return }
+        guard service.reload() != .enabled else { return }
         do {
             try service.register()
         } catch {
             if service.status != .requiresApproval {
-                throw error
+                throw FanHelperClientError.refused(error as NSError)
             }
         }
     }
@@ -75,11 +77,7 @@ final class FanHelperClient: FanHelperClienting {
     func unregister(
         completion: @escaping (Error?) -> Void
     ) {
-        restoreSystemControl { [weak self] response in
-            guard response.succeeded else {
-                completion(FanHelperClientError.restoreRequired)
-                return
-            }
+        let remove = { [weak self] in
             do {
                 try self?.service.unregister()
                 self?.invalidateConnection()
@@ -87,6 +85,18 @@ final class FanHelperClient: FanHelperClienting {
             } catch {
                 completion(error)
             }
+        }
+        // A helper that waits for approval never ran, so it holds no fans.
+        guard service.reload() == .enabled else {
+            remove()
+            return
+        }
+        restoreSystemControl { response in
+            guard response.succeeded else {
+                completion(FanHelperClientError.restoreRequired)
+                return
+            }
+            remove()
         }
     }
 
@@ -307,13 +317,17 @@ final class FanHelperClient: FanHelperClienting {
 enum FanHelperClientError: Error, LocalizedError {
     case restoreRequired
     case requiresSignedBuild
+    /// macOS did not register the helper, and it does not wait for approval.
+    case refused(NSError)
 
     var errorDescription: String? {
         switch self {
         case .restoreRequired:
             return "cState could not verify macOS fan control before removing the helper."
         case .requiresSignedBuild:
-            return "Cooling requires cState to be signed with an Apple Development or Developer ID certificate."
+            return "This copy of cState cannot control the fans because it is not signed."
+        case .refused:
+            return "macOS did not install the cooling helper."
         }
     }
 
@@ -322,7 +336,9 @@ enum FanHelperClientError: Error, LocalizedError {
         case .restoreRequired:
             return nil
         case .requiresSignedBuild:
-            return "Sign in to your Apple Developer account in Xcode, then rebuild cState."
+            return "Get the signed app from cstate.app, then try again."
+        case .refused(let error):
+            return "Move cState to the Applications folder, open it there and try again. If it still fails, restart the Mac.\n\n\(error.localizedDescription) (\(error.domain) \(error.code))"
         }
     }
 }

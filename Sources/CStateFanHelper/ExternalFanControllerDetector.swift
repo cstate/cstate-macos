@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 struct ExternalFanControllerDetector {
@@ -28,24 +29,31 @@ struct ExternalFanControllerDetector {
             }
     }
 
-    private static func currentProcessListing() -> String? {
-        let process = Process()
-        let output = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/bin/ps")
-        process.arguments = ["-axo", "comm="]
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-
-        do {
-            try process.run()
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else {
+    /// Reads the kernel's process list. The helper is sandboxed, so it cannot start `ps`.
+    static func currentProcessListing() -> String? {
+        var query: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL]
+        let stride = MemoryLayout<kinfo_proc>.stride
+        // The list can grow between the two calls, so a full buffer needs another try.
+        for _ in 0..<3 {
+            var size = 0
+            guard sysctl(&query, 3, nil, &size, nil, 0) == 0, size > 0 else {
                 return nil
             }
-            return String(data: data, encoding: .utf8)
-        } catch {
-            return nil
+            var processes = [kinfo_proc](
+                repeating: kinfo_proc(),
+                count: size / stride + 64
+            )
+            size = processes.count * stride
+            guard sysctl(&query, 3, &processes, &size, nil, 0) == 0 else {
+                continue
+            }
+            // The kernel keeps 16 characters of a name. "Macs Fan Control" has 16.
+            return processes.prefix(size / stride).map { process in
+                withUnsafeBytes(of: process.kp_proc.p_comm) {
+                    String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
+                }
+            }.joined(separator: "\n")
         }
+        return nil
     }
 }

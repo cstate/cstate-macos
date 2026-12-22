@@ -59,115 +59,69 @@ enum InsightsTab: String, CaseIterable, Identifiable {
     }
 }
 
-@MainActor
-final class InsightsWindowController: NSWindowController {
-    private let viewModel: InsightsViewModel
+/// Insights is a page of This Mac: the energy this Mac used and the time its agents worked.
+struct InsightsPage: View {
+    @ObservedObject var viewModel: InsightsViewModel
+    let back: () -> Void
 
-    init(recorder: InsightsRecorder) {
-        viewModel = InsightsViewModel(recorder: recorder)
-        let content = InsightsView(viewModel: viewModel)
-        let hostingController = NSHostingController(rootView: content.modifier(CStateControls()))
-        let window = NSWindow(contentViewController: hostingController)
-        window.title = "Insights · cState"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 900, height: 680))
-        window.minSize = NSSize(width: 720, height: 540)
-        window.isReleasedWhenClosed = false
-        super.init(window: window)
-        shouldCascadeWindows = true
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    func show() {
-        viewModel.refresh()
-        window?.center()
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+    var body: some View {
+        CSMacPage {
+            CSMacBack("This Mac", action: back)
+            HStack(spacing: 10) {
+                Text("Insights").csFont(.title3, .bold)
+                Spacer(minLength: 0)
+                CSMacMenuButton(title: viewModel.range.title, icon: "calendar-blank") {
+                    InsightsRange.allCases.map { range in
+                        let item = CSMenuItem(range.title) { viewModel.range = range; viewModel.refresh() }
+                        item.state = range == viewModel.range ? .on : .off
+                        return item
+                    }
+                }.help("Choose the time range")
+            }.padding(.bottom, 12)
+            CSMacSegmented(options: InsightsTab.allCases.map { ($0, $0.title) }, selection: $viewModel.tab).padding(.bottom, 18)
+            switch viewModel.tab {
+            case .energy: EnergyInsightsView(viewModel: viewModel)
+            case .agents: AgentInsightsView(viewModel: viewModel)
+            }
+        }
+        .onAppear { viewModel.refresh() }
+        .alert("Delete local history?", isPresented: $viewModel.showingDeleteConfirmation) {
+            Button("Delete", role: .destructive) { viewModel.deleteHistory() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("cState removes the saved energy and agent history from this Mac.")
+        }
     }
 }
 
-struct InsightsView: View {
-    @ObservedObject var viewModel: InsightsViewModel
-
+/// The way back from a page inside a pane.
+struct CSMacBack: View {
+    let title: String
+    let action: () -> Void
+    init(_ title: String, action: @escaping () -> Void) { self.title = title; self.action = action }
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            Divider()
-            HStack(spacing: 10) {
-                Label("View", systemImage: "chart.xyaxis.line")
-                    .cStateFont(.subheadline,weight:.semibold)
-                    .foregroundStyle(CStatePalette.secondary)
-                CSSegmentedPicker("View", selection: $viewModel.tab, options: InsightsTab.allCases.map { (value: $0, title: $0.title) }, showsTitle: false)
-                .help("Choose the activity you want to inspect")
-                Spacer()
-            }
-            .padding(.horizontal, 22)
-            .padding(.top, 14)
-
-            ScrollView {
-                Group {
-                    switch viewModel.tab {
-                    case .energy:
-                        EnergyInsightsView(viewModel: viewModel)
-                    case .agents:
-                        AgentInsightsView(viewModel: viewModel)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .scrollIndicators(.hidden)
+        Button(action: action) {
+            HStack(spacing: 4) { CSIcon("caret-left", .bold, size: 12); Text(title).csFont(.body, .medium) }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
-        .alert(
-            "Delete local history?",
-            isPresented: $viewModel.showingDeleteConfirmation
-        ) {
-            Button("Delete", role: .destructive) {
-                viewModel.deleteHistory()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Energy buckets and agent activity intervals will be removed from this Mac.")
-        }
+        .buttonStyle(.plain).foregroundStyle(CSColor.secondary).padding(.bottom, 10)
+        .keyboardShortcut(.cancelAction)
     }
+}
 
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Insights")
-                    .csSystemFont(28, .bold, .rounded)
-                Text("A quiet view of what happened while work ran.")
-                    .foregroundStyle(CStatePalette.secondary)
-            }
-            Spacer()
-            Menu {
-                ForEach(InsightsRange.allCases) { range in
-                    Button {
-                        viewModel.range = range
-                        viewModel.refresh()
-                    } label: {
-                        if range == viewModel.range {
-                            Label(range.title, systemImage: "checkmark")
-                        } else {
-                            Text(range.title)
-                        }
-                    }
-                }
-            } label: {
-                Label(viewModel.range.title, systemImage: "calendar")
-                    .cStateFont(.subheadline,weight:.semibold)
-            }
-            .menuStyle(.borderedButton)
-            .fixedSize()
-            .help("Choose the time range")
+/// One number with its name.
+private struct InsightsFact: View {
+    let title: String
+    let value: String
+    var detail: String? = nil
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).csFont(.callout).foregroundStyle(CSColor.secondary)
+            Text(value).csFont(.title3, .bold).monospacedDigit()
+            if let detail { Text(detail).csFont(.callout).foregroundStyle(CSColor.secondary).lineLimit(1) }
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 20)
-        .padding(.bottom, 12)
+        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        .background(CSMac.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -191,45 +145,9 @@ private struct EnergyInsightsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Energy use")
-                        .cStateFont(.title3,weight:.bold)
-                    Text("Estimated power drawn by this Mac")
-                        .cStateFont(.subheadline)
-                        .foregroundStyle(CStatePalette.secondary)
-                }
-                Spacer()
-                Text(updatedText)
-                    .cStateFont(.caption)
-                    .foregroundStyle(CStatePalette.secondary)
-            }
-
-            LazyVGrid(
-                columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
-                spacing: 10
-            ) {
-                metric(
-                    title: "Estimated energy",
-                    value: energyText,
-                    detail: viewModel.range == .live ? "last 24 hours" : viewModel.range.title.lowercased(),
-                    systemImage: "bolt.fill",
-                    tint: .orange
-                )
-                metric(
-                    title: "Latest reading",
-                    value: latestText,
-                    detail: sourceText,
-                    systemImage: "gauge.with.dots.needle.67percent",
-                    tint: CSColor.action
-                )
-                metric(
-                    title: "Samples",
-                    value: "\(plottedPoints.count)",
-                    detail: viewModel.snapshot.historyEnabled ? "saved locally" : "history off",
-                    systemImage: "waveform.path.ecg",
-                    tint: .green
-                )
+            HStack(alignment: .top, spacing: 10) {
+                InsightsFact(title: "Estimated energy", value: energyText, detail: viewModel.range == .live ? "Last 24 hours" : viewModel.range.title)
+                InsightsFact(title: "Power now", value: latestText, detail: sourceText)
             }
 
             VStack(alignment: .leading, spacing: 10) {
@@ -246,7 +164,7 @@ private struct EnergyInsightsView: View {
                     EmptyInsightsState(
                         symbol: "chart.xyaxis.line",
                         title: "Energy history is building",
-                        message: "Keep cState open for a few minutes to see a five-minute energy bucket."
+                        message: "Keep cState open for a few minutes. The chart then shows the first readings."
                     )
                     .frame(height: 230)
                 } else {
@@ -337,14 +255,14 @@ private struct EnergyInsightsView: View {
                         .padding(.vertical, 7)
                         .background(.quaternary.opacity(0.55), in: Capsule())
                     } else {
-                        Text("Hover or click the chart to inspect a reading")
+                        Text("Point at the chart for one reading")
                             .cStateFont(.caption)
                             .foregroundStyle(.tertiary)
                     }
                 }
             }
             .padding(16)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(CSMac.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
             if let historyError = viewModel.snapshot.historyError {
                 Label(historyError, systemImage: "exclamationmark.triangle")
@@ -355,7 +273,6 @@ private struct EnergyInsightsView: View {
 
             footer
         }
-        .padding(22)
     }
 
     private var energyText: String {
@@ -412,37 +329,6 @@ private struct EnergyInsightsView: View {
         return "\(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) on this Mac"
     }
 
-    private func metric(
-        title: String,
-        value: String,
-        detail: String,
-        systemImage: String,
-        tint: Color
-    ) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: systemImage)
-                .cStateFont(.headline)
-                .foregroundStyle(tint)
-                .frame(width: 26, height: 26)
-                .background(tint.opacity(0.12), in: Circle())
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title.uppercased())
-                    .cStateFont(.caption2,weight:.medium)
-                    .foregroundStyle(CStatePalette.secondary)
-                Text(value)
-                    .csSystemFont(CSTypeface.size(.body), .bold, .rounded)
-                Text(detail)
-                    .cStateFont(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
     private var focusedPoint: PowerPoint? {
         guard let focusedDate else { return nil }
         return plottedPoints.min {
@@ -492,53 +378,25 @@ private struct AgentInsightsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Agent activity")
-                        .cStateFont(.title3,weight:.bold)
-                    Text("Overnight sessions · prompts and file paths stay local")
-                        .cStateFont(.subheadline)
-                        .foregroundStyle(CStatePalette.secondary)
-                }
-                Spacer()
-                Picker("Agent", selection: $selectedAgentID) {
-                    Text("All agents").tag("all")
-                    ForEach(availableAgents, id: \.id) { agent in
-                        Text(agent.name).tag(agent.id)
+            HStack(alignment: .top, spacing: 10) {
+                InsightsFact(title: "Active time", value: activeTimeText, detail: "18:00–12:00, local time")
+                InsightsFact(title: "Most sessions at once", value: peakSessionsText, detail: summaryText)
+            }
+            if availableAgents.count > 1 {
+                CSMacMenuButton(title: availableAgents.first { $0.id == selectedAgentID }?.name ?? "All agents", icon: "funnel") {
+                    ([("all", "All agents")] + availableAgents).map { agent in
+                        let item = CSMenuItem(agent.1) { selectedAgentID = agent.0 }
+                        item.state = agent.0 == selectedAgentID ? .on : .off
+                        return item
                     }
                 }
-                .labelsHidden()
-                .frame(width: 150)
-                VStack(alignment: .trailing, spacing: 3) {
-                    Text(summaryText)
-                        .cStateFont(.subheadline,weight:.semibold)
-                    Text("18:00–12:00 local time")
-                        .cStateFont(.caption)
-                        .foregroundStyle(CStatePalette.secondary)
-                }
-            }
-
-            HStack(spacing: 10) {
-                activityMetric(
-                    title: "Active time",
-                    value: activeTimeText,
-                    systemImage: "clock.fill",
-                    tint: .orange
-                )
-                activityMetric(
-                    title: "Peak sessions",
-                    value: peakSessionsText,
-                    systemImage: "person.3.fill",
-                    tint: CSColor.action
-                )
-                Spacer()
             }
 
             HStack(spacing: 14) {
                 legend(color: CSColor.action, title: "Finished")
                 legend(color: .orange, title: "Running")
                 Spacer()
-                Text("Hover or click a segment")
+                Text("Point at a bar for its details")
                     .cStateFont(.caption)
                     .foregroundStyle(CStatePalette.secondary)
             }
@@ -623,23 +481,22 @@ private struct AgentInsightsView: View {
                     .buttonStyle(CStateActionButtonStyle())
                 }
                 .padding(12)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(CSMac.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "info.circle")
-                Text("Running intervals are still active. A quiet gap means the tracker did not observe an agent, not that work definitely stopped.")
+                Text("A gap means cState saw no agent. The agent can still have worked.")
             }
             .cStateFont(.caption)
             .foregroundStyle(CStatePalette.secondary)
         }
-        .padding(22)
     }
 
     private var summaryText: String {
         let sessions = intervals.count
         let agents = Set(intervals.map(\.agentID)).count
-        return "\(agents) agent\(agents == 1 ? "" : "s") · \(sessions) interval\(sessions == 1 ? "" : "s")"
+        return "\(agents) agent\(agents == 1 ? "" : "s") · \(sessions) work period\(sessions == 1 ? "" : "s")"
     }
 
     private var activeTimeText: String {
@@ -653,23 +510,6 @@ private struct AgentInsightsView: View {
     private var peakSessionsText: String {
         let peak = intervals.map(\.peakSessionCount).max() ?? 0
         return "\(peak)"
-    }
-
-    private func activityMetric(title: String, value: String, systemImage: String, tint: Color) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: systemImage)
-                .foregroundStyle(tint)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title.uppercased())
-                    .cStateFont(.caption2,weight:.medium)
-                    .foregroundStyle(CStatePalette.secondary)
-                Text(value)
-                    .csSystemFont(CSTypeface.size(.body), .bold, .rounded)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func legend(color: Color, title: String) -> some View {

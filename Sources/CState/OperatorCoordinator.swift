@@ -67,7 +67,7 @@ final class OperatorCoordinator {
                 adapters: [],
                 codexMirror: .unavailable,
                 indexedSkillCount: 0,
-                persistenceError: "Operator’s local database is unavailable."
+                persistenceError: "The database of agent sessions is unavailable."
             )
         }
 

@@ -12,18 +12,19 @@ struct CoolingPresentationSnapshot {
     var failureReason: String? {
         switch registrationState {
         case .requiresSignedBuild:
-            return "This copy of cState is not signed for cooling."
+            return "This copy of cState cannot control the fans because it is not signed."
         case .notRegistered, .notFound:
-            return "The cooling helper is not installed for this copy of cState."
+            return "To read the sensors and control the fans, cState needs its cooling helper."
         case .requiresApproval:
-            return "macOS is waiting for you to approve the cooling helper."
+            return "One step left: allow the cooling helper."
         case .enabled:
             break
         }
         guard let snapshot = helperSnapshot else { return nil }
         switch snapshot.state {
+        // A cooling mode takes the fans over, so this needs no warning.
         case .externalControllerConflict:
-            return "Macs Fan Control is open, so cState has paused its fan controls."
+            return nil
         case .unsupported:
             return "This Mac has no supported controllable fans."
         case .monitoringOnly:
@@ -39,26 +40,25 @@ struct CoolingPresentationSnapshot {
         }
     }
 
-    var recoverySuggestion: String {
+    /// The next step. Nil when there is none.
+    var recoverySuggestion: String? {
         switch registrationState {
         case .requiresSignedBuild:
-            return "Install the signed cState app, then try again."
+            return "Get the signed app from cstate.app."
         case .notRegistered, .notFound:
-            return "Choose Install Cooling Helper in the Cooling menu."
+            return "macOS asks you to allow it once."
         case .requiresApproval:
-            return "Open System Settings → General → Login Items & Extensions and allow cState to run in the background."
+            return "In System Settings, open General → Login Items & Extensions and turn on cState."
         case .enabled:
             break
         }
         switch helperSnapshot?.state {
-        case .externalControllerConflict:
-            return "Quit Macs Fan Control, then choose your cooling mode again."
-        case .monitoringOnly, .unsupported:
-            return "Use System Control. Cooling Details shows this Mac's hardware support."
+        case .externalControllerConflict, .monitoringOnly, .unsupported:
+            return nil
         case .restoreFailed:
-            return "Quit other fan-control apps and restart the Mac before trying again."
+            return "Restart the Mac before you try again."
         default:
-            return "Try your cooling mode again. If it still fails, quit cState and reopen the signed copy in Applications."
+            return "Choose the cooling mode again."
         }
     }
 
@@ -67,14 +67,12 @@ struct CoolingPresentationSnapshot {
             return switch registrationState {
             case .requiresSignedBuild:
                 "Signed Build Required"
-            case .notRegistered:
+            case .notRegistered, .notFound:
                 "Helper Not Installed"
             case .enabled:
                 "Connecting…"
             case .requiresApproval:
                 "Approval Needed"
-            case .notFound:
-                "Unavailable"
             }
         }
 
@@ -88,7 +86,7 @@ struct CoolingPresentationSnapshot {
         case .unsupported:
             "Unsupported"
         case .externalControllerConflict:
-            "Macs Fan Control"
+            "Set by Another App"
         case .unavailable:
             "Needs Attention"
         case .restoreFailed:
@@ -221,7 +219,8 @@ final class CoolingCoordinator {
             guard let self else { return }
             self.requestInFlight = false
             self.consume(response)
-            if response.succeeded {
+            if response.succeeded
+                || response.snapshot.state == .externalControllerConflict {
                 self.reconcile()
             } else {
                 self.leaseStartBlocked = true
@@ -332,7 +331,7 @@ final class CoolingCoordinator {
         let requestedProfile: FanHelperRequestedProfile =
             selectedProfile == .maximum ? .maximum : .aggressive
         if let helperSnapshot,
-           [.unavailable, .restoreFailed, .externalControllerConflict, .unsupported]
+           [.unavailable, .restoreFailed, .unsupported]
                 .contains(helperSnapshot.state) {
             leaseStartBlocked = true
             publish()
@@ -399,7 +398,9 @@ final class CoolingCoordinator {
             : nil
         message = response.message
         publish()
-        if !response.succeeded || presentation.failureReason != nil {
+        if presentation.failureReason != nil
+            || (!response.succeeded
+                && response.snapshot.state != .externalControllerConflict) {
             onFailure?(presentation)
         }
     }

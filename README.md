@@ -30,7 +30,7 @@ See `PROVENANCE.json` for source revision and included working-tree file hashes.
 
 ## Monitoring in cState
 
-cState is the Mac menu-bar app: it retains Sleep Switch’s Operator, local AI sessions, machine controls, Insights, Settings and optional iCloud companion transport. **Monitoring** is another workspace in this same app. MonitorBot remains the separate Node CLI/service for servers and monitoring jobs; connecting to it does not install or start a daemon inside cState.
+cState is the Mac menu-bar app: one main window holds the Inbox, Monitoring, AI (agents, sessions, board, skills), Devices and This Mac, with Insights and cooling details inside This Mac. Settings and the Floating Panel have their own windows, and an open chat or form can move to one. An optional private iCloud link connects the iPhone app. MonitorBot remains the separate Node CLI/service for servers and monitoring jobs; connecting to it does not install or start a daemon inside cState.
 
 Choose **Open cState…** in the menu bar or **Window → Open cState**. `--monitoring` opens that workspace after normal app startup; the older `--monitorbot` argument remains an alias. Public static pages need no API token. Scoped MonitorBot connections enable history, incident/record updates, paging and on-call controls. Their tokens use local, device-only Keychain; metadata stays in UserDefaults and is not copied to CloudKit.
 
@@ -75,13 +75,13 @@ The server's list of Security alerts for Inbox is not available yet. The Inbox r
 
 The main sidebar includes **AI** and **Devices**, with **This Mac** beneath Devices. These local sections work without adding a status page or MonitorBot connection.
 
-AI brings the existing local Agents, Sessions, Board, Skills and Automation tools into the main window. It uses the existing Codex/Hermes adapters and source permissions; it does not introduce a cloud AI service. Board grouping and all filters remain available through native menus. The Board also shows the sessions of the Claude desktop app, grouped by its own sidebar sections. Those cards are read-only: cState cannot move them between sections, and **Open in Claude** opens the session in the Claude app.
+AI brings the existing local Agents, Sessions, Board, Skills and Automation tools into the main window. It uses the existing Codex/Hermes adapters and source permissions; it does not introduce a cloud AI service. A chat opens beside the board with its messages, a summary and a field to answer it. The direct-download version sends the answer through the `codex` or `claude` command on this Mac. The App Store version copies it and opens the chat. Board grouping and all filters remain available through native menus. The Board also shows the sessions of the Claude desktop app, grouped by its own sidebar sections. Those cards are read-only: cState cannot move them between sections, and **Open in Claude** opens the session in the Claude app.
 
 This Mac shows live CPU and memory usage, local disk capacity/available space, battery and power source, estimated power when reported, temperature, fan RPMs and available sensors. About this Mac includes macOS, processor count, thermal state and uptime. It reuses the Sleep Switch-derived readers; device values refresh every five seconds while the app is active, and **⌘R** refreshes the selected workspace.
 
 Phosphor Regular icons identify the sidebar, workspace toolbar and device rows. CPU, memory and disk usage turn amber at 80% and red at 95%, with explicit warning text; battery warnings start at 20% and 10% remaining. Memory usage is the existing host estimate, not macOS memory pressure. The disk reading covers the volume containing the app's home directory and stays local. Missing readings remain unavailable. The icon license ships in `THIRD_PARTY_NOTICES.md`.
 
-Cooling data depends on the existing direct-build signed cooling helper and hardware support. The sandboxed App Store target and helper-free preview show unavailable readings explicitly; they do not fabricate RPMs, temperatures or power estimates.
+Cooling data depends on the direct build, its signed cooling helper and hardware support. The helper is sandboxed (`Config/FanHelper/CStateFanHelper.entitlements`): macOS remembers for each bundle ID that a sandboxed build ran, and then refuses an unsandboxed helper with "Operation not permitted". New file, IOKit or process access in the helper needs an entitlement. The App Store target says that it cannot control the fans; the helper-free preview shows unavailable readings explicitly; they do not fabricate RPMs, temperatures or power estimates.
 
 ## Local UI verification
 
@@ -97,4 +97,4 @@ For resource thresholds and the read-only volume sampler, run `/bin/zsh Tests/De
 
 ## App icon
 
-`Assets/AppIcon.icon` is authored in Icon Composer from the exact canonical cState outline and orange core. The outline has a dark-appearance specialization; system Mono produces the clear/tinted variants. Both the direct build and Xcode target compile the layered package alongside legacy icon assets. The iOS project uses the same package at `Companion/AppIcon.icon`. Composer previews and compiled Aqua/DarkAqua/tintable rendition metadata are local evidence; device/store appearance remains separate.
+`Assets/AppIcon.icon` is authored in Icon Composer from the canonical cState outline and dot, as two glass layers. Both are black on orange, and orange on black in the dark appearance; system Mono produces the clear/tinted variants. Both the direct build and Xcode target compile the layered package alongside legacy icon assets. The iOS project uses the same package at `Companion/AppIcon.icon`; keep the two equal. The alternative icons are in `cstate-ios/Companion/`. After a change there, run `../cstate-ios/render-icons.sh`, which also renders `Assets/DockIcons`. Composer previews and compiled Aqua/DarkAqua/tintable rendition metadata are local evidence; device/store appearance remains separate.

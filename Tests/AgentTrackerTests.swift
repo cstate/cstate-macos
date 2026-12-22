@@ -10,7 +10,6 @@ struct AgentTrackerTests {
           102 /Users/test/.local/share/claude/versions/2.1.0/claude
           123 /Users/test/.hermes/bin/hermes
           103 /Users/test/.opencode/bin/opencode
-          104 /opt/homebrew/bin/node /opt/homebrew/lib/node_modules/@google/gemini-cli/dist/index.js
           105 /Users/test/.local/bin/agy
           106 /usr/local/bin/copilot
           107 /Users/test/.venv/bin/python /Users/test/.venv/lib/python3.13/site-packages/aider/main.py
@@ -41,7 +40,6 @@ struct AgentTrackerTests {
                 "claude-code",
                 "hermes-agent",
                 "opencode",
-                "gemini-cli",
                 "antigravity-cli",
                 "github-copilot",
                 "aider",

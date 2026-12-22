@@ -2,16 +2,15 @@ import Foundation
 
 enum CompanionOperatorProjection {
     static let sharingKey = "companionOperatorContentSharingEnabled"
-    static let workflowLanes = ["Inbox", "Planned", "Doing", "Waiting", "Done"]
 
     static func key(_ category: String, _ localID: String) -> String {
         CompanionRemoteWorkSummary.pseudonymousID(harnessID: category, localID: localID)
     }
 
     static func make(
-        sessions: [OperatorSession], threads: [CodexThreadMirror], skills: [OperatorSkillRecord],
+        sessions: [OperatorSession], threads: [CodexThreadMirror],
         sources: [OperatorAdapterSnapshot], workflowLanes: [String: String], sharingEnabled: Bool,
-        triggersEnabled: Bool, diagnosticsEnabled: Bool, historyEnabled: Bool, now: Date = Date()
+        triggersEnabled: Bool, historyEnabled: Bool, now: Date = Date()
     ) -> CompanionOperatorSnapshot {
         let threadIndex = Dictionary(threads.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let orderedSessions = sessions.sorted { ($0.lastActivityAt ?? $0.startedAt) > ($1.lastActivityAt ?? $1.startedAt) }
@@ -45,21 +44,16 @@ enum CompanionOperatorProjection {
                 question: thread.question.map { String($0.summary.prefix(300)) },
                 questionText: thread.question.map { String($0.text.prefix(8_000)) })
         } : []
-        let projectedSkills: [CompanionOperatorSkill] = sharingEnabled ? skills.prefix(300).map {
-            CompanionOperatorSkill(id: key("skill", $0.id), name: String($0.skill.name.prefix(160)), sourceGroup: String($0.skill.sourceGroup.prefix(80)),
-                tags: $0.metadata.tags.prefix(20).map { String($0.prefix(60)) }, isFavourite: $0.metadata.isFavourite,
-                useCount: $0.useCount, modifiedAt: $0.skill.modifiedAt)
-        } : []
+        // No iPhone screen shows skills or the diagnostics switch. The fields stay for older versions of the app.
         var snapshot = CompanionOperatorSnapshot(updatedAt: now, sharingEnabled: sharingEnabled, sessions: projectedSessions,
-            threads: projectedThreads, skills: projectedSkills,
+            threads: projectedThreads, skills: [],
             sources: sources.map { CompanionOperatorSource(id: $0.harnessID, name: $0.harnessName, status: $0.availability.displayTitle,
                 capabilities: $0.capabilities.filter(\.isSupported).map { $0.kind.rawValue }) },
             totalSessionCount: sessions.count, totalThreadCount: sharingEnabled ? threads.count : 0,
-            totalSkillCount: sharingEnabled ? skills.count : 0, triggersEnabled: triggersEnabled,
-            diagnosticsEnabled: diagnosticsEnabled, historyEnabled: historyEnabled)
+            totalSkillCount: 0, triggersEnabled: triggersEnabled,
+            diagnosticsEnabled: false, historyEnabled: historyEnabled)
         while (try? CompanionJSON.encoder.encode(snapshot).count) ?? Int.max > 400_000 {
-            if !snapshot.skills.isEmpty { snapshot.skills.removeLast() }
-            else if !snapshot.threads.isEmpty { snapshot.threads.removeLast() }
+            if !snapshot.threads.isEmpty { snapshot.threads.removeLast() }
             else if !snapshot.sessions.isEmpty { snapshot.sessions.removeLast() }
             else { break }
         }
@@ -79,13 +73,5 @@ enum CompanionOperatorProjection {
             messages.append(CompanionOperatorMessage(id: key("message", message.id), role: message.role.rawValue, text: text, createdAt: message.createdAt))
         }
         return CompanionOperatorContent(itemID: key("thread", thread.id), kind: "thread", title: String(thread.title.prefix(200)), text: nil, messages: messages.reversed(), isTruncated: truncated).bounded()
-    }
-
-    static func skillContent(_ skill: OperatorSkillRecord) throws -> CompanionOperatorContent {
-        let handle = try FileHandle(forReadingFrom: skill.skill.sourceURL)
-        defer { try? handle.close() }
-        let data = try handle.read(upToCount: 180_001) ?? Data()
-        return CompanionOperatorContent(itemID: key("skill", skill.id), kind: "skill", title: skill.skill.name,
-            text: String(decoding: data.prefix(180_000), as: UTF8.self), messages: [], isTruncated: data.count > 180_000).bounded()
     }
 }

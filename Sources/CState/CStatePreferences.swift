@@ -12,7 +12,6 @@ enum CStatePreferenceKey {
     static let agentTriggerEnabled = "agentTriggerEnabled"
     static let agentStartedTriggerCommand = "agentStartedTriggerCommand"
     static let agentFinishedTriggerCommand = "agentFinishedTriggerCommand"
-    static let agentDiagnosticsEnabled = "agentDiagnosticsEnabled"
     static let codexActiveWindowSeconds = "codexActiveWindowSeconds"
     static let statusBarIconKind = "statusBarIconKind"
     static let statusBarIconWide = "statusBarIconWide"

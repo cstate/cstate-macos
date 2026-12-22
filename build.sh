@@ -61,9 +61,18 @@ else
   echo "Skipping the skills helper: run npm install in ../cstate-cli first."
 fi
 
+# Shortcuts, Siri and Spotlight read the app's actions from Metadata.appintents. Xcode makes it by itself; here the
+# compiler writes the constant values of these protocols, and appintentsmetadataprocessor turns them into the file.
+intent_protocols="$arch_dir/intent-protocols.json"
+print -r -- '["AnyResolverProviding","AppEntity","AppEnum","AppExtension","AppIntent","AppIntentsPackage","AppShortcutProviding","AppShortcutsProvider","AppUnionValue","AppUnionValueCasesProviding","DynamicOptionsProvider","EntityQuery","ExtensionPointDefining","IntentValueQuery","Resolver","TransientEntity","_AssistantIntentsProvider","_GenerativeFunctionExtractable","_IntentValueRepresentable"]' > "$intent_protocols"
+
 for arch in arm64 x86_64; do
   xcrun swiftc \
     -O \
+    -whole-module-optimization \
+    -module-name cState \
+    -emit-const-values-path "$arch_dir/cState-$arch.swiftconstvalues" \
+    -Xfrontend -const-gather-protocols-file -Xfrontend "$intent_protocols" \
     -parse-as-library \
     -target "$arch-apple-macos13.0" \
     -framework AppKit \
@@ -88,6 +97,8 @@ for arch in arm64 x86_64; do
     -framework AppKit \
     -framework IOKit \
     -framework Security \
+    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist \
+    -Xlinker "$script_dir/Config/FanHelper/Info.plist" \
     "$script_dir/Sources/CState/CoolingTelemetry.swift" \
     "$script_dir/Sources/CStateFanProtocol/"*.swift \
     "$script_dir/Sources/CStateFanHelper/"*.swift \
@@ -110,6 +121,28 @@ xcrun lipo -create \
   "$arch_dir/CState-arm64" \
   "$arch_dir/CState-x86_64" \
   -output "$app_dir/Contents/MacOS/CState"
+
+print -rl -- "$script_dir/Sources/CState/"*.swift "$script_dir/Sources/CStateUI/"*.swift "$script_dir/Sources/Shared/CompanionLiveActivityModels.swift" \
+  "$script_dir/Sources/Shared/SharedContextIntake.swift" "$script_dir/Sources/CStatePowerProtocol/"*.swift "$script_dir/Sources/CStateFanProtocol/"*.swift > "$arch_dir/intent-sources"
+print -r -- "$arch_dir/cState-arm64.swiftconstvalues" > "$arch_dir/intent-values"
+xcrun appintentsmetadataprocessor \
+  --output "$app_dir/Contents/Resources" \
+  --toolchain-dir "$(dirname "$(dirname "$(dirname "$(xcrun --find swiftc)")")")" \
+  --module-name cState \
+  --sdk-root "$(xcrun --sdk macosx --show-sdk-path)" \
+  --xcode-version "$(xcodebuild -version | awk '/Build version/ { print $3 }')" \
+  --platform-family macOS \
+  --deployment-target 13.0 \
+  --target-triple arm64-apple-macos13.0 \
+  --bundle-identifier com.uncascade.cstate.macos \
+  --binary-file "$arch_dir/CState-arm64" \
+  --source-file-list "$arch_dir/intent-sources" \
+  --swift-const-vals-list "$arch_dir/intent-values" \
+  --compile-time-extraction --deployment-aware-processing --no-app-shortcuts-localization --force --quiet-warnings
+if [[ ! -f "$app_dir/Contents/Resources/Metadata.appintents/extract.actionsdata" ]]; then
+  echo "The App Intents metadata is missing: Shortcuts would show no cState actions."
+  exit 1
+fi
 
 xcrun lipo -create \
   "$helper_arch_dir/CStateFanHelper-arm64" \
@@ -159,6 +192,8 @@ sed -e 's/$(EXECUTABLE_NAME)/cStateDockTile/' -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)
   "$script_dir/AppStore/DockTile-Info.plist" > "$dock_tile_dir/Contents/Info.plist"
 
 cp "$script_dir/Sources/CStateUI/Fonts/"* "$app_dir/Contents/Resources/"
+# The other Dock icons, rendered with their glass by render-icons.sh in the iOS repo.
+cp -R "$script_dir/Assets/DockIcons" "$app_dir/Contents/Resources/"
 xcrun actool \
   "$script_dir/AppStore/Assets.xcassets" \
   "$script_dir/Sources/CStateUI/Icons.xcassets" \
@@ -176,17 +211,28 @@ xattr -cr "$app_dir"
 # in a synced folder. It makes an otherwise valid signature fail closed.
 xattr -r -d com.apple.FinderInfo "$app_dir" 2>/dev/null || true
 xattr -r -d 'com.apple.fileprovider.fpfs#P' "$app_dir" 2>/dev/null || true
+# Passkeys need the associated domain. macOS refuses to launch an app whose
+# profile does not allow it, so it is added only when the profile has it.
+# Without it the app hides its passkey buttons.
+app_entitlements="$script_dir/Config/Direct/CState.entitlements"
+if [[ -n "$provisioning_profile" ]] && security cms -D -i "$provisioning_profile" 2>/dev/null | grep -q "com.apple.developer.associated-domains"; then
+  cp "$app_entitlements" "$arch_dir/CState.entitlements"
+  app_entitlements="$arch_dir/CState.entitlements"
+  /usr/libexec/PlistBuddy -c "Add :com.apple.developer.associated-domains array" \
+    -c "Add :com.apple.developer.associated-domains:0 string webcredentials:cloud.cstate.app" "$app_entitlements"
+fi
 helper_sign_arguments=(
   --force
   --options runtime
   --identifier com.uncascade.cstate.macos.fanhelper
+  --entitlements "$script_dir/Config/FanHelper/CStateFanHelper.entitlements"
   --sign "$signing_identity"
 )
 app_sign_arguments=(
   --force
   --options runtime
   --identifier com.uncascade.cstate.macos
-  --entitlements "$script_dir/Config/Direct/CState.entitlements"
+  --entitlements "$app_entitlements"
   --sign "$signing_identity"
 )
 if [[ "$signing_identity" != "-" ]]; then

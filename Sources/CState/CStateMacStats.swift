@@ -1,0 +1,244 @@
+import AppKit
+import Combine
+import Darwin
+
+// The readings of this Mac for the floating panel and This Mac: load, swap, pressure, network, and what needs attention.
+// Readings stay in memory for two minutes. They are not saved and not sent.
+
+struct MacReading: Equatable {
+    enum Pressure: Int { case normal = 1, warning = 2, critical = 4 }
+    var time: Date
+    var cpu: Double?
+    var memoryUsed: UInt64?, memoryTotal: UInt64?
+    var pressure: Pressure?
+    /// The parts of the used memory: apps with the system, and what macOS compressed. Files that it only keeps for speed are apart.
+    var memoryApps: UInt64?, memoryCompressed: UInt64?, memoryFiles: UInt64?
+    var swapUsed: UInt64?
+    /// Bytes per second to and from the swap file.
+    var swapRate: Double?
+    var storageFree: Int64?, storageTotal: Int64?, storageName: String?
+    var temperature: Double?
+    var fanRPM: Double?, fanMaximum: Double?
+    var battery: Double?, isCharging = false
+    var isPluggedIn = false
+    /// What this Mac uses now, what the charger gives and what the charger can give.
+    var watts: Double?, wattsIn: Double?, charger: Double?, wattsFromBattery = 0.0
+    var isHot = false
+    /// Bytes per second.
+    var down: Double?, up: Double?
+
+    var storageFreePercent: Double? { guard let storageFree, let storageTotal, storageTotal > 0 else { return nil }; return Double(storageFree) / Double(storageTotal) * 100 }
+}
+
+/// What can be wrong with this Mac.
+enum MacAlert: String, CaseIterable, Identifiable {
+    case cpu, memory, swap, storage, temperature, battery
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .cpu: "CPU busy for 5 minutes"
+        case .memory: "High memory pressure"
+        case .swap: "Swap grows fast"
+        case .storage: "Disk almost full"
+        case .temperature: "This Mac is too hot"
+        case .battery: "Low battery"
+        }
+    }
+    func line(_ reading: MacReading) -> String {
+        switch self {
+        case .cpu: reading.cpu.map { "CPU busy for 5 minutes · \(Int($0.rounded()))%" } ?? title
+        case .memory: title
+        case .swap: reading.swapUsed.map { "Swap grows fast · \(MacFormat.memory($0)) used" } ?? title
+        case .storage: reading.storageFree.map { "Disk almost full · \(MacFormat.disk($0)) free" } ?? title
+        case .temperature: reading.temperature.map { "This Mac is too hot · \(Int($0.rounded())) °C" } ?? title
+        case .battery: reading.battery.map { "Low battery · \(Int($0.rounded()))%" } ?? title
+        }
+    }
+}
+
+enum MacFormat {
+    private static func short(_ value: Double, _ unit: String) -> String { value.formatted(.number.precision(.fractionLength(value < 9.95 ? 1 : 0))) + " " + unit }
+    static func memory(_ bytes: UInt64) -> String { let gb = Double(bytes) / 1_073_741_824; return gb < 0.95 ? "\(bytes / 1_048_576) MB" : short(gb, "GB") }
+    static func disk(_ bytes: Int64) -> String { let gb = Double(bytes) / 1e9; return gb >= 1_000 ? short(gb / 1_000, "TB") : short(gb, "GB") }
+    static func rate(_ bytes: Double) -> String { bytes < 1e6 ? "\(Int((bytes / 1_000).rounded())) KB/s" : short(bytes / 1e6, "MB/s") }
+}
+
+/// Decides when a reading needs the person. A limit must hold for a while, and it ends at another limit, so a dot does not blink.
+struct MacAttention {
+    private struct Latch { var on = false; var since: Date? }
+    private var latches: [MacAlert: Latch] = [:]
+    private var swaps: [(time: Date, used: UInt64)] = []
+    private var last: Date?
+
+    private(set) var active: Set<MacAlert> = []
+
+    mutating func update(_ r: MacReading) {
+        // After a sleep, the time between two readings says nothing about the load.
+        if let last, r.time.timeIntervalSince(last) > 120 || r.time < last { for key in latches.keys { latches[key]?.since = nil }; swaps = [] }
+        last = r.time
+        if let cpu = r.cpu { step(.cpu, bad: cpu >= 90, good: cpu < 75, after: 300, until: 60, r.time) }
+        if let pressure = r.pressure { step(.memory, bad: pressure == .critical, good: pressure == .normal, after: 60, until: 0, r.time) }
+        if let swap = r.swapUsed {
+            swaps.append((r.time, swap)); swaps.removeAll { r.time.timeIntervalSince($0.time) > 600 }
+            let growth = Double(swap) - Double(swaps.map(\.used).min() ?? swap)
+            let tight = r.pressure.map { $0 != .normal } ?? false
+            step(.swap, bad: tight && growth >= 2 * 1_073_741_824, good: growth < 512 * 1_048_576 || !tight, after: 0, until: 0, r.time)
+        }
+        if let free = r.storageFreePercent { step(.storage, bad: free < 10, good: free > 12, after: 0, until: 0, r.time) }
+        step(.temperature, bad: r.isHot, good: !r.isHot, after: 0, until: 0, r.time)
+        if let battery = r.battery { step(.battery, bad: battery <= 20 && !r.isCharging, good: battery > 25 || r.isCharging, after: 0, until: 0, r.time) }
+        active = Set(latches.filter(\.value.on).keys)
+    }
+    private mutating func step(_ alert: MacAlert, bad: Bool, good: Bool, after: TimeInterval, until: TimeInterval, _ now: Date) {
+        var latch = latches[alert] ?? Latch()
+        if latch.on ? good : bad {
+            let since = latch.since ?? now
+            latch.since = since
+            if now.timeIntervalSince(since) >= (latch.on ? until : after) { latch.on.toggle(); latch.since = nil }
+        } else { latch.since = nil }
+        latches[alert] = latch
+    }
+}
+
+/// What needs the person now, without what they have seen. It changes rarely, so the whole panel can follow it.
+@MainActor final class CSMacAlerts: ObservableObject {
+    static let shared = CSMacAlerts()
+    @Published fileprivate(set) var now: [MacAlert] = []
+}
+
+@MainActor final class CSMacStats: ObservableObject {
+    static let shared = CSMacStats()
+    /// The last two minutes, newest last. One change for each sample, so the tiles draw once.
+    @Published private(set) var history: [MacReading] = []
+    var reading: MacReading? { history.last }
+    var alerts: [MacAlert] { CSMacAlerts.shared.now }
+
+    /// The slower readings: temperature, fans, battery and disk.
+    var provider: () -> CStateDeviceSnapshot? = { nil }
+    private var slow: (time: Date, device: CStateDeviceSnapshot)?
+    private let sampler = SystemLoadSampler()
+    private var attention = MacAttention()
+    private var bytes: (time: Date, links: [String: (UInt32, UInt32)])?
+    private var loop: Task<Void, Never>?
+    private var pace: TimeInterval?
+    private var wants: [String: TimeInterval] = [:]
+    private var observer: AnyCancellable?
+    private static let seenKey = "csMacSeenV1"
+    /// The disk space left, in percent, when the person clicked Seen.
+    private var seenDisk = UserDefaults.standard.object(forKey: seenKey) as? Double
+    private var seen: Set<MacAlert> = []
+
+    private init() {
+        if seenDisk != nil { seen.insert(.storage) }
+        observer = CSPanelStore.shared.$layout.map(\.alertsOff).removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in MainActor.assumeIsolated { self?.settle() } }
+    }
+
+    /// Each view says how often it needs a reading, or nil for never. The fastest one wins.
+    func want(_ seconds: TimeInterval?, for name: String) {
+        wants[name] = seconds
+        let seconds = wants.values.min()
+        guard seconds != pace else { return }
+        pace = seconds
+        loop?.cancel(); loop = nil
+        guard let seconds else { return }
+        loop = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.sample()
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            }
+        }
+    }
+
+    func sample(_ now: Date = Date()) {
+        if let last = reading?.time, (0..<1.5).contains(now.timeIntervalSince(last)) { return }
+        if slow == nil || now.timeIntervalSince(slow!.time) >= 10, let device = provider() { slow = (now, device) }
+        let load = sampler.sample(at: now), device = slow?.device, machine = device?.machine
+        var r = MacReading(time: now, cpu: load.cpuPercent, memoryUsed: load.memoryUsedBytes, memoryTotal: load.memoryTotalBytes, pressure: Self.pressure(), swapUsed: Self.swap())
+        r.storageFree = device?.storage?.availableBytes; r.storageTotal = device?.storage?.totalBytes; r.storageName = device?.storage?.name
+        r.temperature = machine?.temperatureCelsius
+        r.fanRPM = device?.fans.map(\.actualRPM).max(); r.fanMaximum = device?.fans.compactMap(\.maximumRPM).max()
+        r.battery = machine?.batteryPercent.map { Double($0) }; r.isCharging = machine.map { $0.isCharging } ?? false
+        r.isHot = [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
+        network(&r)
+        memory(&r)
+        Self.power(&r)
+        history = history.filter { now.timeIntervalSince($0.time) <= 125 && $0.time < now } + [r]
+        attention.update(r)
+        settle()
+    }
+
+    /// Clears the dot until it gets worse: the disk loses another 2%, or the problem ends and starts again.
+    func markSeen() {
+        seen.formUnion(alerts)
+        if alerts.contains(.storage), let free = reading?.storageFreePercent { seenDisk = free; UserDefaults.standard.set(free, forKey: Self.seenKey) }
+        settle()
+    }
+    private func settle() {
+        guard let reading else { return }
+        seen = seen.filter { attention.active.contains($0) || ($0 == .storage && reading.storageFreePercent == nil) }
+        if let free = reading.storageFreePercent, let old = seenDisk, free <= old - 2 { seen.remove(.storage) }
+        if reading.storageFreePercent != nil, !seen.contains(.storage), seenDisk != nil { seenDisk = nil; UserDefaults.standard.removeObject(forKey: Self.seenKey) }
+        let off = CSPanelStore.shared.layout.alertsOff
+        let new = MacAlert.allCases.filter { attention.active.contains($0) && !seen.contains($0) && !off.contains($0) }
+        if new != alerts { CSMacAlerts.shared.now = new }
+        if CSMacAttention.shared.thisMac != !new.isEmpty { CSMacAttention.shared.thisMac = !new.isEmpty }
+    }
+
+    private var swapped: (time: Date, bytes: UInt64)?
+    /// The same parts as Activity Monitor.
+    private func memory(_ r: inout MacReading) {
+        let host = mach_host_self()
+        defer { mach_port_deallocate(mach_task_self_, host) }
+        var vm = vm_statistics64_data_t(), page: vm_size_t = 0
+        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &vm) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { host_statistics64(host, HOST_VM_INFO64, $0, &count) } }
+        guard result == KERN_SUCCESS, host_page_size(host, &page) == KERN_SUCCESS else { return }
+        let size = UInt64(page), purgeable = UInt64(vm.purgeable_count), own = UInt64(vm.internal_page_count)
+        r.memoryApps = ((own > purgeable ? own - purgeable : 0) + UInt64(vm.wire_count)) * size
+        r.memoryCompressed = UInt64(vm.compressor_page_count) * size
+        r.memoryFiles = (UInt64(vm.external_page_count) + purgeable) * size
+        let bytes = (vm.swapins &+ vm.swapouts) &* size
+        if let old = swapped, bytes >= old.bytes, r.time > old.time { r.swapRate = Double(bytes - old.bytes) / r.time.timeIntervalSince(old.time) }
+        swapped = (r.time, bytes)
+    }
+
+    /// The same meters as the Power page, so both show the same watts. A Mac without them gives nothing here.
+    private static func power(_ r: inout MacReading) {
+        let power = PowerReading.read(r.time)
+        r.isPluggedIn = power.isPluggedIn; r.charger = power.charger
+        r.watts = power.total; r.wattsIn = power.cable?.watts; r.wattsFromBattery = power.fromBattery
+    }
+
+    private static func pressure() -> MacReading.Pressure? {
+        var level: Int32 = 0, size = MemoryLayout<Int32>.size
+        guard sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nil, 0) == 0 else { return nil }
+        return MacReading.Pressure(rawValue: Int(level))
+    }
+    private static func swap() -> UInt64? {
+        var usage = xsw_usage(), size = MemoryLayout<xsw_usage>.size
+        guard sysctlbyname("vm.swapusage", &usage, &size, nil, 0) == 0 else { return nil }
+        return usage.xsu_used
+    }
+    /// The traffic of the network ports of this Mac. The counters are 32 bits wide and start again at zero, so only steps count.
+    private func network(_ r: inout MacReading) {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0 else { return }
+        defer { freeifaddrs(first) }
+        var links: [String: (UInt32, UInt32)] = [:]
+        var next = first
+        while let link = next?.pointee {
+            next = link.ifa_next
+            guard link.ifa_addr?.pointee.sa_family == UInt8(AF_LINK), let data = link.ifa_data else { continue }
+            let name = String(cString: link.ifa_name)
+            guard name.hasPrefix("en") else { continue }
+            let counts = data.assumingMemoryBound(to: if_data.self).pointee
+            links[name] = (counts.ifi_ibytes, counts.ifi_obytes)
+        }
+        defer { bytes = (r.time, links) }
+        guard let bytes, r.time.timeIntervalSince(bytes.time) > 0 else { return }
+        let seconds = r.time.timeIntervalSince(bytes.time)
+        var down = 0.0, up = 0.0
+        for (name, now) in links { if let old = bytes.links[name] { down += Double(now.0 &- old.0); up += Double(now.1 &- old.1) } }
+        r.down = down / seconds; r.up = up / seconds
+    }
+}

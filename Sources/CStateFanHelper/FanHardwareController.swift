@@ -128,9 +128,6 @@ final class FanHardwareController: FanHardwareControlling {
         guard hasRecoveryMarker() else {
             throw FanHardwareError.writeFailed
         }
-        guard !externalControllerIsRunning() else {
-            throw FanHardwareError.externalControllerConflict
-        }
 
         let before = monitor.snapshot(at: now())
         guard fanLayoutMatches(before.fans, requireQualifiedBounds: true) else {

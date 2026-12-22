@@ -15,7 +15,6 @@ struct CStatePreferencesSnapshot: Equatable {
     var lidClosedSafetyMessage: String?
     var lidClosedDiagnostics: String
     var agentTriggers: AgentTriggerConfiguration
-    var diagnosticsEnabled: Bool
     var codexActiveWindowSeconds: Int
     var coolingDescription: String?
     var aggressiveComfortTargetCelsius: Double?
@@ -36,7 +35,7 @@ struct CStatePreferencesSnapshot: Equatable {
         lidClosedSafetyMessage: nil,
         lidClosedDiagnostics: "Lid-closed diagnostics are unavailable.",
         agentTriggers: .disabled,
-        diagnosticsEnabled: false, codexActiveWindowSeconds: 180, coolingDescription: nil,
+        codexActiveWindowSeconds: 180, coolingDescription: nil,
         aggressiveComfortTargetCelsius: nil, aggressiveLaunchBoostDemand: nil,
         statusBarAppearance: StatusBarAppearance(iconStyle: .adaptive, showsColoredStatusDots: true),
         showsDockIcon: false,
@@ -57,7 +56,6 @@ enum CStatePreferencesMutation {
     case lidClosedMinimumBatteryPercent(Int)
     case lidClosedRequiresExternalPower(Bool)
     case agentTriggers(AgentTriggerConfiguration)
-    case diagnosticsEnabled(Bool)
     case codexActiveWindowSeconds(Int)
     case aggressiveComfortTarget(Double)
     case aggressiveLaunchBoost(Double)
@@ -81,16 +79,18 @@ final class CStatePreferencesWindowController: NSWindowController {
     init(
         snapshotProvider: @escaping () -> CStatePreferencesSnapshot,
         apply: @escaping (CStatePreferencesMutation) -> Void,
-        showDiagnostics: @escaping () -> Void,
-        showCoolingDetails: @escaping () -> Void,
-        showDeviceManager: @escaping () -> Void
+        detection: @escaping () -> AgentDetectionSnapshot,
+        scanAgents: @escaping () -> Void,
+        showCooling: @escaping () -> Void,
+        showDevices: @escaping () -> Void
     ) {
         viewModel = PreferencesViewModel(
             snapshotProvider: snapshotProvider,
             apply: apply,
-            showDiagnostics: showDiagnostics,
-            showCoolingDetails: showCoolingDetails,
-            showDeviceManager: showDeviceManager
+            detection: detection,
+            scanAgents: scanAgents,
+            showCooling: showCooling,
+            showDevices: showDevices
         )
         let host = NSHostingController(rootView: PreferencesWindowView(viewModel: viewModel).modifier(CStateControls()))
         let window = NSWindow(contentViewController: host)
@@ -121,22 +121,25 @@ private final class PreferencesViewModel: ObservableObject {
     @Published private(set) var snapshot: CStatePreferencesSnapshot
     private let snapshotProvider: () -> CStatePreferencesSnapshot
     private let applyAction: (CStatePreferencesMutation) -> Void
-    private let showDiagnosticsAction: () -> Void
-    private let showCoolingDetailsAction: () -> Void
-    private let showDeviceManagerAction: () -> Void
+    let detection: () -> AgentDetectionSnapshot
+    let scanAgents: () -> Void
+    let showCooling: () -> Void
+    let showDevices: () -> Void
 
     init(
         snapshotProvider: @escaping () -> CStatePreferencesSnapshot,
         apply: @escaping (CStatePreferencesMutation) -> Void,
-        showDiagnostics: @escaping () -> Void,
-        showCoolingDetails: @escaping () -> Void,
-        showDeviceManager: @escaping () -> Void
+        detection: @escaping () -> AgentDetectionSnapshot,
+        scanAgents: @escaping () -> Void,
+        showCooling: @escaping () -> Void,
+        showDevices: @escaping () -> Void
     ) {
         self.snapshotProvider = snapshotProvider
         applyAction = apply
-        showDiagnosticsAction = showDiagnostics
-        showCoolingDetailsAction = showCoolingDetails
-        showDeviceManagerAction = showDeviceManager
+        self.detection = detection
+        self.scanAgents = scanAgents
+        self.showCooling = showCooling
+        self.showDevices = showDevices
         snapshot = snapshotProvider()
     }
 
@@ -147,9 +150,6 @@ private final class PreferencesViewModel: ObservableObject {
         reload()
     }
 
-    func showDiagnostics() { showDiagnosticsAction() }
-    func showCoolingDetails() { showCoolingDetailsAction() }
-    func showDeviceManager() { showDeviceManagerAction() }
 
     func copyLidClosedDiagnostics() {
         NSPasteboard.general.clearContents()
@@ -171,8 +171,9 @@ private struct PreferencesWindowView: View {
     @AppStorage(CSAppIcon.key) private var dockIcon=CSAppIcon.current.rawValue
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @ObservedObject private var floatingPanel = CStateFloatingPanel.shared
     @AppStorage("csSettingsTabV1") private var tab = "appearance"
-    private static let tabs: [(id: String, title: String)] = [("appearance", "Appearance"), ("general", "General"), ("automation", "Automation"), ("safety", "Safety"), ("data", "Data & iPhone")]
+    private static let tabs: [(id: String, title: String)] = [("appearance", "Appearance"), ("general", "General"), ("panel", "Panel"), ("automation", "Automation"), ("safety", "Safety"), ("data", "Data & iPhone")]
 
     /// The app's own tab bar: the system one keeps its small text at every text size.
     var body: some View {
@@ -182,6 +183,7 @@ private struct PreferencesWindowView: View {
             Group {
                 switch tab {
                 case "general": generalTab
+                case "panel": panelTab
                 case "automation": automationTab
                 case "safety": safetyTab
                 case "data": dataTab
@@ -195,6 +197,16 @@ private struct PreferencesWindowView: View {
         .tint(CStatePalette.action)
         .frame(minWidth: 560, minHeight: 530)
         .csTypefaceRoot()
+    }
+
+    /// The same options as the gear of the floating panel.
+    private var panelTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                CSMacSwitchRow(title: "Floating Panel", note: "A small window that stays over every app", isOn: floatingPanel.isOpen) { floatingPanel.toggle() }
+                CSPanelCustomize()
+            }.padding(.horizontal, 28).padding(.vertical, 14)
+        }
     }
 
     private var appearanceTab: some View {
@@ -360,10 +372,6 @@ private struct PreferencesWindowView: View {
             }
 
             Section("Detection") {
-                Toggle("Keep local agent detection diagnostics", isOn: binding(
-                    get: { viewModel.snapshot.diagnosticsEnabled },
-                    set: { .diagnosticsEnabled($0) }
-                ))
                 Picker("Codex quiet-window", selection: binding(
                     get: { viewModel.snapshot.codexActiveWindowSeconds },
                     set: { .codexActiveWindowSeconds($0) }
@@ -377,14 +385,9 @@ private struct PreferencesWindowView: View {
                 Text("A Codex task without a local session-log update for this long is treated as idle. Shorter windows clear stale tasks sooner; longer windows tolerate quiet network waits.")
                     .cStateFont(.caption)
                     .foregroundStyle(CStatePalette.secondary)
-                HStack {
-                    Button("Open Detection Diagnostics…") { viewModel.showDiagnostics() }
-                    Spacer()
-                    Text("Current local state only")
-                        .cStateFont(.caption)
-                        .foregroundStyle(CStatePalette.secondary)
-                }
             }
+
+            AgentDetectionSection(read: viewModel.detection, scan: viewModel.scanAgents)
         }
         .formStyle(.grouped)
     }
@@ -461,7 +464,7 @@ private struct PreferencesWindowView: View {
                     Text("Aggressive gives every qualified fan a brief launch boost, then follows the hottest live temperature every three seconds with a cubic comfort curve. At the comfort target it eases down; 15°C above it it reaches full demand again. A rise in temperature always raises demand immediately. Maximum asks every qualified fan for full demand. cState restores macOS fan control when cooling ends, temperature feedback is unreliable, macOS reports critical thermal pressure, or a verified maximum profile stays at or above 80°C for 30 seconds.")
                         .cStateFont(.caption)
                         .foregroundStyle(CStatePalette.secondary)
-                    Button("Open Cooling Details…") { viewModel.showCoolingDetails() }
+                    Button("Show cooling in This Mac") { viewModel.showCooling() }
                 }
             } else {
                 VStack(alignment: .leading, spacing: 10) {
@@ -488,21 +491,21 @@ private struct PreferencesWindowView: View {
             }
             Section("iPhone companion") {
                 LabeledContent("Connection", value: viewModel.snapshot.companionStatus)
-                Button("Manage Macs…") { viewModel.showDeviceManager() }
-                Text("The iPhone must use the same Apple Account with iCloud enabled. A Mac must be awake, online, and running cState to receive remote actions.")
+                Button("Show your Macs in Devices") { viewModel.showDevices() }
+                Text("The iPhone needs the same Apple Account with iCloud on, or the same cState account with a paid workspace. A Mac must be awake, online, and running cState to receive remote actions.")
                     .cStateFont(.caption)
                     .foregroundStyle(CStatePalette.secondary)
             }
-            Section("Operator on iPhone") {
-                Toggle("Share chats and skills", isOn: binding(
+            Section("Agent questions on iPhone") {
+                Toggle("Show agent questions in the iPhone Inbox", isOn: binding(
                     get: { viewModel.snapshot.companionOperatorSharingEnabled },
                     set: { .companionOperatorSharingEnabled($0) }
                 ))
-                Text("Board titles and skill metadata sync through your private iCloud. Chat messages and skill text are sent when you open them on iPhone.")
+                Text("Chat titles and open questions go through your private iCloud. The iPhone gets the messages of a chat when you open that chat.")
                     .cStateFont(.caption).foregroundStyle(CStatePalette.secondary)
             }
-            Section("Remote Work") {
-                Toggle("Share operational agent state", isOn: binding(
+            Section("Agent status on iPhone") {
+                Toggle("Share which agents work or wait", isOn: binding(
                     get: { viewModel.snapshot.remoteWorkSharingEnabled },
                     set: { .remoteWorkSharingEnabled($0) }
                 ))

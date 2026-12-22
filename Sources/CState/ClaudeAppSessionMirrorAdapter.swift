@@ -176,7 +176,9 @@ final class ClaudeAppSessionMirrorAdapter {
                 source: .claudeApp,
                 sectionOrder: section?.order,
                 reportedWorkState: state,
-                question: questions[record.id]
+                question: questions[record.id],
+                needsAction: record.needsAction,
+                seenAt: record.lastFocusedAt
             )
         }
         .sorted {
@@ -341,6 +343,9 @@ private struct SessionRecord {
     let wasStopped: Bool
     let summaryCategory: String?
     let summary: String?
+    /// What the app's summary asks of the person, while the last turn is blocked.
+    let needsAction: String?
+    let lastFocusedAt: Date?
     let completedTurns: Int
     /// The open question, while `standingAsk` is set.
     let ask: Ask?
@@ -388,6 +393,9 @@ private struct SessionRecord {
         summaryCategory = isCurrent ? turnSummary?["status_category"] as? String : nil
         let detail = (turnSummary?["status_detail"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         summary = isCurrent && !detail.isEmpty ? String(detail.prefix(360)) : nil
+        let action = BoardQuestionText.line(turnSummary?["needs_action"] as? String ?? "")
+        needsAction = summaryCategory == "blocked" && !action.isEmpty ? action : nil
+        lastFocusedAt = Self.date(object["lastFocusedAt"])
         completedTurns = (object["completedTurns"] as? NSNumber)?.intValue ?? 0
         ask = Self.ask(object, turnSummary: turnSummary)
     }
@@ -529,12 +537,12 @@ private final class ClaudeTranscriptQuestions {
 
     private func transcript(_ ask: SessionRecord.Ask) -> URL? {
         let manager = FileManager.default
-        let root = Self.projectsDirectory
+        let root = ClaudeTranscriptFiles.home.appendingPathComponent(".claude/projects", isDirectory: true)
         for id in ask.transcriptIDs where UUID(uuidString: id) != nil {
             let name = id + ".jsonl"
             if let known = files[id], manager.fileExists(atPath: known.path) { return known }
             if !ask.cwd.isEmpty {
-                let url = root.appendingPathComponent(Self.folderName(ask.cwd), isDirectory: true).appendingPathComponent(name)
+                let url = root.appendingPathComponent(ClaudeTranscriptFiles.folderName(ask.cwd), isDirectory: true).appendingPathComponent(name)
                 if manager.fileExists(atPath: url.path) { files[id] = url; return url }
             }
             // A long folder gets a shortened name. Look through the folders, at most every five minutes.
@@ -548,20 +556,6 @@ private final class ClaudeTranscriptQuestions {
             misses[id] = Date()
         }
         return nil
-    }
-
-    /// `~/.claude/projects` of the person, outside any sandbox container.
-    private static var projectsDirectory: URL {
-        var home = FileManager.default.homeDirectoryForCurrentUser.path
-        if let entry = getpwuid(getuid()), let directory = entry.pointee.pw_dir { home = String(cString: directory) }
-        return URL(fileURLWithPath: home, isDirectory: true).appendingPathComponent(".claude/projects", isDirectory: true)
-    }
-
-    /// Claude Code files a transcript under its folder with every other character made a dash.
-    static func folderName(_ path: String) -> String {
-        String(path.unicodeScalars.map { scalar -> Character in
-            scalar.isASCII && CharacterSet.alphanumerics.contains(scalar) ? Character(scalar) : "-"
-        })
     }
 
     private static func stamp(of url: URL) -> FileStamp? {

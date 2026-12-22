@@ -43,6 +43,11 @@ grep -q '^Identifier=com.uncascade.cstate.macos$' <<<"$main_signature"
 grep -q '^Identifier=com.uncascade.cstate.macos.fanhelper$' <<<"$helper_signature"
 grep -q 'flags=.*runtime' <<<"$main_signature"
 grep -q 'flags=.*runtime' <<<"$helper_signature"
+# Without the sandbox, macOS refuses the helper on a Mac that ever ran a sandboxed cState.
+if ! codesign -d --entitlements - --xml "$helper_executable" 2>/dev/null | grep -q 'com.apple.security.app-sandbox'; then
+  echo "The cooling helper must be sandboxed."
+  exit 1
+fi
 
 main_architectures="$(lipo -archs "$main_executable")"
 helper_architectures="$(lipo -archs "$helper_executable")"

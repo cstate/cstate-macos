@@ -8,6 +8,8 @@ enum CStateDeviceUsageKind {
             if percent <= 10 { return .critical }
             return percent <= 20 ? .warning : .normal
         }
+        // macOS fills its memory on purpose. Memory pressure says when it is short, not the used part.
+        if self == .memory { return .normal }
         if percent >= 95 { return .critical }
         return percent >= 80 ? .warning : .normal
     }

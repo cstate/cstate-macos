@@ -86,7 +86,7 @@ enum CompanionRemoteAction: String, Codable, CaseIterable {
         case .panicStop:
             return "Stop cState"
         case .operatorRequest:
-            return "Update Operator"
+            return "Update agent chats"
         }
     }
 
@@ -440,7 +440,9 @@ struct CompanionRemoteWorkSummary: Codable, Equatable {
     static func pseudonymousID(harnessID: String, localID: String) -> String {
         let input = Data("\(harnessID)\u{0}\(localID)".utf8)
         let digest = SHA256.hash(data: input)
-        return digest.prefix(12).map { String(format: "%02x", $0) }.joined()
+        // One status holds hundreds of these, and String(format:) is slow.
+        let hex = Array("0123456789abcdef".utf8)
+        return String(decoding: digest.prefix(12).flatMap { [hex[Int($0 >> 4)], hex[Int($0 & 15)]] }, as: UTF8.self)
     }
 }
 

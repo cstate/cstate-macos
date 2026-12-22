@@ -80,12 +80,6 @@ final class FanLeaseManager {
                     state: .restoreFailed
                 )
             }
-            guard !backend.externalControllerIsRunning() else {
-                return failureLocked(
-                    .externalControllerConflict,
-                    "Another fan controller is open."
-                )
-            }
             guard profileIsQualified(profile) else {
                 return failureLocked(
                     .unqualifiedHardware,
@@ -114,6 +108,11 @@ final class FanLeaseManager {
             do {
                 try backend.setRecoveryMarker(active: true)
                 restorationRequired = true
+                // The latest choice wins. When another app holds the fans, they
+                // go back to macOS first, so cState starts from a known state.
+                if fansAreHeldElsewhereLocked() {
+                    try backend.restoreSystemControl()
+                }
                 try backend.applyCoolingDemand(demand)
                 let expiresAt = now().addingTimeInterval(leaseDuration)
                 lease = Lease(
@@ -159,15 +158,6 @@ final class FanLeaseManager {
                 return failureLocked(
                     .invalidLease,
                     "The cooling lease is no longer active."
-                )
-            }
-            guard !backend.externalControllerIsRunning() else {
-                _ = restoreLocked(
-                    reason: "Another fan controller opened, so cState restored macOS control."
-                )
-                return failureLocked(
-                    .externalControllerConflict,
-                    "Another fan controller is open."
                 )
             }
 
@@ -264,13 +254,26 @@ final class FanLeaseManager {
             return
         }
 
+        // A retry must not fight another app that sets the fans right now.
         if restorationRequired,
-           !backend.externalControllerIsRunning() {
+           !backend.externalControllerIsRunning()
+            || !fansAreHeldElsewhereLocked() {
             _ = restoreLocked(
                 reason:
                     "cState retried restoration of macOS fan control."
             )
         }
+    }
+
+    /// Another app counts only when it sets the fans, not when it is open.
+    private func fansAreHeldElsewhereLocked() -> Bool {
+        let snapshot = try? backend.snapshot(
+            state: .systemControl,
+            verifiedDemand: nil,
+            leaseExpiresAt: nil,
+            detail: nil
+        )
+        return snapshot?.systemControlVerified == false
     }
 
     private func statusLocked(
@@ -287,8 +290,6 @@ final class FanLeaseManager {
         let state: FanHelperState
         if lease != nil {
             state = .cooling
-        } else if backend.externalControllerIsRunning() {
-            state = .externalControllerConflict
         } else if backend.qualification == .monitoringOnly {
             state = .monitoringOnly
         } else {
@@ -348,7 +349,11 @@ final class FanLeaseManager {
         return failureLocked(
             restoreSucceeded ? errorCode(for: error) : .restoreFailed,
             restoreSucceeded
-                ? "cState could not apply and verify cooling, so macOS control was restored."
+                ? (
+                    (error as? FanHardwareError) == .ownershipLost
+                        ? "Another app changed the fans, so cState stopped and macOS controls them."
+                        : "cState could not apply and verify cooling, so macOS control was restored."
+                )
                 : "Cooling failed and cState could not verify restoration.",
             state: restoreSucceeded
                 ? (

@@ -252,7 +252,7 @@ enum CompanionMacBridgeTests {
                     transferID: received.id,
                     accepted: true,
                     deliveredAt: Date(),
-                    message: "Delivered to Remote Inbox."
+                    message: "Delivered to the Mac Inbox."
                 )
             }
         )
@@ -278,7 +278,7 @@ enum CompanionMacBridgeTests {
         await bridge.synchronizeAndWait(force: true)
 
         expect(cloud.prunedCommandDeviceIDs == ["test-mac"], "prunes completed command receipts for this Mac")
-        expect(cloud.prunedTransferDeviceIDs == ["test-mac"], "prunes expired remote inbox records for this Mac")
+        expect(cloud.prunedTransferDeviceIDs == ["test-mac"], "prunes expired inbox records for this Mac")
         expect(cloud.prunedOfferDeviceIDs == ["test-mac"], "prunes expired result offers for this Mac")
     }
 
@@ -300,7 +300,7 @@ enum CompanionMacBridgeTests {
                 transferID: transfer.id,
                 accepted: false,
                 deliveredAt: Date(),
-                message: "Remote Inbox is unavailable."
+                message: "The Inbox of this Mac is unavailable."
             )
         }
     ) -> CompanionMacBridge {

@@ -2,7 +2,7 @@ import Foundation
 
 @main struct DeviceHealthTests {
     static func main() {
-        for kind: CStateDeviceUsageKind in [.cpu, .memory, .storage] {
+        for kind: CStateDeviceUsageKind in [.cpu, .storage] {
             precondition(kind.level(for: 0) == .normal)
             precondition(kind.level(for: 79.9) == .normal)
             precondition(kind.level(for: 80) == .warning)

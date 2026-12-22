@@ -98,6 +98,10 @@ struct CodexThreadMirror: Equatable, Identifiable {
     let reportedWorkState: CompanionWorkState?
     /// The open question to the person, while the app holds one.
     let question: BoardQuestion?
+    /// What the app says it needs from the person, in one line, also when it holds no open question.
+    let needsAction: String?
+    /// When the chat was last on screen in its app. Codex does not save this.
+    let seenAt: Date?
 
     init(
         id: String,
@@ -120,7 +124,9 @@ struct CodexThreadMirror: Equatable, Identifiable {
         source: BoardChatSource = .codex,
         sectionOrder: Int? = nil,
         reportedWorkState: CompanionWorkState? = nil,
-        question: BoardQuestion? = nil
+        question: BoardQuestion? = nil,
+        needsAction: String? = nil,
+        seenAt: Date? = nil
     ) {
         self.id = id
         self.title = title
@@ -143,6 +149,8 @@ struct CodexThreadMirror: Equatable, Identifiable {
         self.sectionOrder = sectionOrder
         self.reportedWorkState = reportedWorkState
         self.question = question
+        self.needsAction = needsAction
+        self.seenAt = seenAt
     }
 
     var boardLane: String { sectionName ?? "No section" }

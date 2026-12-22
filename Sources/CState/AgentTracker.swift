@@ -66,6 +66,18 @@ struct DetectedAgent: Equatable {
     let processCount: Int
 }
 
+/// The answer for each command of the last scan. The answer depends only on the command, and most commands
+/// still run at the next scan, so a scan tests only the new ones.
+private final class AgentMatchCache {
+    private let lock = NSLock()
+    private var known: [Substring: Int?] = [:]
+    func update(_ change: (inout [Substring: Int?]) -> Void) {
+        lock.lock()
+        defer { lock.unlock() }
+        change(&known)
+    }
+}
+
 struct AgentTracker {
     static let supportedAgents: [AgentDefinition] = [
         AgentDefinition(
@@ -239,6 +251,7 @@ struct AgentTracker {
     let codexSessionTracker: CodexSessionTracker
     let hermesSessionTracker: HermesSessionTracker
     let codexSessionsDirectory: (() -> URL?)?
+    private let matches = AgentMatchCache()
 
     init(
         definitions: [AgentDefinition] = AgentTracker.supportedAgents,
@@ -252,7 +265,8 @@ struct AgentTracker {
         self.codexSessionsDirectory = codexSessionsDirectory
     }
 
-    func scan() -> [DetectedAgent]? {
+    /// `codexSessionCount` is a count that the caller already has. Without it, the scan reads the session logs itself.
+    func scan(codexSessionCount: Int?? = nil) -> [DetectedAgent]? {
 #if APP_STORE
         // App Sandbox blocks launching `/bin/ps`, but libproc still provides a
         // read-only view of executable paths. This keeps direct agent CLIs
@@ -303,7 +317,10 @@ struct AgentTracker {
                 in: processList,
                 excludingPID: ProcessInfo.processInfo.processIdentifier
             )
-            let codexResolvedAgents = applyingCodexSessionActivity(to: processAgents)
+            let codexResolvedAgents = applyingCodexSessionActivity(
+                to: processAgents,
+                sessionCount: codexSessionCount
+            )
             return applyingHermesSessionActivity(to: codexResolvedAgents)
         } catch {
             return nil
@@ -312,36 +329,53 @@ struct AgentTracker {
     }
 
     func detect(in processList: String, excludingPID: Int32? = nil) -> [DetectedAgent] {
-        var counts: [AgentDefinition: Int] = [:]
+        var counts = [Int](repeating: 0, count: definitions.count)
+        var list = processList
+        list.makeContiguousUTF8()
+        let excluded = excludingPID.map(String.init)
 
-        for line in processList.split(separator: "\n") {
-            guard let process = parse(line: String(line)) else { continue }
-            guard process.pid != excludingPID else { continue }
-            let normalizedCommand = process.commandLine.lowercased()
-            guard let executableName = AgentDefinition.executableName(
-                in: process.commandLine
-            ) else {
-                continue
+        matches.update { known in
+            // Only the commands of this list stay, so the memory follows the running processes.
+            var seen: [Substring: Int?] = [:]
+            seen.reserveCapacity(known.count)
+            for line in list.utf8.split(separator: UInt8(ascii: "\n")) {
+                let start = line.drop { $0 == UInt8(ascii: " ") }
+                guard let end = start.firstIndex(of: UInt8(ascii: " ")) else { continue }
+                let pid = start[..<end], command = Substring(start[end...])
+                if let excluded, pid.elementsEqual(excluded.utf8) { continue }
+                let match: Int?
+                if let old = seen[command] ?? known[command] {
+                    match = old
+                } else {
+                    match = firstMatch(for: Substring(line))
+                }
+                seen[command] = .some(match)
+                if let match { counts[match] += 1 }
             }
-
-            for definition in definitions where definition.matches(
-                executableName: executableName,
-                normalizedCommand: normalizedCommand
-            ) {
-                counts[definition, default: 0] += 1
-                break
-            }
+            known = seen
         }
 
-        return definitions.compactMap { definition in
-            guard let processCount = counts[definition] else { return nil }
-            return DetectedAgent(definition: definition, processCount: processCount)
+        return zip(definitions, counts).compactMap { definition, count in
+            count > 0 ? DetectedAgent(definition: definition, processCount: count) : nil
+        }
+    }
+
+    /// The place in `definitions` of the agent that this line of the process list belongs to.
+    private func firstMatch(for line: Substring) -> Int? {
+        guard let process = parse(line: String(line)),
+              let executableName = AgentDefinition.executableName(in: process.commandLine) else {
+            return nil
+        }
+        let normalizedCommand = process.commandLine.lowercased()
+        return definitions.firstIndex {
+            $0.matches(executableName: executableName, normalizedCommand: normalizedCommand)
         }
     }
 
     func applyingCodexSessionActivity(
         to processAgents: [DetectedAgent],
         tracker: CodexSessionTracker? = nil,
+        sessionCount: Int?? = nil,
         preserveProcessFallback: Bool = false
     ) -> [DetectedAgent] {
         // Codex Desktop keeps its task work in the session log while its
@@ -349,7 +383,7 @@ struct AgentTracker {
         // generic process detector. Do not require a separate `codex` CLI
         // process before consulting the session tracker, or Desktop tasks
         // will always appear idle.
-        guard let activeSessionCount = (tracker ?? codexSessionTracker).scan() else {
+        guard let activeSessionCount = sessionCount ?? (tracker ?? codexSessionTracker).scan() else {
             return processAgents
         }
 

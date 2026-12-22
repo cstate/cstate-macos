@@ -8,9 +8,9 @@ enum OperatorStoreError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .couldNotOpen(let url, let message):
-            return "Operator could not open its local database at \(url.path). \(message)"
+            return "cState could not open its database of agent sessions at \(url.path). \(message)"
         case .statementFailed(_, let message):
-            return "Operator could not update its local database. \(message)"
+            return "cState could not update its database of agent sessions. \(message)"
         }
     }
 }

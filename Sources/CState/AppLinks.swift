@@ -29,6 +29,9 @@ enum AppLinks {
         return "Version \(version) (\(build))"
     }
 
+    /// What cooling control needs, and which version of cState has it.
+    static let cooling = URL(string: "https://cstate.app/docs/cooling/")!
+
     static let uncascadeWebsite = AppLink(
         title: "Uncascade Website",
         url: URL(string: "https://www.uncascade.com/")!,

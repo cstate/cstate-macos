@@ -34,6 +34,10 @@ fi
 
 "$script_dir/verify-distribution.sh"
 
+# Every app source except the entry point, so a new file needs no change here.
+app_sources=("$script_dir"/Sources/CState/*.swift "$script_dir"/Sources/CStateUI/*.swift)
+app_sources=("${(@)app_sources:#*/main.swift}")
+
 xcrun swiftc \
   -parse-as-library \
   -framework AppKit \
@@ -44,68 +48,16 @@ xcrun swiftc \
   -framework Network \
   -framework Security \
   -lsqlite3 \
-  "$script_dir/Sources/CState/AgentTracker.swift" \
-  "$script_dir/Sources/CState/AppDistribution.swift" \
-  "$script_dir/Sources/CState/AppLinks.swift" \
-  "$script_dir/Sources/CState/MonitorBotClient.swift" \
-  "$script_dir/Sources/CState/MonitorBotView.swift" \
-  "$script_dir/Sources/CState/CStateNavigationSupport.swift" \
-  "$script_dir/Sources/CState/MonitorBotIncidentEditor.swift" \
-  "$script_dir/Sources/CState/MonitorBotIncidents.swift" \
-  "$script_dir/Sources/CState/AwakeSession.swift" \
-  "$script_dir/Sources/CState/CodexSessionTracker.swift" \
-  "$script_dir/Sources/CState/OperatorModels.swift" \
-  "$script_dir/Sources/CState/RemoteWorkProjection.swift" \
-  "$script_dir/Sources/CState/RemoteWorkAttention.swift" \
-  "$script_dir/Sources/CState/CodexOperatorAdapter.swift" \
-  "$script_dir/Sources/CState/CodexThreadMirrorAdapter.swift" \
-  "$script_dir/Sources/CState/CodexThreadSectionController.swift" \
-  "$script_dir/Sources/CState/HermesOperatorAdapter.swift" \
-  "$script_dir/Sources/CState/OperatorStore.swift" \
-  "$script_dir/Sources/CState/OperatorSkillIndexer.swift" \
-  "$script_dir/Sources/CState/OperatorCoordinator.swift" \
-  "$script_dir/Sources/CState/HermesSessionTracker.swift" \
-  "$script_dir/Sources/CState/CoolingProfile.swift" \
-  "$script_dir/Sources/CState/CoolingPolicy.swift" \
-  "$script_dir/Sources/CState/CoolingTelemetry.swift" \
-  "$script_dir/Sources/CState/CoolingDiagnostics.swift" \
-  "$script_dir/Sources/CState/InsightsModels.swift" \
-  "$script_dir/Sources/CState/EnergyTelemetry.swift" \
-  "$script_dir/Sources/CState/HistoryStore.swift" \
-  "$script_dir/Sources/CState/InsightsRecorder.swift" \
-  "$script_dir/Sources/CState/InsightsWindowController.swift" \
-  "$script_dir/Sources/CState/CompanionProtocol.swift" \
+  "${app_sources[@]}" \
   "$script_dir/Sources/Shared/CompanionLiveActivityModels.swift" \
-  "$script_dir/Sources/CState/CompanionLiveActivityProjection.swift" \
-  "$script_dir/Sources/CState/SystemLoadSampler.swift" \
-  "$script_dir/Sources/CState/CompanionMachineFingerprint.swift" \
-  "$script_dir/Sources/CState/CompanionOperatorModels.swift" \
-  "$script_dir/Sources/CState/CompanionOperatorProjection.swift" \
-  "$script_dir/Sources/CState/CompanionOperatorRequestHandler.swift" \
-  "$script_dir/Sources/CState/LocalPreviewSecurity.swift" \
-  "$script_dir/Sources/CState/LocalPreviewEndpoint.swift" \
-  "$script_dir/Sources/CState/NetworkAvailabilityMonitor.swift" \
-  "$script_dir/Sources/CState/CompanionContextTransferHistory.swift" \
-  "$script_dir/Sources/CState/RemoteArtifactDownloadStore.swift" \
-  "$script_dir/Sources/CState/RemoteContextInbox.swift" \
   "$script_dir/Sources/Shared/SharedContextIntake.swift" \
   "$script_dir/Sources/Shared/CompanionWidgetShared.swift" \
-  "$script_dir/Sources/CState/CompanionCloudStore.swift" \
-  "$script_dir/Sources/CState/CompanionMacBridge.swift" \
-  "$script_dir/Sources/CState/CoolingCoordinator.swift" \
-  "$script_dir/Sources/CState/DisplayPowerController.swift" \
-  "$script_dir/Sources/CState/PowerAssertionController.swift" \
-  "$script_dir/Sources/CState/PowerHelperClient.swift" \
   "$script_dir/Sources/CStatePowerProtocol/PowerHelperProtocol.swift" \
   "$script_dir/Sources/CStatePowerHelper/PowerLeaseManager.swift" \
   "$script_dir/Sources/CStatePowerHelper/SystemSleepBackend.swift" \
   "$script_dir/Sources/CStatePowerHelper/PowerClientValidator.swift" \
   "$script_dir/Sources/CStatePowerHelper/PowerHelperService.swift" \
   "$script_dir/Tests/PowerHelperTests.swift" \
-  "$script_dir/Sources/CState/CStatePreferences.swift" \
-  "$script_dir/Sources/CState/StatusBarAppearance.swift" \
-  "$script_dir/Sources/CState/ProcessInfoThermalMonitor.swift" \
-  "$script_dir/Sources/CState/FanHelperClient.swift" \
   "$script_dir/Sources/CStateFanProtocol/FanHelperMessages.swift" \
   "$script_dir/Sources/CStateFanHelper/FanHardwareFixture.swift" \
   "$script_dir/Sources/CStateFanHelper/FanHardwareControlling.swift" \

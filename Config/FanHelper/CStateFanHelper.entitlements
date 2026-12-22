@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- macOS refuses an unsandboxed helper when a sandboxed cState (App Store or Xcode build) ever ran on this Mac. -->
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
+    <!-- The fans and the temperature sensors. -->
+    <key>com.apple.security.temporary-exception.iokit-user-client-class</key>
+    <array>
+        <string>AppleSMCClient</string>
+    </array>
+    <!-- The signature check reads the app that connects, wherever it is. -->
+    <key>com.apple.security.temporary-exception.files.absolute-path.read-only</key>
+    <array>
+        <string>/</string>
+    </array>
+    <!-- The marker that restores the fans after a crash. -->
+    <key>com.apple.security.temporary-exception.files.absolute-path.read-write</key>
+    <array>
+        <string>/private/var/run/com.uncascade.cstate.macos.fanlease</string>
+    </array>
+</dict>
+</plist>

@@ -7,6 +7,7 @@ struct CStateDeviceMetric: View {
     let kind: CStateDeviceUsageKind
     var detail: String? = nil
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var level: CStateDeviceUsageLevel { kind.level(for: percent) }
     private var color: Color {
         switch level {
@@ -32,7 +33,7 @@ struct CStateDeviceMetric: View {
                         Text(warning).cStateFont(.callout, weight: .medium).fixedSize(horizontal: false, vertical: true)
                     }.foregroundStyle(color)
                 }
-                Text(value).cStateFont(.body, weight: .semibold).monospacedDigit().foregroundStyle(color).fixedSize()
+                CSMacCount(value).cStateFont(.body, weight: .semibold).foregroundStyle(color).fixedSize()
             }
             if let detail {
                 Text(detail).cStateFont(.callout).foregroundStyle(CStatePalette.secondary)
@@ -42,7 +43,7 @@ struct CStateDeviceMetric: View {
                 GeometryReader { geometry in
                     Capsule().fill(CStatePalette.secondary.opacity(contrast == .increased ? 0.25 : 0.12))
                         .overlay(alignment: .leading) {
-                            Capsule().fill(color).frame(width: geometry.size.width * percent / 100)
+                            Capsule().fill(color).frame(width: geometry.size.width * percent / 100).animation(reduceMotion ? nil : CSMac.ease(0.5), value: percent)
                         }
                 }.frame(height: 5).padding(.leading, 30).accessibilityHidden(true)
             }

@@ -10,17 +10,6 @@ struct CStateExplicitSidebarToggle: ViewModifier {
     }
 }
 
-struct CStateSidebarButton: View {
-    @Binding var visibility: NavigationSplitViewVisibility
-    private var title: String { visibility == .detailOnly ? "Show Sidebar" : "Hide Sidebar" }
-    var body: some View {
-        Button { visibility = visibility == .detailOnly ? .all : .detailOnly } label: {
-            Image(systemName: "sidebar.left").csSystemFont(16).csWidth(20).csHeight(20)
-        }
-        .buttonStyle(CStateActionButtonStyle(iconOnly:true)).help(title).accessibilityLabel(title)
-    }
-}
-
 struct CStateDetailNavigation: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

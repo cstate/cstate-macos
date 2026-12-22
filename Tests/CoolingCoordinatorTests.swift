@@ -118,8 +118,8 @@ enum CoolingCoordinatorTests {
                 leaseExpiresAt: nil, detail: nil
             ), message: nil, controlEnabled: true, hasActiveLease: false
         )
-        expect(conflict.failureReason?.contains("Macs Fan Control") == true, "a conflicting controller is named even when the helper sends no error message")
-        expect(conflict.recoverySuggestion.contains("Quit Macs Fan Control"), "the conflict tells the user how to recover")
+        expect(conflict.failureReason == nil, "fans set by another app are a state, not a failure")
+        expect(conflict.effectiveTitle == "Set by Another App", "the menu says who sets the fans")
     }
 
     private static func testFailedLeaseDoesNotRetry() {
