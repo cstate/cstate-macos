@@ -284,7 +284,7 @@ private struct CStateThisMacView: View {
             }
             .padding(.horizontal, CSMac.margin).padding(.vertical, 20)
             .frame(maxWidth: CSMacColumns.maxPage, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: .top)
         }
         .onChange(of: model.showsCooling) { if $0 { showCooling(scroll) } }
         .onAppear { if model.showsCooling { showCooling(scroll) } }

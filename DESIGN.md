@@ -182,7 +182,7 @@ These colors communicate state, rather than decorative emphasis. Each has a ligh
 
 The shared Mac workspace uses `NavigationSplitView`. The sidebar's preferred width is the frontmatter value, with native resizing constrained from (180pt) to (240pt). The normal window opens at (1180 × 740pt); the minimum content/window constraint is (760 × 540pt). These are native window constraints, not web breakpoints, and minimum-size captures do not establish interactive resizing behavior.
 
-This Mac and the page of an iPhone or iPad use `CSMacColumns`: one column, two from (1040pt) of content width, three from (1900pt). A column is at most (764pt) wide, with a (40pt) gap.
+This Mac, Overview, Power, AI Automation and the page of an iPhone or iPad use `CSMacColumns`: one column, two from (1040pt) of content width, three from (1900pt). A column is at most (764pt) wide, with a (40pt) gap. Lists (`CSMacRows`, `CSMacTableHead`) use the same steps: their rows run from left to right, then down. A page with lists sets `maxWidth: CSMacColumns.maxPage`. A page for reading keeps one (764pt) column in the middle of the pane.
 
 The content plane is leading-aligned, capped at (900pt), with the content rail horizontally and the content-block space vertically. Repeated sections use the section-stack interval. The unified toolbar makes room for the shared action targets and supplies the current workspace title and actions; the body does not repeat that title.
 

@@ -33,14 +33,14 @@ struct OperatorAIWorkspace: View {
     }
 }
 
-/// A scrolling page on the margin of the other panes.
+/// A scrolling page on the margin of the other panes. A wide pane shows its rows side by side.
 private struct AIPage<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) { content }
-                .padding(.horizontal, CSMac.margin).padding(.bottom, 24).frame(maxWidth: 764, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
-        }
+                .padding(.horizontal, CSMac.margin).padding(.bottom, 24).frame(maxWidth: CSMacColumns.maxPage, alignment: .leading).frame(maxWidth: .infinity)
+        }.modifier(CSMacAcross())
     }
 }
 
@@ -160,16 +160,16 @@ private struct AIAgents: View {
                     }
                     if rows.isEmpty { CSMacLoading("Looking for agents…") } else {
                         VStack(spacing: 0) {
-                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                                if index > 0 { CSMacLine() }
-                                AIAgentRow(row: row) { viewModel.actions.connectCodex() }
-                                    .transition(.opacity.combined(with: .offset(y: -4)))
-                            }
+                            CSMacRows(data: rows) { row in AIAgentRow(row: row) { viewModel.actions.connectCodex() } }
                             if sessions > 0 {
-                                CSMacLine()
-                                Button(action: showSessions) {
-                                    CSMacItem(sessions == 1 ? "1 live session" : "\(sessions) live sessions", chevron: true) { CSIcon("list-bullets", size: 20).foregroundStyle(CSMac.icon) }
-                                }.buttonStyle(CSMacRowStyle())
+                                CSMacGrid {
+                                    VStack(spacing: 0) {
+                                        CSMacLine()
+                                        Button(action: showSessions) {
+                                            CSMacItem(sessions == 1 ? "1 live session" : "\(sessions) live sessions", chevron: true) { CSIcon("list-bullets", size: 20).foregroundStyle(CSMac.icon) }
+                                        }.buttonStyle(CSMacRowStyle())
+                                    }
+                                }
                             }
                         }
                         .animation(reduceMotion ? nil : CSMac.ease(0.22), value: rows)
@@ -229,6 +229,15 @@ private struct AIAgentStrip: View {
 
 // MARK: Sessions
 
+/// The history can hold thousands of sessions, so its rows load as they scroll in.
+private struct AISessionGrid<Content: View>: View {
+    @Environment(\.csMacAcross) private var across
+    @ViewBuilder var content: Content
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: CSMacColumns.gap, alignment: .top), count: across), spacing: 0) { content }
+    }
+}
+
 private struct AISessions: View {
     @ObservedObject var viewModel: OperatorViewModel
 
@@ -246,15 +255,12 @@ private struct AISessions: View {
                 CSMacEmpty("terminal-window", live ? "No live sessions" : "No sessions yet", live ? "A session shows here while an agent works on this Mac." : "Sessions show here after an agent has worked on this Mac.")
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        CSMacTableHead(columns: [.init(title: "Session"), .init(title: "Time", width: 64, trailing: true), .init(title: "Last active", width: 80, trailing: true)])
-                        ForEach(list) { session in
-                            CSMacLine()
-                            row(session)
-                        }
+                    VStack(alignment: .leading, spacing: 0) {
+                        CSMacTableHead(columns: [.init(title: "Session"), .init(title: "Time", width: 64, trailing: true), .init(title: "Last active", width: 80, trailing: true)], rows: list.count)
+                        AISessionGrid { ForEach(list) { session in VStack(spacing: 0) { CSMacLine(); row(session) } } }
                     }
-                    .padding(.horizontal, CSMac.margin).padding(.bottom, 24).frame(maxWidth: 764, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
-                }
+                    .padding(.horizontal, CSMac.margin).padding(.bottom, 24).frame(maxWidth: CSMacColumns.maxPage, alignment: .leading).frame(maxWidth: .infinity)
+                }.modifier(CSMacAcross())
             }
         }
     }
@@ -605,31 +611,39 @@ private struct AIAutomation: View {
     var body: some View {
         let sessions = snapshot.activeSessionCount
         AIPage {
-            CSMacSection("While agents work", first: true)
-            VStack(spacing: 0) {
-                CSMacSwitchRow(title: "Keep this Mac awake", note: sessions == 0 ? "No agent works now." : "\(sessions == 1 ? "1 live session" : "\(sessions) live sessions") · \(snapshot.agentNames.joined(separator: ", "))",
-                         isOn: snapshot.keepsAwakeForAgents) { viewModel.perform(viewModel.actions.toggleAgentAwake) }
-                CSMacLine()
-                CSMacSwitchRow(title: "Wake the display when agents finish", isOn: snapshot.wakeDisplayWhenFinished) { viewModel.perform(viewModel.actions.toggleWakeWhenFinished) }
+            CSMacColumns {
+                VStack(alignment: .leading, spacing: 0) {
+                    CSMacSection("While agents work", first: true)
+                    VStack(spacing: 0) {
+                        CSMacSwitchRow(title: "Keep this Mac awake", note: sessions == 0 ? "No agent works now." : "\(sessions == 1 ? "1 live session" : "\(sessions) live sessions") · \(snapshot.agentNames.joined(separator: ", "))",
+                        isOn: snapshot.keepsAwakeForAgents) { viewModel.perform(viewModel.actions.toggleAgentAwake) }
+                        CSMacLine()
+                        CSMacSwitchRow(title: "Wake the display when agents finish", isOn: snapshot.wakeDisplayWhenFinished) { viewModel.perform(viewModel.actions.toggleWakeWhenFinished) }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 0) {
+                    CSMacSection("When the work ends", first: true)
+                    VStack(spacing: 0) {
+                        CSMacSwitchRow(title: "Sleep this Mac", note: snapshot.finishAction == "sleepMacWhenAgentsFinish" ? "Queued. The Mac sleeps when the last agent finishes." : nil,
+                        isOn: snapshot.finishAction == "sleepMacWhenAgentsFinish") { viewModel.perform(viewModel.actions.toggleSleepWhenFinished) }
+                        CSMacLine()
+                        CSMacSwitchRow(title: "Shut down this Mac", note: snapshot.finishAction == "shutdownMacWhenAgentsFinish" ? "Queued. The Mac shuts down when the last agent finishes." : nil,
+                        isOn: snapshot.finishAction == "shutdownMacWhenAgentsFinish") { viewModel.perform(viewModel.actions.toggleShutdownWhenFinished) }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 0) {
+                    CSMacSection("More", first: true)
+                    VStack(spacing: 0) {
+                        CSMacSwitchRow(title: "Run your commands when agents start and finish", isOn: snapshot.triggersEnabled) { viewModel.perform(viewModel.actions.toggleAgentTriggers) }
+                        CSMacLine()
+                        CSMacSwitchRow(title: "Save energy and agent history on this Mac", isOn: snapshot.historyEnabled) { viewModel.perform(viewModel.actions.toggleHistory) }
+                    }
+                    CSMacFlow {
+                        Button { viewModel.actions.showInsights() } label: { CSLabel("Open insights", icon: "chart-line-up") }.csButton()
+                        Button { viewModel.actions.showSettings() } label: { CSLabel("Settings…", icon: "gear") }.csButton()
+                    }.padding(.top, 14)
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            CSMacSection("When the work ends")
-            VStack(spacing: 0) {
-                CSMacSwitchRow(title: "Sleep this Mac", note: snapshot.finishAction == "sleepMacWhenAgentsFinish" ? "Queued. The Mac sleeps when the last agent finishes." : nil,
-                         isOn: snapshot.finishAction == "sleepMacWhenAgentsFinish") { viewModel.perform(viewModel.actions.toggleSleepWhenFinished) }
-                CSMacLine()
-                CSMacSwitchRow(title: "Shut down this Mac", note: snapshot.finishAction == "shutdownMacWhenAgentsFinish" ? "Queued. The Mac shuts down when the last agent finishes." : nil,
-                         isOn: snapshot.finishAction == "shutdownMacWhenAgentsFinish") { viewModel.perform(viewModel.actions.toggleShutdownWhenFinished) }
-            }
-            CSMacSection("More")
-            VStack(spacing: 0) {
-                CSMacSwitchRow(title: "Run your commands when agents start and finish", isOn: snapshot.triggersEnabled) { viewModel.perform(viewModel.actions.toggleAgentTriggers) }
-                CSMacLine()
-                CSMacSwitchRow(title: "Save energy and agent history on this Mac", isOn: snapshot.historyEnabled) { viewModel.perform(viewModel.actions.toggleHistory) }
-            }
-            CSMacFlow {
-                Button { viewModel.actions.showInsights() } label: { CSLabel("Open insights", icon: "chart-line-up") }.csButton()
-                Button { viewModel.actions.showSettings() } label: { CSLabel("Settings…", icon: "gear") }.csButton()
-            }.padding(.top, 14)
         }
     }
 }

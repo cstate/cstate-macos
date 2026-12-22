@@ -37,13 +37,15 @@ struct CStateDevicesPane: View {
     }
 
     private var list: some View {
-        CSMacPage {
+        CSMacPage(maxWidth: CSMacColumns.maxPage) {
             CSMacSection("This Mac", first: true)
-            Button { navigation.select(.thisMac) } label: {
-                CSMacItem(title: model.device?.machine.name ?? Host.current().localizedName ?? "This Mac", note: thisMacNote, chevron: true) {
-                    CSIcon("laptop").foregroundStyle(CSMac.icon)
-                } trail: { EmptyView() }
-            }.buttonStyle(CSMacRowStyle())
+            CSMacGrid {
+                Button { navigation.select(.thisMac) } label: {
+                    CSMacItem(title: model.device?.machine.name ?? Host.current().localizedName ?? "This Mac", note: thisMacNote, chevron: true) {
+                        CSIcon("laptop").foregroundStyle(CSMac.icon)
+                    } trail: { EmptyView() }
+                }.buttonStyle(CSMacRowStyle())
+            }
 
             if let store = model.cloudMacs {
                 CStateOtherMacs(linked: otherMacs, store: store)
@@ -68,7 +70,7 @@ struct CStateDevicesPane: View {
                     .foregroundStyle(phone.isStale ? CSColor.secondary : Color.primary)
                 }.buttonStyle(CSMacRowStyle())
             }
-            if !cloud.signedIn {
+            CSMacGrid { if !cloud.signedIn {
                 CSMacItem(title: devices.phones.isEmpty ? "See your iPhone and iPad here" : "Ping and send from this Mac",
                           note: "Sign in to the same cState account on this Mac and on the iPhone or iPad.") {
                     CSIcon("user-circle").foregroundStyle(CSMac.icon)
@@ -85,7 +87,7 @@ struct CStateDevicesPane: View {
                 CSMacNone("Loading…")
             } else if devices.phones.isEmpty {
                 empty
-            }
+            } }
             if !devices.phones.isEmpty {
                 Toggle("Tell me when a battery is at 20% or less", isOn: Binding(get: { batteryAlerts }, set: { on in
                     Task { alertsRefused = await !CStatePhoneWatch.setEnabled(on) }

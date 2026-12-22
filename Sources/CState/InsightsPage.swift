@@ -65,7 +65,8 @@ struct InsightsPage: View {
     let back: () -> Void
 
     var body: some View {
-        CSMacPage {
+        // The chart has use for more width than text.
+        CSMacPage(maxWidth: 1_200) {
             HStack(spacing: 10) {
                 Text("Insights").csFont(.title3, .bold)
                 Spacer(minLength: 0)

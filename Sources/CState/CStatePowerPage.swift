@@ -16,14 +16,16 @@ struct CStatePowerPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        CSMacPage {
+        CSMacPage(maxWidth: CSMacColumns.maxPage) {
             if let now = model.now, let r = model.calm {
-                head(now)
-                parts(r)
-                uses(r)
-                shapes(r)
+                CSMacColumns {
+                    VStack(alignment: .leading, spacing: 0) { head(now); parts(r) }.frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 0) { uses(r) }.frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 0) { shapes(r); circuit }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                circuit.frame(maxWidth: CSMacColumns.maxColumn)
             }
-            PowerCircuit(real: model.calm?.cable ?? model.calm?.battery.map { PowerFlow(volts: $0.volts, amps: abs($0.amps)) })
         }
         .csPageBack("Power", to: "This Mac", action: back)
         .onAppear { model.start(); CSMacStats.shared.want(2, for: reader) }
@@ -67,6 +69,8 @@ struct CStatePowerPage: View {
         guard let mark = model.mark, model.work == nil, abs(total - mark) < 2 else { return nil }
         return "Now dim the screen or unplug the charger"
     }
+
+    private var circuit: some View { PowerCircuit(real: model.calm?.cable ?? model.calm?.battery.map { PowerFlow(volts: $0.volts, amps: abs($0.amps)) }) }
 
     // MARK: Parts
 
@@ -149,7 +153,7 @@ struct CStatePowerPage: View {
 
     @ViewBuilder private func uses(_ r: PowerReading) -> some View {
         if let total = r.total, let chip = r.chip, chip <= total * 1.05 {
-            CSMacSection("Where it goes")
+            CSMacSection("Where it goes", first: true)
             CSMacBlocks(parts: [min(chip / total, 1)]).frame(height: 14)
             HStack(alignment: .firstTextBaseline) {
                 CSMacCount("Chip \(Self.number(min(chip, total), "W"))").csFont(.body, .semibold)
@@ -204,7 +208,7 @@ struct CStatePowerPage: View {
         if steps.count > 1 {
             // The scale holds the widest try too, so a try changes only the cable.
             let most = max(steps.map(\.flow.amps).max() ?? 0, 6), high = max(steps.map(\.flow.volts).max() ?? 0, r.cable?.volts ?? 0, 20)
-            CSMacSection("Volts × amps = watts")
+            CSMacSection("Volts × amps = watts", first: true)
             HStack(alignment: .bottom, spacing: 16) { ForEach(steps, id: \.id) { PowerShape(name: $0.name, flow: $0.flow, about: $0.about, most: most, high: high) } }
             if let cable = r.cable { tries(cable, r.offers.count > 1 ? r.offers : [5, 9, 15, 20]) }
         }

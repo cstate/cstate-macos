@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased wide window — 2026-12-22
+
+- A wide window now fills with content. Skills, Prompts, Incidents, Monitors, Inbox, On call, Devices and AI show their rows in two or three columns.
+- Overview, Power and AI → Automation put their groups side by side.
+- Pages for reading, such as one incident, one skill, Security and Settings, stand in the middle of the window. Insights is wider.
+
 ## Unreleased Keychain — 2026-12-22
 
 - cState no longer opens the macOS dialog that asks for your **login keychain password**. When it has no access to the saved sign-in, you sign in again.
