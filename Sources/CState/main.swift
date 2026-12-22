@@ -20,7 +20,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let networkItem=NSMenuItem(title:"Network",action:nil,keyEquivalent:"")
     private let personalItem=NSMenuItem(title:"My status",action:nil,keyEquivalent:"")
     private let postIncidentItem=NSMenuItem(title:"Post an incident…",action:#selector(composeFromMenu),keyEquivalent:"")
+    #if DEBUG
+    private let monitoringModel=CSSecurityPreview.isOn ? CSSecurityPreview.bot : MonitorBotModel()
+    #else
     private let monitoringModel=MonitorBotModel()
+    #endif
     private var monitoringObservation:AnyCancellable?
     private var securityObservation:AnyCancellable?
     private var lastMenuRefreshAttempt:Date?

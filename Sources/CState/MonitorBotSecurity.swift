@@ -38,9 +38,9 @@ enum SecuritySeverity: String, CaseIterable, Decodable, Hashable {
     static let listed: [SecuritySeverity] = [.critical, .high, .medium, .low, .info]
 }
 enum SecurityFindingKind: String, Decodable, Hashable {
-    case advisory, secret, pattern, ai, `import`, other
+    case advisory, secret, pattern, ai, `import`, server, surface, supplier, pentest, other
     init(from decoder: Decoder) throws { self = SecurityFindingKind(rawValue: rawText(decoder)) ?? .other }
-    var label: String { switch self { case .advisory: "Package"; case .secret: "Secret"; case .pattern: "Pattern"; case .ai: "AI review"; case .import: "Imported"; case .other: "Other" } }
+    var label: String { switch self { case .advisory: "Package"; case .secret: "Secret"; case .pattern: "Pattern"; case .ai: "AI review"; case .import: "Imported"; case .server: "Server"; case .surface: "Attack surface"; case .supplier: "Supplier"; case .pentest: "Pentest"; case .other: "Other" } }
 }
 enum SecurityFindingState: String, Decodable, Hashable {
     case open, fixed, dismissed, snoozed, other
@@ -143,8 +143,11 @@ struct SecurityOverview: Decodable, Equatable {
     var providers = 0
     var tools = SecurityTools()
     var lastWatchAt: String?
+    /// Responses, servers, the surface and the updates. A server without them leaves `available` false.
+    var work = CSWork.Overview()
     init() {}
     init(from decoder: Decoder) throws {
+        work = CSWork.Overview(try CSJSON(from: decoder))
         let c = try securityContainer(decoder)
         enabled = c.value("enabled", false); message = c.optional("message"); repos = c.value("repos", 0)
         counts = c.value("counts", SecurityTotals()); running = c.value("running", [SecurityScan]()); spend = c.value("spend", SecuritySpend())
@@ -365,6 +368,12 @@ struct SecurityFinding: Decodable, Equatable, Identifiable {
     var reachability: SecurityReachability?
     var firstSeen = "", lastSeen = ""
     var fixPR: SecurityFixPR?
+    /// The server, host or supplier of a finding that has no repository.
+    var assetName: String?
+    var detail: String?
+    var exploited = false
+    /// True for a finding about the software of a server.
+    var hasServerPackage = false
     // Detail
     var excerpt: [SecurityExcerptLine] = []
     var trace: [SecurityTraceStep] = []
@@ -381,6 +390,8 @@ struct SecurityFinding: Decodable, Equatable, Identifiable {
         component = c.optional("component"); advisory = c.optional("advisory"); reachability = c.optional("reachability")
         firstSeen = c.value("first_seen", ""); lastSeen = c.value("last_seen", "")
         fixPR = c.optional("fix_pr")
+        let asset: CSJSON? = c.optional("asset"); assetName = asset?["name"].string; detail = c.optional("detail"); exploited = c.value("exploited", false)
+        let package: CSJSON? = c.optional("package"); hasServerPackage = package?["name"].string != nil
         excerpt = c.value("excerpt", [SecurityExcerptLine]()); trace = c.value("trace", [SecurityTraceStep]())
         source = c.optional("source"); sink = c.optional("sink"); exploit = c.optional("exploit"); fix = c.optional("fix"); verifierNote = c.optional("verifier_note")
         stateReason = c.optional("state_reason"); stateBy = c.optional("state_by"); events = c.value("events", [SecurityEvent]())
@@ -394,7 +405,7 @@ struct SecurityFinding: Decodable, Equatable, Identifiable {
         return ""
     }
     /// "api · src/app.js:5"
-    var whereLine: String { [repoName, location].filter { !$0.isEmpty }.joined(separator: " · ") }
+    var whereLine: String { [assetName ?? repoName, location].filter { !$0.isEmpty }.joined(separator: " · ") }
     var first: Date? { SecurityTime.parse(firstSeen) }
     var snoozedDate: Date? { SecurityTime.parse(snoozedUntil) }
     /// True for a finding the scan found in code that the project does not use.
@@ -518,7 +529,7 @@ struct SecuritySettings: Decodable, Equatable {
     var scanCents = 0.0, repoMonthCents = 0.0, workspaceMonthCents = 0.0
     var criticalPush = true, secretPush = true, pageOncall = false, scanFailedInbox = true
     var digest = "off"
-    var watchMinutes = 60
+    var watchMinutes = 5
     var fullScan = "manual"
     init() {}
     init(from decoder: Decoder) throws {
@@ -532,7 +543,7 @@ struct SecuritySettings: Decodable, Equatable {
             } }
         if let budgets: Budgets = c.optional("budgets") { scanCents = budgets.scan; repoMonthCents = budgets.repo; workspaceMonthCents = budgets.workspace }
         if let alerts: Alerts = c.optional("alerts") { criticalPush = alerts.critical; secretPush = alerts.secret; pageOncall = alerts.page; scanFailedInbox = alerts.failed; digest = alerts.digest }
-        watchMinutes = c.value("watch_minutes", 60); fullScan = c.value("full_scan", "manual")
+        watchMinutes = c.value("watch_minutes", 5); fullScan = c.value("full_scan", "manual")
     }
     /// The body of a settings change. The web console sends the whole section, so this does too.
     var budgetsBody: [String: Any] { ["budgets": ["scan_cents": scanCents, "repo_month_cents": repoMonthCents, "workspace_month_cents": workspaceMonthCents]] }
@@ -638,16 +649,20 @@ extension MonitorBotClient {
     func macSecurityUpdateSettings(_ changes: [String: Any]) async throws -> SecuritySettings { try await security("settings", method: "PATCH", values: changes) }
 }
 
-/// A tap on a Security push. The Cloud payload names the event (`security.finding`, `security.scan`, `security.digest`)
-/// and may carry a finding id. Nothing else is read from it.
+/// A tap on a Security push. The payload names the event (`security.finding`, `security.scan`, `security.digest`, `security.response`)
+/// and may carry a finding id, or a response id with its state. Nothing else is read from it.
 struct SecurityPushTarget: Equatable {
     var finding: String?
+    var response: String? = nil
+    var state: String? = nil
 
     static func parse(_ userInfo: [AnyHashable: Any]) -> SecurityPushTarget? {
         func text(_ keys: [String]) -> String? { keys.lazy.compactMap { userInfo[$0] as? String }.first { !$0.isEmpty } }
         let event = text(["event", "eventName", "event_name", "type"]) ?? ((userInfo["aps"] as? [String: Any])?["category"] as? String) ?? ""
         guard event.hasPrefix("security.") || event == "CS_SECURITY" else { return nil }
         let id = text(["findingId", "finding_id"]).flatMap { $0.range(of: "^[a-z0-9][a-z0-9-]{0,80}$", options: .regularExpression) != nil ? $0 : nil }
-        return SecurityPushTarget(finding: id)
+        let response = CSWork.safeID(text(["responseId", "response_id"]))
+        let state = text(["state"]).flatMap { $0.range(of: "^[a-z]{1,20}$", options: .regularExpression) != nil ? $0 : nil }
+        return SecurityPushTarget(finding: id, response: response, state: response == nil ? nil : state)
     }
 }

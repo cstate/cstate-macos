@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased security responses — 2026-12-22
+
+- The Security pane has new tabs: Responses, Updates, Servers, Surface, Tests and Setup. You can approve, deny, stop, retry or undo a response.
+- **Let cState fix it** on a finding starts a runner. A code change comes as a pull request.
+- Setup adds runners, rules and connections. Servers, Surface and Tests add a server, a domain, a supplier or a test. A token shows once.
+- A `security.response` push opens its response.
+- Verified: a debug build with preview data, and the new requests against a local MonitorBot. Not verified: `build.sh`, and the connection, domain and supplier forms by hand.
+
 ## Unreleased Dock icon — 2026-12-20
 
 - New default app icon: a black mark on orange, the same as the iPhone app.

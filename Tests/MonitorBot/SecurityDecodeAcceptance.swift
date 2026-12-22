@@ -135,6 +135,16 @@ struct SecurityDecodeAcceptance {
         precondition(SecurityPushTarget.parse(["event": "security.digest"])?.finding == nil)
         precondition(SecurityPushTarget.parse(["event": "security.finding", "findingId": "../../x"])?.finding == nil)
         precondition(SecurityPushTarget.parse(["aps": ["category": "CS_SECURITY"]]) != nil)
+        let answered = SecurityPushTarget.parse(["event": "security.response", "responseId": "rsp-4c9aedb86cc0", "state": "asking"])
+        precondition(answered?.response == "rsp-4c9aedb86cc0" && answered?.state == "asking" && answered?.finding == nil)
+        precondition(SecurityPushTarget.parse(["event": "security.response", "responseId": "../../x", "state": "failed"])?.response == nil)
+
+        // The overview carries the work of a newer server. The shared models have their own check in cstate-ios.
+        let work = decode(#"{"enabled":true,"needs_you":3,"autonomy":{"mode":"auto"},"updates":{"ready":4}}"#, SecurityOverview.self)
+        precondition(work.enabled && work.work.available && work.work.needsYou == 3 && work.work.autonomy.mode == .auto && work.work.updatesReady == 4)
+        precondition(!decode(#"{"enabled":true}"#, SecurityOverview.self).work.available)
+        let asset = decode(#"{"id":"f","kind":"surface","severity":"high","title":"T","repo_id":"host:a.example.com","asset":{"type":"host","id":"a.example.com","name":"a.example.com"},"detail":"D","exploited":true}"#, SecurityFinding.self)
+        precondition(asset.kind == .surface && asset.whereLine == "a.example.com" && asset.detail == "D" && asset.exploited)
         precondition(SecurityPushTarget.parse(["event": "incident.opened"]) == nil && SecurityPushTarget.parse([:]) == nil)
 
         // Agent launcher: the prompt never goes on a command line, and no flag skips the agent's own approvals.
