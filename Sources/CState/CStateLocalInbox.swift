@@ -162,7 +162,7 @@ struct CStateMacControls: View {
                 }
             }
         }
-        .frame(maxWidth: 764, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private func row(_ control: CSPanelLayout.Control) -> some View {

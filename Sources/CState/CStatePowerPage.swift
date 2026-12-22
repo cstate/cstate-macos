@@ -4,6 +4,8 @@ import SwiftUI
 /// Power is a page of This Mac: where its electricity comes from and what uses it. Pictures and motion explain it, not paragraphs.
 /// A number shows only when this Mac measures it.
 struct CStatePowerPage: View {
+    /// The page that the back button names.
+    var parent = "This Mac"
     let back: () -> Void
     @ObservedObject private var model = MacPowerModel.shared
     @ObservedObject private var stats = CSMacStats.shared
@@ -27,7 +29,7 @@ struct CStatePowerPage: View {
                 circuit.frame(maxWidth: CSMacColumns.maxColumn)
             }
         }
-        .csPageBack("Power", to: "This Mac", action: back)
+        .csPageBack("Power", to: parent, action: back)
         .onAppear { model.start(); CSMacStats.shared.want(2, for: reader) }
         .onDisappear { model.stop(); CSMacStats.shared.want(nil, for: reader) }
     }

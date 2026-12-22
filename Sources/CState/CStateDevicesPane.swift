@@ -43,7 +43,9 @@ struct CStateDevicesPane: View {
                 Button { navigation.select(.thisMac) } label: {
                     CSMacItem(title: model.device?.machine.name ?? Host.current().localizedName ?? "This Mac", note: thisMacNote, chevron: true) {
                         CSIcon("laptop").foregroundStyle(CSMac.icon)
-                    } trail: { EmptyView() }
+                    } trail: {
+                        if let machine = model.device?.machine, let battery = machine.batteryPercent { CSMacBattery(percent: Int(battery.rounded()), charging: machine.isCharging) }
+                    }
                 }.buttonStyle(CSMacRowStyle())
             }
 
@@ -60,12 +62,10 @@ struct CStateDevicesPane: View {
             // The rows stay when a refresh fails. The error then says why they are old.
             CSMacRows(data: devices.phones) { phone in
                 Button { devices.opened = phone.id } label: {
-                    CSMacItem(title: phone.name, note: phone.note, chevron: true) {
+                    CSMacItem(title: phone.name, note: phone.note(battery: false), chevron: true) {
                         CSIcon(phone.icon).foregroundStyle(CSMac.icon)
                     } trail: {
-                        if let status = phone.status, status.batteryPercent != nil {
-                            CSIcon(status.batteryIcon, size: 18).foregroundStyle(phone.isStale ? CSMac.faint : phone.batteryIsLow ? CSTone.red.text : CSMac.icon)
-                        }
+                        if let status = phone.status, let percent = status.batteryPercent { CSMacBattery(percent: percent, charging: status.isCharging, isOld: phone.isStale) }
                     }
                     .foregroundStyle(phone.isStale ? CSColor.secondary : Color.primary)
                 }.buttonStyle(CSMacRowStyle())
@@ -88,16 +88,30 @@ struct CStateDevicesPane: View {
             } else if devices.phones.isEmpty {
                 empty
             } }
-            if !devices.phones.isEmpty {
-                Toggle("Tell me when a battery is at 20% or less", isOn: Binding(get: { batteryAlerts }, set: { on in
-                    Task { alertsRefused = await !CStatePhoneWatch.setEnabled(on) }
-                })).toggleStyle(.checkbox).csFont(.body).padding(.top, 12)
-                if alertsRefused { Text("Notifications are off for cState. Turn them on in System Settings, Notifications.").csFont(.callout).foregroundStyle(CSColor.secondary).padding(.top, 4) }
-            }
             if let note = devices.note { Text(note).csFont(.callout).foregroundStyle(CSColor.secondary).padding(.top, 12) }
             if !store.isSample, let team = store.place.team, team.entitled { CSTeamDevicesSection(team: team) }
+            if !devices.phones.isEmpty { alerts.padding(.top, 14) }
+        }
+        // The person comes back from System Settings: ask again, so the switch goes on without a second click.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if alertsRefused { setAlerts(true) } }
+    }
+
+    private var alerts: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CSMacSection("Alerts")
+            CSMacGrid {
+                CSMacSwitchRow(title: "Low battery", note: "One notification when an iPhone or iPad is at 20% or less", icon: "bell", isOn: batteryAlerts) { setAlerts(!batteryAlerts) }
+                if alertsRefused {
+                    CSMacItem(title: "Notifications are off for cState", note: "macOS must allow them first.") {
+                        CSIcon("warning-circle").foregroundStyle(CSMac.icon)
+                    } trail: {
+                        Button("Open System Settings") { NSWorkspace.shared.open(CStatePhoneWatch.settings) }.csButton()
+                    }
+                }
+            }
         }
     }
+    private func setAlerts(_ on: Bool) { Task { alertsRefused = await !CStatePhoneWatch.setEnabled(on) } }
 
     /// Signed in, and no phone has reported yet.
     private var empty: some View {
@@ -131,7 +145,7 @@ struct CStateDevicesPane: View {
     private var thisMacNote: String? {
         guard let machine = model.device?.machine else { return nil }
         var parts: [String] = []
-        if let battery = machine.batteryPercent { parts.append("\(Int(battery.rounded()))%" + (machine.isCharging ? " · Charging" : "")) }
+        if machine.batteryPercent != nil, machine.isCharging { parts.append("Charging") }
         parts.append(machine.powerSource)
         return parts.joined(separator: " · ")
     }

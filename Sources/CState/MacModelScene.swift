@@ -3,7 +3,8 @@ import IOKit
 import SceneKit
 import SwiftUI
 
-/// A small picture of this Mac that shows what its switches do. The lid follows "keep running with the lid closed", and the screen turns orange while the Mac stays awake.
+/// A small model of this Mac that shows what its switches do. The lid follows "keep running with the lid closed", and the wallpaper turns orange while the Mac stays awake.
+/// The laptop runs a small desktop (`MacMiniDesktop`). Its screen works at any angle, and the Mac comes nearer while the pointer is on it.
 struct MacModelScene: NSViewRepresentable {
     struct Look: Equatable {
         /// A Mac without a battery is a box on a desk.
@@ -14,20 +15,31 @@ struct MacModelScene: NSViewRepresentable {
         var isScreenOff = false
     }
     let look: Look
+    /// What the small desktop shows. Its switch calls `toggle`.
+    var facts = MacMiniDesktop.Facts()
+    var toggle: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeNSView(context: Context) -> MacModelView { MacModelView(isLaptop: look.isLaptop) }
-    func updateNSView(_ view: MacModelView, context: Context) { view.moves = !reduceMotion; view.look = look }
+    func updateNSView(_ view: MacModelView, context: Context) { view.moves = !reduceMotion; view.look = look; view.toggle = toggle; view.show(facts) }
 }
 
 final class MacModelView: SCNView {
-    var moves = true
+    var moves = true { didSet { desk.moves = moves } }
+    var toggle: () -> Void = {}
     var look: MacModelScene.Look { didSet { if look != oldValue { follow() } } }
 
     private let turntable = SCNNode(), lid = SCNNode(), mark = SCNNode()
+    private var keys = Set<SCNNode>()
     private var parts: [(paint: SCNMaterial, light: UInt32, dark: UInt32)] = []
     private let screen = SCNMaterial(), key = SCNMaterial()
-    private var yaw: CGFloat = -0.5, pitch: CGFloat = 0
+    private static let rest: CGFloat = -0.42
+    private var yaw = MacModelView.rest, pitch: CGFloat = 0
+    private let desk = MacMiniDesktop(), display = SCNNode(), eye = SCNNode()
+    private var ticker: Timer?, minute: Timer?, lastTick: TimeInterval = 0
+    /// The Mac came nearer, because the pointer is on its screen.
+    private var isNear = false, holdsWindow = false, leaving: DispatchWorkItem?, coming: DispatchWorkItem?
+    private var far = (position: SCNVector3Zero, angles: SCNVector3Zero)
     private var pressed: NSPoint?, dragged = false, opened = false, spin: CGFloat = 0, spinTime: TimeInterval = 0
 
     init(isLaptop: Bool) {
@@ -38,15 +50,16 @@ final class MacModelView: SCNView {
         setAccessibilityElement(false)
         scene.rootNode.addChildNode(turntable)
         isLaptop ? buildLaptop() : buildBox()
-        let camera = SCNNode(); camera.camera = SCNCamera(); camera.camera?.fieldOfView = 25; camera.camera?.projectionDirection = .vertical
-        camera.position = SCNVector3(0, 3.3, 7.2); camera.look(at: SCNVector3(0, isLaptop ? 0.72 : 0.35, -0.1))
-        scene.rootNode.addChildNode(camera); pointOfView = camera
+        let camera = eye; camera.camera = SCNCamera(); camera.camera?.fieldOfView = 18; camera.camera?.projectionDirection = .vertical
+        camera.position = SCNVector3(0, 3.7, 10.2); camera.look(at: SCNVector3(0, isLaptop ? 0.8 : 0.35, -0.2))
+        scene.rootNode.addChildNode(camera); pointOfView = camera; far = (camera.position, camera.eulerAngles)
         let soft = SCNNode(); soft.light = SCNLight(); soft.light?.type = .ambient; soft.light?.intensity = 760
         let side = SCNNode(); side.light = SCNLight(); side.light?.type = .directional; side.light?.intensity = 330; side.eulerAngles = SCNVector3(-1.0, 0.5, 0)
         scene.rootNode.addChildNode(soft); scene.rootNode.addChildNode(side)
         turn(); paint()
     }
     required init?(coder: NSCoder) { nil }
+    deinit { ticker?.invalidate(); minute?.invalidate() }
 
     // MARK: Model
 
@@ -72,22 +85,24 @@ final class MacModelView: SCNView {
     private func buildLaptop() {
         lay(plate(3.2, 0.12, 2.2, round: 0.16), 0, 0, 0, 0xD2D1CC, 0x55555A)
         lay(plate(2.78, 0.012, 0.98, round: 0.05), 0, 0.064, -0.36, 0xBDBBB5, 0x3C3C40)
-        lay(plate(1.16, 0.012, 0.7, round: 0.06), 0, 0.064, 0.62, 0xC4C2BC, 0x606066)
+        lay(plate(1.4, 0.012, 0.84, round: 0.06), 0, 0.064, 0.62, 0xC4C2BC, 0x606066)
         // Five rows of keys. They share one shape and one paint.
         let cap = SCNBox(width: 0.166, height: 0.03, length: 0.15, chamferRadius: 0.02); key.lightingModel = .lambert; cap.materials = [key]
         for row in 0..<5 {
             for column in 0..<14 where !(row == 4 && (4...8).contains(column)) {
-                let node = SCNNode(geometry: cap); node.position = SCNVector3(-1.268 + CGFloat(column) * 0.195, 0.08, -0.72 + CGFloat(row) * 0.18); turntable.addChildNode(node)
+                let node = SCNNode(geometry: cap); node.position = SCNVector3(-1.268 + CGFloat(column) * 0.195, 0.08, -0.72 + CGFloat(row) * 0.18); turntable.addChildNode(node); keys.insert(node)
             }
         }
         let bar = SCNBox(width: 0.946, height: 0.03, length: 0.15, chamferRadius: 0.02); bar.materials = [key]
-        let space = SCNNode(geometry: bar); space.position = SCNVector3(-0.098, 0.08, 0); turntable.addChildNode(space)
+        let space = SCNNode(geometry: bar); space.position = SCNVector3(-0.098, 0.08, 0); turntable.addChildNode(space); keys.insert(space)
 
         lid.position = SCNVector3(0, 0.07, -1.08); turntable.addChildNode(lid)
         add(plate(3.2, 0.06, 2.1, round: 0.16), 0, 1.05, 0, 0xD2D1CC, 0x55555A, to: lid)
         let glass = plate(3.04, 0.01, 1.94, round: 0.1); add(glass, 0, 1.06, 0.034, 0x141515, 0x0C0C0D, to: lid)
-        let face = SCNPlane(width: 2.92, height: 1.82); face.cornerRadius = 0.07; screen.lightingModel = .constant; face.materials = [screen]
-        let front = SCNNode(geometry: face); front.position = SCNVector3(0, 1.06, 0.042); lid.addChildNode(front)
+        let face = SCNPlane(width: 2.94, height: 1.874); face.cornerRadius = 0.07; screen.lightingModel = .constant; face.materials = [screen]
+        // The picture is larger than the screen on the page, so it needs smaller copies of itself to stay calm.
+        screen.diffuse.mipFilter = .linear; screen.diffuse.maxAnisotropy = 8
+        let front = display; front.geometry = face; front.position = SCNVector3(0, 1.06, 0.042); lid.addChildNode(front)
         lid.eulerAngles.x = angle
     }
     private func buildBox() {
@@ -101,9 +116,36 @@ final class MacModelView: SCNView {
     /// The angle of the lid: open, or most of the way down when the Mac may run closed.
     private var angle: CGFloat { look.lidCanClose && look.isAwake ? 0.62 : -0.3 }
 
+    private var isOpen: Bool { look.isLaptop && angle < 0 && !look.isScreenOff }
+
+    func show(_ facts: MacMiniDesktop.Facts) {
+        guard look.isLaptop else { return }
+        var facts = facts
+        facts.isAwake = look.isAwake; facts.isScreenOff = look.isScreenOff
+        guard facts != desk.facts else { return }
+        desk.facts = facts; wake()
+    }
+    /// Draws the desktop until nothing on it moves. A desktop that stands still costs nothing.
+    private func wake() {
+        guard look.isLaptop, opened, window != nil, ticker == nil else { return }
+        lastTick = CACurrentMediaTime()
+        let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+        RunLoop.main.add(timer, forMode: .common); ticker = timer
+        tick()
+    }
+    private func tick() {
+        let now = CACurrentMediaTime(), isMoving = desk.step(CGFloat(min(max(now - lastTick, 0), 0.05)))
+        lastTick = now
+        drawDesk()
+        if !isMoving { ticker?.invalidate(); ticker = nil }
+    }
+    private func drawDesk() { screen.diffuse.contents = desk.picture(); needsDisplay = true }
+
     private func follow() {
         guard opened else { return }
+        if isNear, !isOpen { leave() }
         change(0.6) { lid.eulerAngles.x = angle }
+        guard !look.isLaptop else { return }
         // The picture on the screen fades over to the next one.
         let fade = CATransition(); fade.type = .fade; fade.duration = moves ? 0.3 : 0
         layer?.add(fade, forKey: "look")
@@ -114,23 +156,21 @@ final class MacModelView: SCNView {
         func color(_ hex: UInt32) -> NSColor { NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1) }
         for part in parts { part.paint.diffuse.contents = color(isDark ? part.dark : part.light) }
         key.diffuse.contents = color(isDark ? 0x202023 : 0x3A3A3C)
-        screen.diffuse.contents = Self.picture(look, size: look.isLaptop ? CGSize(width: 730, height: 455) : CGSize(width: 400, height: 400), box: look.isLaptop ? nil : color(isDark ? 0x606066 : 0xD2D1CC))
+        desk.isDark = isDark
+        if look.isLaptop { drawDesk() } else { screen.diffuse.contents = Self.picture(CGSize(width: 400, height: 400), box: color(isDark ? 0x606066 : 0xD2D1CC)) }
         needsDisplay = true
     }
-    /// The mark of cState. On orange, the c and its dot are black.
-    private static func picture(_ look: MacModelScene.Look, size: CGSize, box: NSColor?) -> NSImage {
+    /// The mark of cState on top of a Mac without a screen.
+    private static func picture(_ size: CGSize, box: NSColor) -> NSImage {
         let orange = NSColor(cgColor: CSAppIconArt.orange) ?? .orange
         return NSImage(size: size, flipped: true) { rect in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            let isLit = look.isAwake && !look.isScreenOff
-            (box ?? (look.isScreenOff ? .black : isLit ? orange : NSColor(white: 0.11, alpha: 1))).setFill(); rect.fill()
-            guard !look.isScreenOff || box != nil else { return true }
-            let height = rect.height * (box == nil ? 0.42 : 0.7)
+            box.setFill(); rect.fill()
+            let height = rect.height * 0.7
             var place = CSLogoGeometry.transform(into: CGRect(x: rect.midX - height * CSLogoGeometry.aspect / 2, y: rect.midY - height / 2, width: height * CSLogoGeometry.aspect, height: height))
             guard let c = CSLogoGeometry.c.copy(using: &place), let dot = CSLogoGeometry.dot.copy(using: &place) else { return false }
-            let onOrange = isLit && box == nil
-            context.setFillColor(onOrange ? .black : box == nil ? .white : NSColor(white: 0.08, alpha: 1).cgColor); context.addPath(c); context.fillPath()
-            context.setFillColor(onOrange ? .black : orange.cgColor); context.addPath(dot); context.fillPath()
+            context.setFillColor(NSColor(white: 0.08, alpha: 1).cgColor); context.addPath(c); context.fillPath()
+            context.setFillColor(orange.cgColor); context.addPath(dot); context.fillPath()
             return true
         }
     }
@@ -144,39 +184,117 @@ final class MacModelView: SCNView {
     /// The Mac opens once, when the page comes up.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard window != nil, !opened else { return }
+        minute?.invalidate(); minute = nil
+        guard window != nil else { ticker?.invalidate(); ticker = nil; leaving?.cancel(); return }
+        if look.isLaptop {
+            let timer = Timer(timeInterval: 10, repeats: true) { [weak self] _ in MainActor.assumeIsolated { if let self, self.desk.readClock() { self.wake() } } }
+            timer.tolerance = 5; RunLoop.main.add(timer, forMode: .common); minute = timer
+        }
+        guard !opened else { return wake() }
         opened = true
+        desk.start(); wake()
         guard moves else { lid.eulerAngles.x = angle; return }
         lid.eulerAngles.x = 1.56; yaw = -1.1; turn()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
             guard let self else { return }
-            self.change(1.0) { self.lid.eulerAngles.x = self.angle; self.yaw = -0.5; self.turn() }
+            self.change(1.0) { self.lid.eulerAngles.x = self.angle; self.yaw = Self.rest; self.turn() }
         }
     }
 
     // MARK: Pointer
 
+    /// The place on the small desktop under a point of the view.
+    private func place(_ point: NSPoint) -> CGPoint? {
+        guard isOpen, let hit = hitTest(point, options: [.searchMode: SCNHitTestSearchMode.closest.rawValue]).first, hit.node === display else { return nil }
+        let at = hit.localCoordinates, size = MacMiniDesktop.size
+        return CGPoint(x: (at.x / 2.94 + 0.5) * size.width, y: (0.5 - at.y / 1.874) * size.height)
+    }
+    /// The Mac comes nearer and turns its screen to the person. It stays a thing with a depth: the keyboard shows, and it tilts with the pointer.
+    private func come() {
+        coming?.cancel(); coming = nil
+        guard isOpen, !isNear else { return }
+        isNear = true
+        change(0.7) {
+            yaw = -0.16; pitch = 0.05; turn()
+            eye.position = SCNVector3(0, 2.7, 9.3); eye.look(at: SCNVector3(0, 0.86, -0.3))
+        }
+    }
+    private func leave() {
+        leaving?.cancel(); leaving = nil; coming?.cancel(); coming = nil
+        desk.hover(nil); wake()
+        guard isNear else { return }
+        isNear = false; holdsWindow = false; desk.letGo()
+        change(0.7) { yaw = Self.rest; pitch = 0; turn(); eye.position = far.position; eye.eulerAngles = far.angles }
+    }
+    /// A key or the trackpad goes down under the pointer and comes up again.
+    private func press(_ point: NSPoint) {
+        guard let node = hitTest(point, options: [.searchMode: SCNHitTestSearchMode.closest.rawValue]).first?.node, keys.contains(node), moves else { return }
+        let home = node.position.y
+        guard node.action(forKey: "press") == nil else { return }
+        let down = SCNAction.moveBy(x: 0, y: -0.022, z: 0, duration: 0.05), up = SCNAction.move(to: SCNVector3(node.position.x, home, node.position.z), duration: 0.16)
+        up.timingMode = .easeOut
+        node.runAction(.sequence([down, up]), forKey: "press")
+    }
+
     override func mouseDown(with event: NSEvent) {
-        pressed = convert(event.locationInWindow, from: nil); dragged = false; spin = 0
+        let point = convert(event.locationInWindow, from: nil)
+        pressed = point; dragged = false; spin = 0
+        if let at = place(point), desk.hold(at) { holdsWindow = true; wake(); return }
+        press(point)
         yaw = turntable.presentation.eulerAngles.y; pitch = turntable.presentation.eulerAngles.x
         SCNTransaction.begin(); SCNTransaction.animationDuration = 0; turn(); SCNTransaction.commit()
     }
     override func mouseDragged(with event: NSEvent) {
-        guard pressed != nil else { return }
-        dragged = true; NSCursor.closedHand.set()
-        let step = event.deltaX * 0.011, seconds = max(event.timestamp - spinTime, 0.004)
+        guard let pressed else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        if !dragged, hypot(point.x - pressed.x, point.y - pressed.y) < 3 { return }
+        dragged = true
+        // The top edge of a small window moves that window. Everything else turns the Mac.
+        if holdsWindow { if let at = place(point) { desk.pull(at); wake() }; return }
+        coming?.cancel(); coming = nil
+        NSCursor.closedHand.set()
+        let step = event.deltaX * 0.008, seconds = max(event.timestamp - spinTime, 0.004)
         spinTime = event.timestamp; spin = spin * 0.6 + step / seconds * 0.4
-        yaw += step; pitch = min(max(pitch + event.deltaY * 0.006, -0.35), 0.6)
+        yaw += step; pitch = min(max(pitch + event.deltaY * 0.005, -0.35), 0.6)
         SCNTransaction.begin(); SCNTransaction.animationDuration = 0; turn(); SCNTransaction.commit(); needsDisplay = true
     }
     override func mouseUp(with event: NSEvent) {
-        if dragged {
+        defer { pressed = nil; dragged = false; holdsWindow = false; desk.letGo() }
+        if dragged, !holdsWindow {
             NSCursor.openHand.set()
             if event.timestamp - spinTime < 0.08, abs(spin) > 0.3 { change(0.9) { yaw += min(max(spin, -6), 6) * 0.22; turn() } }
         }
-        pressed = nil; dragged = false
+        guard !dragged, let at = place(convert(event.locationInWindow, from: nil)) else { return }
+        if desk.click(at) == .keepAwake { toggle() }
+        come(); wake()
     }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+    override func mouseMoved(with event: NSEvent) {
+        leaving?.cancel(); leaving = nil
+        let at = place(convert(event.locationInWindow, from: nil))
+        (at.map(desk.isButton) == true ? NSCursor.pointingHand : at == nil ? .openHand : .arrow).set()
+        desk.hover(at); wake()
+        // A pointer that only passes does not bring the Mac nearer.
+        if at == nil { coming?.cancel(); coming = nil }
+        else if !isNear, coming == nil {
+            let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { if self?.pressed == nil { self?.come() } } }
+            coming = work; DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+        }
+    }
+    override func mouseEntered(with event: NSEvent) { leaving?.cancel(); leaving = nil }
+    /// The Mac goes back a moment after the pointer left it.
+    override func mouseExited(with event: NSEvent) {
+        NSCursor.arrow.set()
+        coming?.cancel(); coming = nil
+        desk.hover(nil); wake()
+        guard isNear else { return }
+        let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { if self?.pressed == nil { self?.leave() } } }
+        leaving = work; DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)
+    }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
     override func scrollWheel(with event: NSEvent) { nextResponder?.scrollWheel(with: event) }
     override func magnify(with event: NSEvent) {}
 }

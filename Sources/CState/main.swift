@@ -2437,28 +2437,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func showInsights() {
-        openPane(.thisMac)
+        openPane(.thisMac, returns: true)
+        localWorkspaceModel.showsPower = false
+        localWorkspaceModel.showsStorage = false
         localWorkspaceModel.insights = insightsModel
     }
 
     private func showPower() {
-        openPane(.thisMac)
+        openPane(.thisMac, returns: true)
         localWorkspaceModel.insights = nil
         localWorkspaceModel.showsStorage = false
         localWorkspaceModel.showsPower = true
     }
 
     private func showStorage() {
-        openPane(.thisMac)
+        openPane(.thisMac, returns: true)
         localWorkspaceModel.insights = nil
         localWorkspaceModel.showsPower = false
         localWorkspaceModel.showsStorage = true
     }
 
-    /// Opens the main window on one pane.
-    private func openPane(_ pane: CSMacPane) {
+    /// Opens the main window on one pane. With `returns`, the back button goes to the pane that was open, when the window was open.
+    private func openPane(_ pane: CSMacPane, returns: Bool = false) {
+        let wasOpen = monitorBotWindowController?.window?.isVisible == true
         showMonitorBot()
-        DispatchQueue.main.async { NotificationCenter.default.post(name: CSMacCommands.go, object: pane.rawValue) }
+        DispatchQueue.main.async { NotificationCenter.default.post(name: CSMacCommands.go, object: pane.rawValue, userInfo: ["returns": returns && wasOpen]) }
     }
 
     /// What this Mac holds: chats, files and readings. The main window and the floating panel share it, so a mark in one shows in the other.
@@ -2556,8 +2559,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         self.applyPreferencesMutation(.agentTriggers(configuration))
                     },
                     toggleHistory: { [weak self] in self?.toggleHistorySaving() },
-                    showSettings: { [weak self] in self?.showPreferences() },
-                    showInsights: { [weak self] in self?.showInsights() }
+                    showSettings: { [weak self] in self?.showPreferences() }
                 )
             )
         sharedOperatorViewModel=viewModel

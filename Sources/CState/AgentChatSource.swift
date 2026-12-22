@@ -22,12 +22,132 @@ enum AgentChatText {
     }
 }
 
+/// One thing an agent did between its messages: a command, an edit, a search.
+struct AgentChatStep: Equatable, Identifiable {
+    enum Kind: Equatable { case command, edit, read, search, web, image, agent, skill, tool, question }
+    let id: String
+    let kind: Kind
+    /// A few words, such as the file name or what the command does.
+    let title: String
+    /// The whole command or path.
+    var detail: String?
+    var added = 0
+    var removed = 0
+    var failed = false
+    /// The changed lines, each with "+", "-" or a space before it.
+    var diff: String?
+    /// The answers a question offers.
+    var options: [String] = []
+    let createdAt: Date
+
+    /// The changed lines of an edit with up to two lines around them.
+    static func diff(_ old: String, _ new: String) -> String {
+        let a = old.isEmpty ? [] : old.components(separatedBy: "\n"), b = new.isEmpty ? [] : new.components(separatedBy: "\n"), most = min(a.count, b.count)
+        var start = 0, end = 0
+        while start < most, a[start] == b[start] { start += 1 }
+        while end < most - start, a[a.count - 1 - end] == b[b.count - 1 - end] { end += 1 }
+        let lines = a[max(0, start - 2)..<start].map { " " + $0 } + a[start..<(a.count - end)].map { "-" + $0 } + b[start..<(b.count - end)].map { "+" + $0 } + b[(b.count - end)..<min(b.count, b.count - end + 2)].map { " " + $0 }
+        return String(lines.joined(separator: "\n").prefix(20_000))
+    }
+    /// A command without the folder and the names it sets first.
+    static func command(_ text: String) -> String {
+        for line in text.split(whereSeparator: \.isNewline) {
+            let rest = line.replacingOccurrences(of: "^\\s*((cd +\\S+|[A-Za-z_]+=\\S*) *(&&|;)? *)+", with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+            if !rest.isEmpty, !rest.hasPrefix("#") { return rest }
+        }
+        return firstLine(text)
+    }
+    /// The lines that differ between two texts, without the lines both share at the start and the end.
+    static func changes(_ old: String, _ new: String) -> (added: Int, removed: Int) {
+        func lines(_ text: String) -> [Substring] { text.isEmpty ? [] : text.split(separator: "\n", omittingEmptySubsequences: false) }
+        let a = lines(old), b = lines(new), most = min(a.count, b.count)
+        var start = 0, end = 0
+        while start < most, a[start] == b[start] { start += 1 }
+        while end < most - start, a[a.count - 1 - end] == b[b.count - 1 - end] { end += 1 }
+        return (b.count - start - end, a.count - start - end)
+    }
+    static func firstLine(_ text: String) -> String {
+        String((text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text).trimmingCharacters(in: .whitespaces).prefix(160))
+    }
+    /// "browser_batch" reads "Browser batch".
+    static func words(_ name: String) -> String {
+        let text = name.replacingOccurrences(of: "[_.-]+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        let short = text.hasSuffix(" mcp") ? String(text.dropLast(4)) : text
+        return short.prefix(1).uppercased() + short.dropFirst()
+    }
+}
+
+/// A message or a step, in the order of the chat.
+enum AgentChatEntry: Equatable, Identifiable {
+    case message(CodexThreadMessage, images: Int = 0)
+    case step(AgentChatStep)
+
+    var id: String { switch self { case .message(let message, _): message.id; case .step(let step): step.id } }
+    var createdAt: Date { switch self { case .message(let message, _): message.createdAt; case .step(let step): step.createdAt } }
+    var message: CodexThreadMessage? { if case .message(let message, _) = self { return message }; return nil }
+}
+
+struct AgentChatPage: Equatable {
+    let entries: [AgentChatEntry]
+    let hasEarlier: Bool
+    var messages: [CodexThreadMessage] { entries.compactMap(\.message) }
+
+    init(entries: [AgentChatEntry], hasEarlier: Bool) { self.entries = entries; self.hasEarlier = hasEarlier }
+    /// The newest `limit` messages, with the steps between them.
+    init(newest limit: Int, of all: [AgentChatEntry]) {
+        var left = limit, start = all.endIndex
+        while start > all.startIndex, left > 0 { start -= 1; if all[start].message != nil { left -= 1 } }
+        entries = Array(all[start...])
+        hasEarlier = all[..<start].contains { $0.message != nil }
+    }
+}
+
+/// How a turn runs: the settings of the chat, or what the person chose in cState instead.
+struct AgentTurnSettings: Equatable {
+    var model: String?
+    var effort: String?
+    var mode: AgentTurnMode?
+
+    /// These values go into the arguments of a program.
+    static func isSafe(_ value: String) -> Bool { value.range(of: "^[A-Za-z0-9][A-Za-z0-9._:\\[\\]-]*$", options: .regularExpression) != nil }
+}
+/// What Claude may do without asking. The mode that skips every check is not here: nobody watches a turn from cState.
+enum AgentTurnMode: String, CaseIterable, Equatable {
+    case manual, acceptEdits, plan, auto
+    /// The mode of a chat, in the words of its record.
+    init?(record: String?) {
+        switch record { case "default", "manual": self = .manual; case "acceptEdits", "bypassPermissions": self = .acceptEdits; case "plan": self = .plan; case "auto": self = .auto; default: return nil }
+    }
+    var title: String { switch self { case .manual: "Ask first"; case .acceptEdits: "Accept edits"; case .plan: "Plan"; case .auto: "Auto" } }
+    var note: String {
+        switch self {
+        case .manual: "Steps that need your approval are refused"
+        case .acceptEdits: "Edits files. Other steps that need approval are refused"
+        case .plan: "Reads and plans. Changes nothing"
+        case .auto: "Claude checks each step itself"
+        }
+    }
+}
+struct AgentModelChoice: Equatable, Identifiable {
+    let id: String
+    let name: String
+    let efforts: [String]
+}
+/// What the next turn of a chat uses now and what a person can choose.
+struct AgentChatFacts: Equatable {
+    var settings = AgentTurnSettings()
+    var models: [AgentModelChoice] = []
+    static let efforts = ["low", "medium", "high", "xhigh", "max"]
+    static func effortName(_ id: String) -> String { id == "xhigh" ? "Extra high" : id.prefix(1).uppercased() + id.dropFirst() }
+}
+
 /// What cState needs from the Claude app's record of one chat.
 struct ClaudeChatRecord {
     let transcriptIDs: [String]
     let cwd: String
     let permissionMode: String?
     let model: String?
+    let effort: String?
 
     /// The folder of the Claude app.
     static var root: () -> URL? = { ClaudeAppDirectoryAccess.shared.rootDirectory }
@@ -47,7 +167,7 @@ struct ClaudeChatRecord {
                     if let id = object[key] as? String, UUID(uuidString: id) != nil, !ids.contains(id) { ids.append(id) }
                 }
                 func text(_ key: String) -> String? { (object[key] as? String).flatMap { $0.isEmpty ? nil : $0 } }
-                return ClaudeChatRecord(transcriptIDs: ids, cwd: text("cwd") ?? text("originCwd") ?? "", permissionMode: text("permissionMode"), model: text("model"))
+                return ClaudeChatRecord(transcriptIDs: ids, cwd: text("cwd") ?? text("originCwd") ?? "", permissionMode: text("permissionMode"), model: text("model"), effort: text("effort"))
             }
         }
         return nil
@@ -56,52 +176,122 @@ struct ClaudeChatRecord {
 
 /// Reads the end of a Claude Code transcript. The files can be hundreds of megabytes, so it reads only as much as it needs.
 enum ClaudeTranscript {
-    static func messages(in url: URL, limit: Int) -> (messages: [CodexThreadMessage], hasEarlier: Bool)? {
+    static func page(in url: URL, limit: Int) -> AgentChatPage? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         guard let size = try? handle.seekToEnd() else { return nil }
-        var found: [CodexThreadMessage] = []
+        var found: [AgentChatEntry] = []
         for window: UInt64 in [512 << 10, 4 << 20, 24 << 20] {
             let start = size > window ? size - window : 0
             guard (try? handle.seek(toOffset: start)) != nil, let data = try? handle.read(upToCount: Int(size - start)) else { return nil }
             found = parse(data, skipFirst: start > 0)
-            if found.count > limit || start == 0 { return (Array(found.suffix(limit)), found.count > limit) }
+            if start == 0 || found.lazy.filter({ $0.message != nil }).count > limit { return AgentChatPage(newest: limit, of: found) }
         }
         // The rest of a very long chat stays in its app.
-        return (found, false)
+        return AgentChatPage(entries: found, hasEarlier: false)
     }
 
-    private static let assistant = Data("\"type\":\"assistant\"".utf8), user = Data("\"type\":\"user\"".utf8), queued = Data("\"type\":\"queued_command\"".utf8), result = Data("\"tool_use_id\"".utf8)
+    private static let assistant = Data("\"type\":\"assistant\"".utf8), user = Data("\"type\":\"user\"".utf8), queued = Data("\"type\":\"queued_command\"".utf8)
+    private static let result = Data("\"tool_use_id\"".utf8), failure = Data("\"is_error\":true".utf8)
 
-    static func parse(_ data: Data, skipFirst: Bool) -> [CodexThreadMessage] {
-        var messages: [CodexThreadMessage] = []
+    static func parse(_ data: Data, skipFirst: Bool) -> [AgentChatEntry] {
+        var entries: [AgentChatEntry] = [], failed = Set<String>()
         var lines = data.split(separator: 0x0A, omittingEmptySubsequences: true)[...]
         // The window starts in the middle of a line.
         if skipFirst { lines = lines.dropFirst() }
         for line in lines {
             let isAgent = line.range(of: assistant) != nil
-            guard isAgent || line.range(of: queued) != nil || (line.range(of: user) != nil && line.range(of: result) == nil) else { continue }
-            if let message = message(Data(line)) { messages.append(message) }
+            if !isAgent, line.range(of: result) != nil {
+                // The result of a step can be very long. Only a failed one is read, and only for its id.
+                if line.range(of: failure) != nil { failed.formUnion(failures(Data(line))) }
+                continue
+            }
+            guard isAgent || line.range(of: queued) != nil || line.range(of: user) != nil else { continue }
+            entries += self.entries(Data(line))
         }
-        return messages
+        guard !failed.isEmpty else { return entries }
+        return entries.map { entry in
+            guard case .step(var step) = entry, failed.contains(step.id) else { return entry }
+            step.failed = true
+            return .step(step)
+        }
+    }
+    private static func failures(_ line: Data) -> [String] {
+        let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any]
+        let content = (object?["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
+        return content.compactMap { $0["is_error"] as? Bool == true ? $0["tool_use_id"] as? String : nil }
     }
 
-    private static func message(_ line: Data) -> CodexThreadMessage? {
-        guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any], let id = object["uuid"] as? String, let type = object["type"] as? String else { return nil }
+    private static func entries(_ line: Data) -> [AgentChatEntry] {
+        guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any], let id = object["uuid"] as? String, let type = object["type"] as? String else { return [] }
+        let at = (object["timestamp"] as? String).flatMap(date) ?? .distantPast
         // A message the person sent while the agent worked.
         if type == "attachment", let attachment = object["attachment"] as? [String: Any], attachment["type"] as? String == "queued_command", attachment["commandMode"] as? String == "prompt",
            (attachment["origin"] as? [String: Any])?["kind"] as? String == "human" {
-            let text = AgentChatText.person(text(attachment["prompt"]))
-            return text.isEmpty ? nil : CodexThreadMessage(id: id, role: .user, text: text, createdAt: (object["timestamp"] as? String).flatMap(date) ?? .distantPast)
+            return person(attachment["prompt"], id: id, at: at)
         }
-        guard type == "assistant" || type == "user", let message = object["message"] as? [String: Any] else { return nil }
-        for key in ["isMeta", "isSidechain", "isCompactSummary", "isVisibleInTranscriptOnly"] where object[key] as? Bool == true { return nil }
+        guard type == "assistant" || type == "user", let message = object["message"] as? [String: Any] else { return [] }
+        for key in ["isMeta", "isSidechain", "isCompactSummary", "isVisibleInTranscriptOnly"] where object[key] as? Bool == true { return [] }
         // A notice of a tool or a message of another chat is not from the person.
-        if type == "user", let origin = (object["origin"] as? [String: Any])?["kind"] as? String, origin != "human" { return nil }
-        let joined = text(message["content"])
-        let text = type == "user" ? AgentChatText.person(joined) : joined.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return nil }
-        return CodexThreadMessage(id: id, role: type == "user" ? .user : .agent, text: text, createdAt: (object["timestamp"] as? String).flatMap(date) ?? .distantPast)
+        if type == "user", let origin = (object["origin"] as? [String: Any])?["kind"] as? String, origin != "human" { return [] }
+        if type == "user" { return person(message["content"], id: id, at: at) }
+        var found: [AgentChatEntry] = []
+        let text = text(message["content"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { found.append(.message(CodexThreadMessage(id: id, role: .agent, text: text, createdAt: at))) }
+        for block in message["content"] as? [[String: Any]] ?? [] where block["type"] as? String == "tool_use" {
+            guard let name = block["name"] as? String, let call = block["id"] as? String else { continue }
+            let input = block["input"] as? [String: Any] ?? [:]
+            // A plan is something to read, so it stands in the chat as a message.
+            if name == "ExitPlanMode", let plan = input["plan"] as? String, !plan.isEmpty { found.append(.message(CodexThreadMessage(id: call, role: .agent, text: plan, createdAt: at))) }
+            else if let step = step(call, name: name, input: input, at: at) { found.append(.step(step)) }
+        }
+        return found
+    }
+    private static func person(_ content: Any?, id: String, at: Date) -> [AgentChatEntry] {
+        let text = AgentChatText.person(text(content))
+        let images = (content as? [[String: Any]])?.filter { $0["type"] as? String == "image" }.count ?? 0
+        return text.isEmpty && images == 0 ? [] : [.message(CodexThreadMessage(id: id, role: .user, text: text, createdAt: at), images: images)]
+    }
+
+    /// Steps that only keep the agent's own books. They say nothing about the work.
+    private static let quiet: Set<String> = ["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TaskOutput", "ToolSearch", "EnterPlanMode", "ExitPlanMode", "BashOutput",
+                                             "mcp__ccd_turn__update_plan", "mcp__ccd_session__mark_chapter", "MarkChapter"]
+
+    static func step(_ id: String, name: String, input: [String: Any], at: Date) -> AgentChatStep? {
+        guard !quiet.contains(name) else { return nil }
+        func value(_ keys: String...) -> String? { keys.lazy.compactMap { input[$0] as? String }.first { !$0.isEmpty } }
+        func make(_ kind: AgentChatStep.Kind, _ title: String?, _ detail: String? = nil, _ change: (added: Int, removed: Int) = (0, 0), diff: String? = nil) -> AgentChatStep {
+            AgentChatStep(id: id, kind: kind, title: AgentChatStep.firstLine(title ?? AgentChatStep.words(name)), detail: detail.map { String($0.prefix(4_000)) }, added: change.added, removed: change.removed, diff: diff, createdAt: at)
+        }
+        let path = value("file_path", "notebook_path", "path"), file = path.map { ($0 as NSString).lastPathComponent }
+        switch name {
+        case "Bash", "PowerShell": return make(.command, value("description") ?? value("command").map(AgentChatStep.command), value("command"))
+        case "Read", "NotebookRead": return make(.read, file, path)
+        case "Edit", "NotebookEdit":
+            let old = value("old_string") ?? "", new = value("new_string", "new_source") ?? ""
+            return make(.edit, file, path, AgentChatStep.changes(old, new), diff: AgentChatStep.diff(old, new))
+        case "MultiEdit":
+            let edits = (input["edits"] as? [[String: Any]] ?? []).map { AgentChatStep.changes($0["old_string"] as? String ?? "", $0["new_string"] as? String ?? "") }
+            let diff = (input["edits"] as? [[String: Any]] ?? []).map { AgentChatStep.diff($0["old_string"] as? String ?? "", $0["new_string"] as? String ?? "") }.joined(separator: "\n@@\n")
+            return make(.edit, file, path, (edits.reduce(0) { $0 + $1.added }, edits.reduce(0) { $0 + $1.removed }), diff: diff)
+        case "Write": let new = value("content") ?? ""; return make(.edit, file, path, AgentChatStep.changes("", new), diff: AgentChatStep.diff("", new))
+        case "Grep", "Glob": return make(.search, value("pattern"), path)
+        case "WebSearch": return make(.web, value("query"))
+        case "WebFetch": return make(.web, value("url").flatMap { URL(string: $0)?.host }, value("url"))
+        case "Task", "Agent": return make(.agent, value("description"), value("prompt"))
+        case "Skill": return make(.skill, value("skill"))
+        case "AskUserQuestion":
+            let question = (input["questions"] as? [[String: Any]])?.first
+            var step = make(.question, question?["question"] as? String)
+            step.options = (question?["options"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String }
+            return step
+        default:
+            guard name.hasPrefix("mcp__") else { return make(.tool, nil) }
+            let parts = name.components(separatedBy: "__")
+            // A connector can have an id for a name. That says nothing to a person.
+            let server = parts.count > 2 && UUID(uuidString: parts[1]) == nil ? AgentChatStep.words(parts[1]) : nil
+            return make(.tool, AgentChatStep.words(parts.last ?? name), server)
+        }
     }
 
     private static func text(_ content: Any?) -> String {
@@ -138,11 +328,46 @@ struct AgentChatSource {
         guard thread.source == .claudeApp, let record = ClaudeChatRecord.read(thread.id) else { return nil }
         return ClaudeTranscriptFiles.url(ids: record.transcriptIDs, cwd: record.cwd)
     }
-    func read(limit: Int, transcript: URL?) -> (messages: [CodexThreadMessage], hasEarlier: Bool)? {
+    func read(limit: Int, transcript: URL?) -> AgentChatPage? {
         switch thread.source {
         case .codex: CodexThreadMirrorAdapter().chat(thread.id, limit: limit)
-        case .claudeApp: transcript.flatMap { ClaudeTranscript.messages(in: $0, limit: limit) }
+        case .claudeApp: transcript.flatMap { ClaudeTranscript.page(in: $0, limit: limit) }
         }
+    }
+    /// The model and the mode of the next turn, in the words of the app.
+    func facts() -> AgentChatFacts {
+        switch thread.source {
+        case .codex:
+            let settings = CodexThreadMirrorAdapter().settings(thread.id)
+            return AgentChatFacts(settings: settings, models: Self.with(settings.model, Self.codexModels()))
+        case .claudeApp:
+            guard let record = ClaudeChatRecord.read(thread.id) else { return AgentChatFacts() }
+            // The command knows these names and takes the newest model of each.
+            let latest = ["fable", "opus", "sonnet", "haiku"].map { AgentModelChoice(id: $0, name: "Latest " + AgentChatStep.words($0), efforts: AgentChatFacts.efforts) }
+            return AgentChatFacts(settings: AgentTurnSettings(model: record.model, effort: record.effort, mode: AgentTurnMode(record: record.permissionMode)), models: Self.with(record.model, latest))
+        }
+    }
+    /// The model of the chat comes first, also when the list does not have it.
+    private static func with(_ model: String?, _ models: [AgentModelChoice]) -> [AgentModelChoice] {
+        guard let model, !models.contains(where: { $0.id == model }) else { return models }
+        return [AgentModelChoice(id: model, name: modelName(model), efforts: AgentChatFacts.efforts)] + models
+    }
+    /// The models that Codex offers in its own menu. It keeps the list in a file.
+    private static func codexModels() -> [AgentModelChoice] {
+        let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex/models_cache.json")
+        guard let data = try? Data(contentsOf: file), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+        return (object["models"] as? [[String: Any]] ?? []).compactMap { model in
+            guard model["visibility"] as? String == "list", let id = model["slug"] as? String, AgentTurnSettings.isSafe(id) else { return nil }
+            let efforts = (model["supported_reasoning_levels"] as? [[String: Any]] ?? []).compactMap { $0["effort"] as? String }
+            return AgentModelChoice(id: id, name: model["display_name"] as? String ?? id, efforts: efforts.isEmpty ? AgentChatFacts.efforts : efforts)
+        }
+    }
+    /// "claude-opus-5-5[1m]" reads "Opus 5.5".
+    static func modelName(_ id: String) -> String {
+        guard id.hasPrefix("claude-") else { return id.hasPrefix("gpt-") ? "GPT-" + id.dropFirst(4).split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: "-") : id }
+        let parts = String(id.dropFirst(7).prefix { $0 != "[" }).components(separatedBy: "-").filter { !($0.count > 5 && $0.allSatisfy(\.isNumber)) }
+        let name = parts.filter { !$0.allSatisfy(\.isNumber) }.map { $0.prefix(1).uppercased() + $0.dropFirst() }, version = parts.filter { $0.allSatisfy(\.isNumber) }.joined(separator: ".")
+        return (name + (version.isEmpty ? [] : [version])).joined(separator: " ")
     }
     /// Changes when the transcript changes.
     static func stamp(_ url: URL) -> String? {
@@ -187,24 +412,24 @@ struct AgentChatSource {
     }
 
     /// The program, its arguments and its folder for one turn. The message itself goes in on standard input, so it does not show in the process list.
-    func turn() throws -> AgentCommand {
+    /// `choice` holds only what the person changed in cState.
+    func turn(_ choice: AgentTurnSettings = AgentTurnSettings()) throws -> AgentCommand {
         switch thread.source {
         case .codex:
             guard let codex = CStateAgentLauncher.executable("codex") else { throw AgentChatFailure.message("The codex command is not on this Mac.") }
-            return AgentCommand(executable: codex, arguments: ["exec", "resume", "--json", "--skip-git-repo-check", thread.id, "-"], folder: try folder(thread.cwd))
+            var arguments = ["exec", "resume", "--json", "--skip-git-repo-check"]
+            if let model = choice.model, AgentTurnSettings.isSafe(model) { arguments += ["--model", model] }
+            if let effort = choice.effort, AgentTurnSettings.isSafe(effort) { arguments += ["-c", "model_reasoning_effort=\"\(effort)\""] }
+            return AgentCommand(executable: codex, arguments: arguments + [thread.id, "-"], folder: try folder(thread.cwd))
         case .claudeApp:
             guard let claude = CStateAgentLauncher.executable("claude"), let record = ClaudeChatRecord.read(thread.id), let id = record.transcriptIDs.first else {
                 throw AgentChatFailure.message("cState did not find this chat.")
             }
             var arguments = ["-p", "--resume", id, "--output-format", "json"]
             // The chat keeps its own mode. A mode that skips every check is not passed on: nobody watches this turn.
-            switch record.permissionMode {
-            case "acceptEdits", "auto", "plan": arguments += ["--permission-mode", record.permissionMode!]
-            case "bypassPermissions": arguments += ["--permission-mode", "acceptEdits"]
-            case "default": arguments += ["--permission-mode", "manual"]
-            default: break
-            }
-            if let model = record.model, model.range(of: "^[A-Za-z0-9._:\\[\\]-]+$", options: .regularExpression) != nil, !model.hasPrefix("-") { arguments += ["--model", model] }
+            if let mode = choice.mode ?? AgentTurnMode(record: record.permissionMode) { arguments += ["--permission-mode", mode.rawValue] }
+            if let model = choice.model ?? record.model, AgentTurnSettings.isSafe(model) { arguments += ["--model", model] }
+            if let effort = choice.effort ?? record.effort, AgentChatFacts.efforts.contains(effort) { arguments += ["--effort", effort] }
             return AgentCommand(executable: claude, arguments: arguments, folder: try folder(record.cwd))
         }
     }

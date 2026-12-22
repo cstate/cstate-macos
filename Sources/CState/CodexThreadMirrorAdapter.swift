@@ -119,35 +119,114 @@ struct CodexThreadMirrorAdapter {
         return messages.reversed()
     }
 
-    /// The newest messages of one chat with their whole text, oldest first, for the chat view. It reads one message more than `limit` to know if there are earlier ones.
-    func chat(_ threadID: String, limit: Int) -> (messages: [CodexThreadMessage], hasEarlier: Bool)? {
+    /// The newest messages of one chat with their whole text and the steps between them, oldest first, for the chat view.
+    func chat(_ threadID: String, limit: Int) -> AgentChatPage? {
         guard let database = openReadOnly(historyDatabaseURL) else { return nil }
         defer { sqlite3_close(database) }
-        let sql = """
-        SELECT item_id, item_type, item_json, created_at_ms
-        FROM thread_items
+        // The message just before the page. With none, the page holds the whole chat.
+        var edge: OpaquePointer?
+        guard sqlite3_prepare_v2(database, """
+        SELECT rollout_ordinal FROM thread_items
         WHERE thread_id = ? AND item_type IN ('userMessage', 'agentMessage')
-        ORDER BY rollout_ordinal DESC LIMIT ?;
+        ORDER BY rollout_ordinal DESC LIMIT 1 OFFSET ?;
+        """, -1, &edge, nil) == SQLITE_OK, let edge else { return nil }
+        defer { sqlite3_finalize(edge) }
+        bind(edge, 1, threadID)
+        sqlite3_bind_int(edge, 2, Int32(limit))
+        let hasEarlier = sqlite3_step(edge) == SQLITE_ROW
+        let after = hasEarlier ? sqlite3_column_int64(edge, 0) : -1
+
+        // The output of a command and the bytes of a picture can be very large, so they stay in the database.
+        let sql = """
+        SELECT item_id, item_type, CASE
+            WHEN NOT json_valid(item_json) THEN '{}'
+            WHEN item_type = 'commandExecution' THEN json_object('command', json_extract(item_json, '$.command'), 'actions', json(coalesce(json_extract(item_json, '$.commandActions'), '[]')),
+                'status', json_extract(item_json, '$.status'), 'exitCode', json_extract(item_json, '$.exitCode'))
+            WHEN item_type IN ('mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall') THEN json_object('tool', json_extract(item_json, '$.tool'), 'server', json_extract(item_json, '$.server'),
+                'app', json_extract(item_json, '$.appContext.appName'), 'prompt', json_extract(item_json, '$.prompt'), 'status', json_extract(item_json, '$.status'))
+            WHEN item_type = 'webSearch' THEN json_object('query', json_extract(item_json, '$.query'))
+            WHEN item_type = 'imageGeneration' THEN json_object('status', json_extract(item_json, '$.status'))
+            ELSE item_json END, created_at_ms
+        FROM thread_items
+        WHERE thread_id = ? AND rollout_ordinal > ? AND item_type IN ('userMessage', 'agentMessage', 'plan', 'commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall', 'webSearch', 'imageView', 'imageGeneration')
+        ORDER BY rollout_ordinal DESC LIMIT 4000;
         """
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return nil }
         defer { sqlite3_finalize(statement) }
         bind(statement, 1, threadID)
-        sqlite3_bind_int(statement, 2, Int32(limit + 1))
-        var rows = 0
-        var messages: [CodexThreadMessage] = []
+        sqlite3_bind_int64(statement, 2, after)
+        var entries: [AgentChatEntry] = []
         while sqlite3_step(statement) == SQLITE_ROW {
-            rows += 1
-            guard rows <= limit else { break }
-            let isPerson = text(statement, 1) == "userMessage"
             guard let object = try? JSONSerialization.jsonObject(with: Data(text(statement, 2).utf8)) as? [String: Any] else { continue }
-            let raw = object["text"] as? String
-                ?? (object["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined(separator: "\n\n") ?? ""
-            let body = isPerson ? AgentChatText.person(raw) : raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !body.isEmpty else { continue }
-            messages.append(CodexThreadMessage(id: text(statement, 0), role: isPerson ? .user : .agent, text: body, createdAt: date(statement, 3) ?? .distantPast))
+            if let entry = Self.entry(text(statement, 0), type: text(statement, 1), object: object, at: date(statement, 3) ?? .distantPast) { entries.append(entry) }
         }
-        return (messages.reversed(), rows > limit)
+        return AgentChatPage(entries: entries.reversed(), hasEarlier: hasEarlier)
+    }
+
+    private static func entry(_ id: String, type: String, object: [String: Any], at: Date) -> AgentChatEntry? {
+        func make(_ kind: AgentChatStep.Kind, _ title: String, _ detail: String? = nil, added: Int = 0, removed: Int = 0, diff: String? = nil) -> AgentChatEntry {
+            let failed = ["failed", "declined"].contains(object["status"] as? String ?? "") || (object["exitCode"] as? Int).map { $0 != 0 } == true
+            return .step(AgentChatStep(id: id, kind: kind, title: AgentChatStep.firstLine(title), detail: detail.map { String($0.prefix(4_000)) }, added: added, removed: removed, failed: failed, diff: diff, createdAt: at))
+        }
+        switch type {
+        case "userMessage", "agentMessage", "plan":
+            let content = object["content"] as? [[String: Any]]
+            let raw = object["text"] as? String ?? content?.compactMap { $0["text"] as? String }.joined(separator: "\n\n") ?? ""
+            let isPerson = type == "userMessage"
+            let body = isPerson ? AgentChatText.person(raw) : raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let images = isPerson ? content?.filter { ($0["type"] as? String ?? "").lowercased().contains("image") }.count ?? 0 : 0
+            return body.isEmpty && images == 0 ? nil : .message(CodexThreadMessage(id: id, role: isPerson ? .user : .agent, text: body, createdAt: at), images: images)
+        case "commandExecution":
+            let actions = object["actions"] as? [[String: Any]] ?? [], whole = object["command"] as? String ?? ""
+            // Codex says what a simple command does. Its own text leaves out the shell around it.
+            guard actions.count == 1, let action = actions.first else { return make(.command, AgentChatStep.command(actions.first?["command"] as? String ?? whole), whole) }
+            let command = action["command"] as? String ?? whole
+            switch action["type"] as? String {
+            case "read": return make(.read, action["name"] as? String ?? command, action["path"] as? String ?? command)
+            case "search": return make(.search, action["query"] as? String ?? command, command)
+            default: return make(.command, AgentChatStep.command(command), command)
+            }
+        case "fileChange":
+            let changes = object["changes"] as? [[String: Any]] ?? []
+            guard let path = changes.first?["path"] as? String else { return nil }
+            var added = 0, removed = 0, diffs: [String] = []
+            for change in changes {
+                let lines = (change["diff"] as? String ?? "").split(separator: "\n", omittingEmptySubsequences: false)
+                switch (change["kind"] as? [String: Any])?["type"] as? String {
+                case "add": added += lines.count; diffs.append(lines.map { "+" + $0 }.joined(separator: "\n"))
+                case "delete": removed += lines.count; diffs.append(lines.map { "-" + $0 }.joined(separator: "\n"))
+                default:
+                    diffs.append(lines.joined(separator: "\n"))
+                    added += lines.filter { $0.hasPrefix("+") && !$0.hasPrefix("+++") }.count
+                    removed += lines.filter { $0.hasPrefix("-") && !$0.hasPrefix("---") }.count
+                }
+            }
+            let name = (path as NSString).lastPathComponent
+            return make(.edit, changes.count > 1 ? "\(name) and \(changes.count - 1) more" : name, changes.compactMap { $0["path"] as? String }.joined(separator: "\n"), added: added, removed: removed, diff: String(diffs.joined(separator: "\n@@\n").prefix(20_000)))
+        case "webSearch": return make(.web, (object["query"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Web search")
+        case "imageView": let path = object["path"] as? String ?? ""; return make(.image, (path as NSString).lastPathComponent, path)
+        case "imageGeneration": return make(.image, "Made a picture")
+        case "collabAgentToolCall":
+            // The other calls only wait for an agent or close it.
+            guard let prompt = object["prompt"] as? String, !prompt.isEmpty else { return nil }
+            return make(.agent, prompt, prompt)
+        default:
+            guard let tool = object["tool"] as? String else { return nil }
+            let server = object["app"] as? String ?? object["server"] as? String
+            return make(.tool, AgentChatStep.words(tool.components(separatedBy: ".").last ?? tool), server)
+        }
+    }
+
+    /// The model and the effort the chat uses.
+    func settings(_ threadID: String) -> AgentTurnSettings {
+        guard let database = openReadOnly(stateDatabaseURL) else { return AgentTurnSettings() }
+        defer { sqlite3_close(database) }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(database, "SELECT model, reasoning_effort FROM threads WHERE id = ?;", -1, &statement, nil) == SQLITE_OK, let statement else { return AgentTurnSettings() }
+        defer { sqlite3_finalize(statement) }
+        bind(statement, 1, threadID)
+        return sqlite3_step(statement) == SQLITE_ROW ? AgentTurnSettings(model: optionalText(statement, 0), effort: optionalText(statement, 1)) : AgentTurnSettings()
     }
 
     /// The file Codex writes the chat to. A process that has the chat open holds this file.

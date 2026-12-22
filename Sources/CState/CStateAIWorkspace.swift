@@ -132,9 +132,9 @@ private struct AIAgents: View {
         let others = AgentTracker.supportedAgents.filter { agent in !rows.contains { $0.id == agent.id } }
         Group {
             if rows.isEmpty && viewModel.snapshot.refreshedAt != nil {
-                CSMacEmpty(icon: "robot", title: "No agents on this Mac yet", text: "Install a coding agent and start it. cState finds it, shows its work and keeps the Mac awake for it.") {
-                    AIAgentStrip(agents: Array(AgentTracker.supportedAgents.prefix(8)))
-                }
+                CSMacEmpty(icon: "robot", title: "No agents on this Mac yet", text: "Install a coding agent and start it. cState finds it, shows its work and keeps the Mac awake for it.", behind: ["terminal-window", "chat-circle-text"]) {
+                    AIAgentStrip(agents: Array(AgentTracker.supportedAgents.prefix(8))).frame(maxWidth: 440)
+                }.padding(.horizontal, CSMac.margin).padding(.bottom, 40).frame(maxHeight: .infinity)
             } else {
                 AIPage {
                     HStack(alignment: .firstTextBaseline) {
@@ -242,7 +242,14 @@ private struct AISessions: View {
                 if !list.isEmpty { Text(list.count == 1 ? "1 session" : "\(list.count) sessions").csFont(.callout).foregroundStyle(CSColor.secondary).monospacedDigit() }
             }.padding(.horizontal, CSMac.margin).padding(.bottom, 10)
             if list.isEmpty {
-                CSMacEmpty("terminal-window", live ? "No live sessions" : "No sessions yet", live ? "A session shows here while an agent works on this Mac." : "Sessions show here after an agent has worked on this Mac.")
+                let names = viewModel.snapshot.automations.agentNames
+                CSMacEmpty(icon: "terminal-window", title: live ? "No live sessions" : "No sessions yet",
+                           text: !live ? "Sessions show here after Codex or Hermes has worked on this Mac."
+                               : names.isEmpty ? "A session of Codex or Hermes shows here while it works on this Mac."
+                               : "\(names.formatted(.list(type: .and))) \(names.count == 1 ? "runs" : "run") now. cState reads the sessions of Codex and Hermes only.",
+                           behind: ["robot", "clock"]) {
+                    if live && !viewModel.recentSessions.isEmpty { Button { viewModel.sessionScope = .recent } label: { Text("Show recent sessions") }.csButton() }
+                }.padding(.horizontal, CSMac.margin).padding(.bottom, 40).frame(maxHeight: .infinity)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -298,6 +305,13 @@ private struct AIBoard: View {
         content
             #if DEBUG
             .task {
+                // Opens the first chat beside the board.
+                if ProcessInfo.processInfo.arguments.contains("--cs-ai-chat") {
+                    for _ in 0..<40 {
+                        if let thread = viewModel.boardThreads.first { viewModel.selectedCodexThread = thread; return }
+                        try? await Task.sleep(nanoseconds: 250_000_000)
+                    }
+                }
                 guard ProcessInfo.processInfo.arguments.contains("--cs-ai-collapse") else { return }
                 for _ in 0..<40 {
                     if let lane = viewModel.boardLanes.dropFirst().first { viewModel.collapsedBoardLanes = [lane]; return }
@@ -315,9 +329,9 @@ private struct AIBoard: View {
         }
         if viewModel.snapshot.codexThreads.isEmpty {
             CSMacEmpty(icon: "chat-circle-text", title: viewModel.snapshot.adapterSnapshots.isEmpty ? "Looking for chats" : "No chats yet",
-                       text: viewModel.snapshot.adapterSnapshots.isEmpty ? "" : "The board shows the chats of Codex and the Claude app on this Mac. Start a chat in either app and it shows here.") {
+                       text: viewModel.snapshot.adapterSnapshots.isEmpty ? "" : "The board shows the chats of Codex and the Claude app on this Mac. Start a chat in either app and it shows here.", behind: ["robot", "squares-four"]) {
                 if viewModel.claudeAppNeedsAccess { allowClaudeApp }
-            }
+            }.padding(.horizontal, CSMac.margin).padding(.bottom, 40).frame(maxHeight: .infinity)
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 if viewModel.claudeAppNeedsAccess {
@@ -328,18 +342,16 @@ private struct AIBoard: View {
                         allowClaudeApp
                     }.padding(.horizontal, CSMac.margin).padding(.bottom, 10)
                 }
-                HStack(spacing: 8) {
-                    Text(threads.count == 1 ? "1 chat" : "\(threads.count) chats").csFont(.callout).foregroundStyle(CSColor.secondary).monospacedDigit()
-                    Spacer(minLength: 8)
-                    CSMacSearchField(text: $query, prompt: "Search chats")
-                    CSMacMenuButton(title: "Group: \(viewModel.boardGrouping.rawValue)", icon: "squares-four") {
-                        OperatorViewModel.BoardGrouping.allCases.map { grouping in
-                            let item = CSMenuItem(grouping.rawValue) { viewModel.boardGrouping = grouping }
-                            item.state = viewModel.boardGrouping == grouping ? .on : .off
-                            return item
-                        }
+                // The search and the menus always show. In a narrow pane the number goes first, then the names of the menus.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Text(threads.count == 1 ? "1 chat" : "\(threads.count) chats").csFont(.callout).foregroundStyle(CSColor.secondary).monospacedDigit().lineLimit(1).fixedSize()
+                        Spacer(minLength: 8)
+                        CSMacSearchField(text: $query, prompt: "Search chats")
+                        menus(compact: false)
                     }
-                    CSMacMenuButton(title: filters == 0 ? "Filter" : "Filter · \(filters)", icon: "funnel") { filterMenu }
+                    HStack(spacing: 8) { CSMacSearchField(text: $query, prompt: "Search chats", fills: true).csMinWidth(140); menus(compact: false) }
+                    HStack(spacing: 8) { CSMacSearchField(text: $query, prompt: "Search chats", fills: true); menus(compact: true) }
                 }.padding(.horizontal, CSMac.margin).padding(.bottom, 10)
                 if let issue = viewModel.boardMoveIssue {
                     HStack(spacing: 6) { CSIcon("warning", .fill, size: 14); Text(issue).lineLimit(2) }
@@ -348,7 +360,7 @@ private struct AIBoard: View {
                 if threads.isEmpty {
                     CSMacEmpty(icon: "funnel", title: query.isEmpty ? "No chat matches the filter" : "No chat matches the search", text: "") {
                         Button { clearFilters(); query = "" } label: { CSLabel("Show all chats", icon: "x") }.csButton()
-                    }
+                    }.padding(.horizontal, CSMac.margin)
                 } else {
                     // Columns scroll sideways. Each column scrolls its own cards, so its title stays in view.
                     let lanes = viewModel.boardLanes.filter { lane in query.isEmpty || threads.contains { viewModel.boardLane(for: $0) == lane } }
@@ -367,6 +379,17 @@ private struct AIBoard: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder private func menus(compact: Bool) -> some View {
+        CSMacMenuButton(title: "Group: \(viewModel.boardGrouping.rawValue)", icon: "squares-four", compact: compact) {
+            OperatorViewModel.BoardGrouping.allCases.map { grouping in
+                let item = CSMenuItem(grouping.rawValue) { viewModel.boardGrouping = grouping }
+                item.state = viewModel.boardGrouping == grouping ? .on : .off
+                return item
+            }
+        }
+        CSMacMenuButton(title: filters == 0 ? "Filter" : "Filter · \(filters)", icon: "funnel", isActive: filters > 0, compact: compact) { filterMenu }
     }
 
     /// The open columns share the width. None gets narrower than 260 points; then the board scrolls sideways.
@@ -596,49 +619,114 @@ func aiMarkdown(_ text: String) -> AttributedString {
 
 private struct AIAutomation: View {
     @ObservedObject var viewModel: OperatorViewModel
+    @AppStorage("csSettingsTabV1") private var settingsTab = "appearance"
     private var snapshot: OperatorAutomationSnapshot { viewModel.snapshot.automations }
+    private var works: Bool { !snapshot.agentNames.isEmpty }
 
     var body: some View {
-        let sessions = snapshot.activeSessionCount
         AIPage {
-            CSMacColumns {
-                VStack(alignment: .leading, spacing: 0) {
-                    CSMacSection("While agents work", first: true)
-                    VStack(spacing: 0) {
-                        CSMacSwitchRow(title: "Keep this Mac awake", note: sessions == 0 ? "No agent works now." : "\(sessions == 1 ? "1 live session" : "\(sessions) live sessions") · \(snapshot.agentNames.joined(separator: ", "))",
-                        isOn: snapshot.keepsAwakeForAgents) { viewModel.perform(viewModel.actions.toggleAgentAwake) }
-                        CSMacLine()
-                        CSMacSwitchRow(title: "Wake the display when agents finish", isOn: snapshot.wakeDisplayWhenFinished) { viewModel.perform(viewModel.actions.toggleWakeWhenFinished) }
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading, spacing: 0) {
-                    CSMacSection("When the work ends", first: true)
-                    VStack(spacing: 0) {
-                        CSMacSwitchRow(title: "Sleep this Mac", note: snapshot.finishAction == "sleepMacWhenAgentsFinish" ? "Queued. The Mac sleeps when the last agent finishes." : nil,
-                        isOn: snapshot.finishAction == "sleepMacWhenAgentsFinish") { viewModel.perform(viewModel.actions.toggleSleepWhenFinished) }
-                        CSMacLine()
-                        CSMacSwitchRow(title: "Shut down this Mac", note: snapshot.finishAction == "shutdownMacWhenAgentsFinish" ? "Queued. The Mac shuts down when the last agent finishes." : nil,
-                        isOn: snapshot.finishAction == "shutdownMacWhenAgentsFinish") { viewModel.perform(viewModel.actions.toggleShutdownWhenFinished) }
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading, spacing: 0) {
-                    CSMacSection("More", first: true)
-                    VStack(spacing: 0) {
-                        CSMacSwitchRow(title: "Run your commands when agents start and finish", isOn: snapshot.triggersEnabled) { viewModel.perform(viewModel.actions.toggleAgentTriggers) }
-                        CSMacLine()
-                        CSMacSwitchRow(title: "Save energy and agent history on this Mac", isOn: snapshot.historyEnabled) { viewModel.perform(viewModel.actions.toggleHistory) }
-                    }
-                    CSMacFlow {
-                        Button { viewModel.actions.showInsights() } label: { CSLabel("Open insights", icon: "chart-line-up") }.csButton()
-                        Button { viewModel.actions.showSettings() } label: { CSLabel("Settings…", icon: "gear") }.csButton()
-                    }.padding(.top, 14)
-                }.frame(maxWidth: .infinity, alignment: .leading)
+            head
+            CSMacSection("When the agents finish")
+            AIFinishTiles(snapshot: snapshot, works: works, viewModel: viewModel)
+            if !works {
+                Text("Start an agent first. The choice is for the work that runs now, and then ends.").csFont(.callout).foregroundStyle(CSColor.secondary).padding(.top, 8)
+            }
+            CSMacSection("Also").padding(.top, 6)
+            CSMacGrid {
+                row {
+                    CSMacSwitchRow(title: displayTitle, note: displayNote, icon: "monitor", isOn: snapshot.wakeDisplayWhenFinished) { viewModel.perform(viewModel.actions.toggleWakeWhenFinished) }
+                        .disabled(!works && !snapshot.wakeDisplayWhenFinished)
+                }
+                row {
+                    CSMacSwitchRow(title: "Run your commands", note: "When agents start and when they finish", icon: "terminal-window", isOn: snapshot.triggersEnabled) { viewModel.perform(viewModel.actions.toggleAgentTriggers) }
+                }
+                row {
+                    CSMacSwitchRow(title: "Save history", note: "Energy use and agent activity, on this Mac only", icon: "chart-line-up", isOn: snapshot.historyEnabled) { viewModel.perform(viewModel.actions.toggleHistory) }
+                }
+                row {
+                    Button { settingsTab = "automation"; viewModel.actions.showSettings() } label: {
+                        CSMacItem("Commands and rules", note: "Write the commands in Settings", chevron: true) { CSIcon("gear", size: 20).foregroundStyle(CSMac.icon) }
+                    }.buttonStyle(CSMacRowStyle())
+                }
             }
         }
     }
+
+    private func row<Row: View>(@ViewBuilder _ content: () -> Row) -> some View { VStack(spacing: 0) { CSMacLine(); content() } }
+
+    // The version from the website turns the display off at once. The App Store version can only wake it.
+    #if APP_STORE
+    private var displayTitle: String { "Wake the display when agents finish" }
+    private var displayNote: String { works ? "The display comes on when the work ends" : "Needs an agent that runs" }
+    #else
+    private var displayTitle: String { "Display off until agents finish" }
+    private var displayNote: String { works ? "Goes dark now and comes on when the work ends" : "Needs an agent that runs" }
+    #endif
+
+    /// What the Mac does for the agents now, beside its picture.
+    private var head: some View {
+        // Beside an open chat there is no room for the picture.
+        ViewThatFits(in: .horizontal) { head(picture: true); head(picture: false) }
+            .background(CSMac.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+    private func head(picture: Bool) -> some View {
+        let on = snapshot.keepsAwakeForAgents
+        let machine = viewModel.snapshot.machine
+        return HStack(spacing: 20) {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(!on ? "Agents do not keep this Mac awake" : works ? "Awake while agents work" : "Ready for the next agent")
+                        .csFont(.title2, .bold).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                    Text(!on ? "It can sleep in the middle of their work." : works ? "It can sleep again when they finish." : "The Mac stays awake when an agent starts, and sleeps after it.")
+                        .csFont(.body).foregroundStyle(CSColor.secondary).fixedSize(horizontal: false, vertical: true)
+                }.modifier(CSMacReveal(id: "\(on)\(works)", rises: false))
+                if works { AIAgentStrip(agents: AgentTracker.supportedAgents.filter { snapshot.agentNames.contains($0.name) }).padding(.top, 12) }
+                HStack(spacing: 10) {
+                    Toggle("Keep awake for agents", isOn: Binding(get: { on }, set: { _ in viewModel.perform(viewModel.actions.toggleAgentAwake) }))
+                        .toggleStyle(CSMacSwitchStyle(showsLabel: false))
+                    Text("Keep awake for agents").csFont(.body, .semibold).accessibilityHidden(true)
+                }.padding(.top, 16)
+            }.frame(minWidth: 230, idealWidth: 230, maxWidth: .infinity, alignment: .leading).padding(.vertical, 16)
+            if picture {
+                MacModelScene(look: .init(isLaptop: machine.batteryPercent != nil, isAwake: on && works || machine.isKeepingAwake, lidCanClose: machine.awakeModeRaw == "lidClosed", isScreenOff: machine.displayAsleep),
+                              facts: .init(name: machine.name, battery: machine.batteryPercent.map { Int($0.rounded()) }, isCharging: machine.isCharging, isOn: on, home: .ai)) { viewModel.perform(viewModel.actions.toggleAgentAwake) }
+                    .frame(width: 300, height: 200).help("The screen works. Drag the Mac to turn it.").accessibilityHidden(true)
+            }
+        }
+        .padding(.leading, 20).padding(.trailing, picture ? 12 : 20)
+    }
 }
 
-/// A row with a switch at its right end.
+/// What the Mac does when the last agent finishes: one choice of two or three, as pictures.
+private struct AIFinishTiles: View {
+    let snapshot: OperatorAutomationSnapshot
+    let works: Bool
+    @ObservedObject var viewModel: OperatorViewModel
+    var body: some View {
+        let sleeps = snapshot.finishAction == "sleepMacWhenAgentsFinish", ends = snapshot.finishAction == "shutdownMacWhenAgentsFinish"
+        // The tiles share the width. Beside an open chat they stand under each other.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { tiles(sleeps, ends).frame(minWidth: 160, idealWidth: 160, maxWidth: .infinity) }
+            VStack(spacing: 10) { tiles(sleeps, ends) }
+        }
+        .accessibilityElement(children: .contain).accessibilityLabel("When the agents finish")
+    }
+    @ViewBuilder private func tiles(_ sleeps: Bool, _ ends: Bool) -> some View {
+        CSMacPosterChoice(title: "As usual", note: "The sleep settings of this Mac apply", icon: "laptop", tint: .yellow, isOn: !sleeps && !ends) {
+            if sleeps { viewModel.perform(viewModel.actions.toggleSleepWhenFinished) }
+            if ends { viewModel.perform(viewModel.actions.toggleShutdownWhenFinished) }
+        }
+        CSMacPosterChoice(title: "Sleep", note: sleeps ? "Sleeps after the last agent" : "Put this Mac to sleep", icon: "moon", tint: .purple, isOn: sleeps) {
+            if !sleeps { viewModel.perform(viewModel.actions.toggleSleepWhenFinished) }
+        }.disabled(!works && !sleeps)
+        #if !APP_STORE
+        CSMacPosterChoice(title: "Shut down", note: ends ? "Shuts down after the last agent" : "Asks you to confirm first", icon: "power", tint: .pink, isOn: ends) {
+            if !ends { viewModel.perform(viewModel.actions.toggleShutdownWhenFinished) }
+        }.disabled(!works && !ends)
+        #endif
+    }
+}
+
 // MARK: Walkthrough
 
 /// The agents step of the first-launch walkthrough: the agents cState found on this Mac, with their logos.

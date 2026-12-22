@@ -54,7 +54,6 @@ struct OperatorActionHandlers {
     let toggleAgentTriggers: () -> Void
     let toggleHistory: () -> Void
     let showSettings: () -> Void
-    let showInsights: () -> Void
 }
 
 struct OperatorWindowSnapshot: Equatable {

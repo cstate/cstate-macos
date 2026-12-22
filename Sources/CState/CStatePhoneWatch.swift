@@ -5,6 +5,8 @@ import UserNotifications
 @MainActor final class CStatePhoneWatch: ObservableObject {
     static let shared = CStatePhoneWatch()
     static let enabledKey = "phoneBatteryAlertsV1"
+    /// The notifications page of cState in System Settings.
+    static var settings: URL { URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=" + (Bundle.main.bundleIdentifier ?? ""))! }
     private static let toldKey = "phoneBatteryToldV1"
     private var task: Task<Void, Never>?
 

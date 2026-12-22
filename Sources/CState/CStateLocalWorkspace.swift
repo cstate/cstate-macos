@@ -182,6 +182,10 @@ struct CStateLocalWorkspaceView: View {
     let navigation: CStateLocalNavigation
     @ObservedObject var model: CStateLocalWorkspaceModel
 
+    private var parent: String { navigation.origin?.title ?? "This Mac" }
+    /// Goes back to the pane the person came from. A page that opened from This Mac closes in its place.
+    private func leave(_ close: () -> Void) { if let origin = navigation.origin { origin.open() } else { close() } }
+
     var body: some View {
         switch navigation.destination {
         case .ai:
@@ -191,11 +195,11 @@ struct CStateLocalWorkspaceView: View {
         case .thisMac:
             Group {
                 if let insights = model.insights {
-                    InsightsPage(viewModel: insights) { model.insights = nil }
+                    InsightsPage(viewModel: insights, parent: parent) { leave { model.insights = nil } }
                 } else if model.showsPower {
-                    CStatePowerPage { model.showsPower = false }
+                    CStatePowerPage(parent: parent) { leave { model.showsPower = false } }
                 } else if model.showsStorage {
-                    CStateStoragePage { model.showsStorage = false }
+                    CStateStoragePage(parent: parent) { leave { model.showsStorage = false } }
                 } else {
                     // This Mac opens from Devices, so that is the way back.
                     CStateThisMacView(model: model).csPageBack("This Mac", to: "Devices") { navigation.select(.devices) }
@@ -324,9 +328,10 @@ private struct CStateThisMacView: View {
                     CSMacSwapIcon("moon", "sun", on: machine.isKeepingAwake, weight: .bold, size: 13).foregroundStyle(CSMac.icon)
                     Text(machine.isKeepingAwake ? machine.awakeModeRaw == "lidClosed" ? "Stays awake, also with the lid closed" : "Stays awake" : "Sleeps when it is idle").csFont(.body, .medium)
                 }.padding(.top, 8).modifier(CSMacReveal(id: machine.isKeepingAwake, rises: false))
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            MacModelScene(look: .init(isLaptop: machine.batteryPercent != nil, isAwake: machine.isKeepingAwake, lidCanClose: machine.awakeModeRaw == "lidClosed", isScreenOff: machine.displayAsleep))
-                .frame(width: 250, height: 168).help("Drag to turn").accessibilityHidden(true)
+            }.frame(minWidth: 190, maxWidth: .infinity, alignment: .leading)
+            MacModelScene(look: .init(isLaptop: machine.batteryPercent != nil, isAwake: machine.isKeepingAwake, lidCanClose: machine.awakeModeRaw == "lidClosed", isScreenOff: machine.displayAsleep),
+                          facts: .init(name: machine.name, battery: machine.batteryPercent.map { Int($0.rounded()) }, isCharging: machine.isCharging, isOn: machine.isKeepingAwake, home: .mac)) { model.operatorModel.perform(model.operatorModel.actions.toggleManualAwake) }
+                .aspectRatio(1.5, contentMode: .fit).frame(minWidth: 250, maxWidth: 400).layoutPriority(1).help("The screen works. Drag the Mac to turn it.").accessibilityHidden(true)
         }
         .padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 8)
         .background(CSMac.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))

@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased agent chat — 2026-12-22
+
+- The agent chat window has a new design: one reading column, your messages on the right, and a round send button that turns into stop.
+- The chat now shows the **work**: commands, edits, reads, searches and tools. Work before an answer folds into one line, such as "Worked for 16m 21s". Click it to see each step.
+- Each kind of step has its own icon and color. An edit opens its changed lines. A failed step says **Failed**.
+- **Model**, **effort** and **what the agent may do** are menus under the message field. Your choice counts for the messages you send from cState to that chat, until you quit cState.
+- When Claude or Codex has the chat open, that app decides these values, so cState only shows them.
+- The folder is a menu too: show it in Finder, open it in Terminal or copy its path.
+- When an agent asks a question with answers, the answers are buttons. A click writes the answer in the field, and you send it.
+- Answers show headings, lists, tables, links and code with colors. You can select text across paragraphs.
+- Return sends. Shift-Return or Option-Return makes a new line.
+- Not verified: sending and stopping a real turn from the new window, and the App Store build.
+
+## Unreleased page fixes — 2026-12-22
+
+- The Team pages of Prompts and Skills that need an account or a paid workspace are now large and in the middle of the window.
+- Labels of a prompt: a comma or Return makes a label. A click removes one, and Delete removes the last. Each label shows once. iPhone has the same field.
+- The prompt form no longer lists skills and the "Write /name" hint at the bottom.
+- Empty pages in AI and Prompts stand in the middle, with a picture. Before, some touched the left edge.
+- The search and filters of the Board stay in view at every window width, also beside an open chat. The Prompts and Skills search goes under the tabs when there is no room.
+- AI → **Automation** shows if agents keep this Mac awake, which agents run, and what happens when they finish: as usual, sleep or shut down.
+- **Open insights** is no longer in AI. Insights, Power and Storage go back to the page you came from.
+- One column now fills the width of the window. Three columns start in a smaller window than before.
+- Settings → Appearance shows the pictures of the Dock icons again.
+- Devices draws each battery with its real charge, with the number beside it. Green is charging, red is 20% or less, and grey is an old reading. This Mac uses the same drawing.
+- The low battery notification is now a switch in its own **Alerts** group at the end of Devices. When macOS blocks notifications, a button opens System Settings.
+- The 3D Mac has a small desktop that works: a menu bar, a Dock with the icons of this Mac, and windows for cState, Finder, Safari, Calendar, Terminal and the Trash. Click, drag, minimize and close them at any angle. The small **Keep awake** switch works the real one.
+- Not verified: the pages for an account without a paid workspace, and the App Store build.
+
 ## Unreleased storage and agents — 2026-12-22
 
 - This Mac has a new **Storage** page. cState measures every folder and draws the disk as the "c": its opening is the free room, and orange is what can go.

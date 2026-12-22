@@ -111,8 +111,7 @@ private struct CStatePowerLine: View {
     }
     private var face: some View {
         HStack(spacing: 6) {
-            CSIcon(icon, .fill, size: 19).foregroundStyle(needsAttention ? CSColor.action : reading.isPluggedIn ? CSTone.green.text : CSMac.icon)
-            Text("\(Int(battery.rounded()))%").monospacedDigit().csFont(.body, .semibold).fixedSize()
+            CSMacBattery(percent: Int(battery.rounded()), charging: reading.isCharging)
             if needsAttention { CSMacAttentionDot() }
             if let watts = reading.watts {
                 if reading.isPluggedIn { CSIcon("plug", size: 16).foregroundStyle(CSMac.icon).padding(.leading, 6) }
@@ -129,7 +128,6 @@ private struct CStatePowerLine: View {
         .background(CSMac.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous)).contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
     private var state: String { reading.isCharging ? "charging" : reading.isPluggedIn ? "plugged in" : "on battery" }
-    private var icon: String { reading.isCharging ? "battery-charging" : battery <= 10 ? "battery-empty" : battery <= 25 ? "battery-low" : battery <= 60 ? "battery-medium" : battery < 95 ? "battery-high" : "battery-full" }
     private var words: String {
         var lines = ["Battery \(Int(battery.rounded()))%, \(state)"]
         if let watts = reading.watts {

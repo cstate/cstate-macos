@@ -182,7 +182,7 @@ These colors communicate state, rather than decorative emphasis. Each has a ligh
 
 The shared Mac workspace uses `NavigationSplitView`. The sidebar's preferred width is the frontmatter value, with native resizing constrained from (180pt) to (240pt). The normal window opens at (1180 × 740pt); the minimum content/window constraint is (760 × 540pt). These are native window constraints, not web breakpoints, and minimum-size captures do not establish interactive resizing behavior.
 
-This Mac, Overview, Power, AI Automation and the page of an iPhone or iPad use `CSMacColumns`: one column, two from (1040pt) of content width, three from (1900pt). A column is at most (764pt) wide, with a (40pt) gap. Lists (`CSMacRows`, `CSMacTableHead`) use the same steps: their rows run from left to right, then down. A page with lists sets `maxWidth: CSMacColumns.maxPage`. A page for reading keeps one (764pt) column in the middle of the pane.
+This Mac, Overview, Power, AI Automation and the page of an iPhone or iPad use `CSMacColumns`: one column, two from (1040pt) of content width, three from (1580pt). One column fills the width, and columns have a (40pt) gap. Lists (`CSMacRows`, `CSMacTableHead`) use the same steps: their rows run from left to right, then down. A page with lists sets `maxWidth: CSMacColumns.maxPage`. A page for reading keeps one (764pt) column in the middle of the pane.
 
 The content plane is leading-aligned, capped at (900pt), with the content rail horizontally and the content-block space vertically. Repeated sections use the section-stack interval. The unified toolbar makes room for the shared action targets and supplies the current workspace title and actions; the body does not repeat that title.
 
@@ -280,7 +280,7 @@ My status derives On call or Off call from the linked principal's member identif
 
 AI uses native small segmented selection for Agents, Sessions, Board, Skills and Automation. Agents shows concise Running and Sources sections with existing status badges and shared row rails. Sessions, Board and Skills reuse the shared agent model. Board grouping and Filters use native borderless menus; the Filters menu holds the existing source, project, folder, status, pinned and archived choices.
 
-Embedded Automation presents Agent automation, When the work ends and Observability as flat sections, using native switches and the shared capsule actions. Its body text and action labels honor the selected interface size. Keep the compact segmented control system-sized rather than drawing a custom tab strip. This integration does not change existing source-access permissions or grant them automatically.
+Embedded Automation starts with a head card: the state in words, the agents that run, the keep-awake switch and the 3D Mac. Under it, **When the agents finish** is a choice of `CSMacPosterChoice` tiles, and **Also** has flat rows with an icon and a native switch. Its body text and action labels honor the selected interface size. Keep the compact segmented control system-sized rather than drawing a custom tab strip. This integration does not change existing source-access permissions or grant them automatically.
 
 ### Browse skills
 
@@ -290,7 +290,9 @@ Shared parts are in `CSMacKit`: `CSMacStagger` (rows of a new list come in one a
 
 A subject is a `CSMacPoster`: a flat field of a label color, the name at the top and a large icon that runs off the corner. Use it for a few places to go, not for filters. Its page starts with the same field (`CSMacPosterFace`), and the tile grows into it. Use `csMacSwap` when one part of a page replaces another.
 
-When the empty list is the main thing on the page, give `CSMacEmpty` two icons in `behind`. It then has a larger title and `CSMacFan`: an orange tile with two more that open behind it. An empty part inside a page keeps the small line.
+When the empty list is the main thing on the page, give `CSMacEmpty` two icons in `behind`. It then stands in the middle of the pane, with a larger title and `CSMacFan`: an orange tile with two more that open behind it. An empty part inside a page keeps the small line.
+
+A page that needs an account or a paid workspace is a `CSMacGate`: three cards, a large title, one sentence, three points and the buttons, in the middle of the pane. Hide the search while the gate shows. `CSMacPosterChoice` is one choice of a few: the chosen tile has the color and a check, the others are grey. `CSLabelField` turns text into label chips. `CSMacTabsAndSearch` puts the search under the tabs when they do not fit in one line. `CSMacMenuButton` has a `compact` form with the icon only. `CSMacBattery` draws a battery with its real charge. Use it in place of a battery icon when the number is known.
 
 ### This Mac readings
 
@@ -306,7 +308,7 @@ A number never loses a digit. In a narrow window a caption, a chip or the button
 
 `CSAgentMark` draws every agent logo, on the Mac and the iPhone, in the color of the agent. It is the only place that knows these colors. On an orange button the logo is black. No agent gets green, amber or red, because those show service status.
 
-The 3D Mac on This Mac (`MacModelScene`) shows state, not decoration: the screen is orange while the Mac stays awake, and the lid is low when it may run closed.
+The 3D Mac on This Mac (`MacModelScene`) shows state, not decoration: the screen is orange while the Mac stays awake, and the lid is low when it may run closed. `MacMiniDesktop` draws the desktop on its screen. Its Dock has the icons that this Mac shows for its own apps, never redrawn ones, and its cState window shows real values. Its Finder, Safari, Terminal and Trash windows are pictures: they never show files or run a command. The Mac comes nearer while the pointer is on the screen, but stays tilted. It draws only while something moves.
 
 Shared parts for pages like this are in `CSMacKit`: `CSMacFigure` (a label over a rolling number), `CSMacMeter` (a thin bar in a list), `CSMacSlider`, `CSMacLiveLine` (a line that slides with the time) and `CSMacPowerFlow` (dots on a line or around a loop). Core Animation moves the last two. Do not redraw a SwiftUI view for each frame.
 

@@ -3,6 +3,8 @@ import SwiftUI
 
 /// Storage is a page of This Mac: what fills the disk, what can go, and one agent to ask about the code.
 struct CStateStoragePage: View {
+    /// The page that the back button names.
+    var parent = "This Mac"
     let back: () -> Void
     @ObservedObject private var model = StorageModel.shared
     @StateObject private var hover = StorageHover()
@@ -29,7 +31,7 @@ struct CStateStoragePage: View {
             if model.phase == .ready { lists.modifier(CSMacStagger(index: 4)) }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { tray }
-        .csPageBack("Storage", to: "This Mac", action: back)
+        .csPageBack("Storage", to: parent, action: back)
         .onAppear { model.look() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.look() }
         .task { if AgentPreference.shared.installed == nil { await AgentPreference.shared.look() } }

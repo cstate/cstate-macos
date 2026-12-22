@@ -62,6 +62,8 @@ enum InsightsTab: String, CaseIterable, Identifiable {
 /// Insights is a page of This Mac: the energy this Mac used and the time its agents worked.
 struct InsightsPage: View {
     @ObservedObject var viewModel: InsightsViewModel
+    /// The page that the back button names.
+    var parent = "This Mac"
     let back: () -> Void
 
     var body: some View {
@@ -84,7 +86,7 @@ struct InsightsPage: View {
             case .agents: AgentInsightsView(viewModel: viewModel)
             }
         }
-        .csPageBack("Insights", to: "This Mac", action: back)
+        .csPageBack("Insights", to: parent, action: back)
         .onAppear { viewModel.refresh() }
         .alert("Delete local history?", isPresented: $viewModel.showingDeleteConfirmation) {
             Button("Delete", role: .destructive) { viewModel.deleteHistory() }
