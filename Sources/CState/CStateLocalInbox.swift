@@ -62,7 +62,7 @@ struct CStateLocalInbox: View {
         switch item.content {
         case .chat(let thread):
             InboxRow(item: item, title: thread.title, note: [item.project, item.note].compactMap { $0 }.joined(separator: " · "), model: model) {
-                AIAgentLogo(id: thread.source.agentID, size: 18)
+                CSAgentMark(id: thread.source.agentID)
             } open: {
                 model.setRead(item); viewModel.selectedCodexThread = thread
             } action: {
@@ -180,7 +180,7 @@ struct CStateMacControls: View {
                 Button { viewModel.perform(viewModel.actions.sleepDisplay) } label: { CSLabel("Sleep", icon: "moon") }.csButton().accessibilityLabel("Sleep the display")
             }
         case .cooling:
-            CSMacControlRow(title: control.title) {
+            CSMacControlRow(title: control.title, note: "How fast the fans react to heat") {
                 CSMacMenuButton(title: Self.cooling(machine.coolingProfile), icon: "fan") {
                     machine.availableCoolingProfiles.map { profile in
                         let item = CSMenuItem(Self.cooling(profile)) { viewModel.perform { viewModel.actions.setCoolingProfile(profile) } }

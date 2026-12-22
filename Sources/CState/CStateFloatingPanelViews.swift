@@ -353,7 +353,7 @@ private struct FloatingInbox: View {
     }
     @ViewBuilder private func lead(_ item: InboxItem) -> some View {
         switch item.content {
-        case .chat(let thread): AIAgentLogo(id: thread.source.agentID, size: 17)
+        case .chat(let thread): CSAgentMark(id: thread.source.agentID, size: 17)
         case .file: CSIcon("tray", size: 18)
         }
     }

@@ -39,6 +39,8 @@ struct CStateMacTiles: View {
         var part: Double? = nil, blocks: [Double]? = nil, line: [(ago: Double, value: Double)] = []
         var help: String? = nil
         var alert: MacAlert? = nil
+        /// The page of this reading, when it has one.
+        var page: (() -> Void)? = nil
     }
 
     private func tile(_ face: Face) -> some View {
@@ -48,8 +50,8 @@ struct CStateMacTiles: View {
         case .graph, .automatic: face.blocks.map { .blocks($0) } ?? .line(face.line)
         }
         let text = [[face.title, face.value, face.note].compactMap { $0 }.joined(separator: " "), face.help].compactMap { $0 }.joined(separator: "\n")
-        return CSMacStatTile(title: face.title, value: face.value, note: face.note, corner: face.corner, picture: picture, needsAttention: face.alert.map(alerts.now.contains) ?? false, action: open)
-            .help(open == nil ? text : text + "\nClick for This Mac")
+        return CSMacStatTile(title: face.title, value: face.value, note: face.note, corner: face.corner, picture: picture, needsAttention: face.alert.map(alerts.now.contains) ?? false, action: face.page ?? open)
+            .help(face.page != nil ? text + "\nClick for \(face.title)" : open == nil ? text : text + "\nClick for This Mac")
     }
 
     /// The history of one reading, with heights from 0 to 1.
@@ -76,7 +78,7 @@ struct CStateMacTiles: View {
             return Face(title: tile.title, value: MacFormat.memory(used), note: rate < 100_000 ? "idle" : MacFormat.rate(rate), line: line(r.time) { $0.swapRate.map { $0 / top } }, help: "The line shows memory that moves to and from the disk", alert: .swap)
         case .storage:
             guard let free = r.storageFree, let part = r.storageFreePercent else { return nil }
-            return Face(title: tile.title, value: MacFormat.disk(free), note: "free", corner: "\(min(Int((100 - part).rounded()), 99))% full", part: 1 - part / 100, blocks: [1 - part / 100], help: r.storageTotal.map { "of \(MacFormat.disk($0))" }, alert: .storage)
+            return Face(title: tile.title, value: MacFormat.disk(free), note: "free", corner: "\(min(Int((100 - part).rounded()), 99))% full", part: 1 - part / 100, blocks: [1 - part / 100], help: r.storageTotal.map { "of \(MacFormat.disk($0))" }, alert: .storage, page: { StorageModel.shared.openPage() })
         case .temperature:
             guard let now = r.temperature else { return nil }
             return Face(title: tile.title, value: "\(Int(now.rounded())) °C", note: nil, part: (now - 20) / 90, line: line(r.time) { $0.temperature.map { ($0 - 20) / 90 } }, alert: .temperature)

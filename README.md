@@ -83,7 +83,14 @@ Phosphor Regular icons identify the sidebar, workspace toolbar and device rows. 
 
 Cooling data depends on the direct build, its signed cooling helper and hardware support. The helper is sandboxed (`Config/FanHelper/CStateFanHelper.entitlements`): macOS remembers for each bundle ID that a sandboxed build ran, and then refuses an unsandboxed helper with "Operation not permitted". New file, IOKit or process access in the helper needs an entitlement. The App Store target says that it cannot control the fans; the helper-free preview shows unavailable readings explicitly; they do not fabricate RPMs, temperatures or power estimates.
 
+This Mac has three pages: Storage, Power and Insights. Storage measures the disk with `getattrlistbulk` (`StorageScanner`), finds what can go (`StorageAdvice`), and removes only what the person picked, after a last check (`StorageGuard`). Without Full Disk Access the scan leaves out the folders that macOS protects, the Trash included, so no permission dialog opens. The App Store version can measure a folder that the person picks and cannot delete.
+
+`AgentPreference` holds the order of the agents and the agent for each kind of work. Every place that starts an agent asks `CStateAgentLauncher.installed(for:)`.
+
 ## Local UI verification
+
+The debug build takes `--cs-size 760x1300`, `--cs-storage`, `--cs-scan disk` (or the path of a folder), `--cs-storage-open <path>` and `--cs-settings`.
+
 
 `Tests/MonitorBot/build-preview.sh` builds the actual app delegate, menu-bar menu, application menu, Settings and production workspace sources in a separate local test bundle. It starts at the 760 × 540 minimum window size. Its compile-only local-preview mode leaves iCloud, automatic power actions, login-item registration and cooling-helper startup inactive and separates preview history databases. Production targets retain their existing capabilities and signing requirements.
 

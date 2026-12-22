@@ -307,6 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menuPreviewItem=NSMenuItem(title:"Open cState Menu",action:#selector(openStatusMenuPreview),keyEquivalent:"")
         menuPreviewItem.target=self
         NSApp.windowsMenu?.addItem(menuPreviewItem)
+        if ProcessInfo.processInfo.arguments.contains("--cs-settings") { DispatchQueue.main.asyncAfter(deadline:.now()+1){[weak self] in self?.showPreferences()} }
         #endif
 #if APP_STORE
         codexDirectoryAccess.restoreAccess()
@@ -315,6 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         floatingPanelObservation=CStateFloatingPanel.shared.$isOpen.sink{[weak self] open in self?.floatingPanelItem.state=open ? .on:.off}
         CSMacStats.shared.provider={[weak self] in self?.localDeviceSnapshot}
         MacPowerModel.shared.openPage={[weak self] in self?.showPower()}
+        StorageModel.shared.openPage={[weak self] in self?.showStorage()}
         CStateFloatingPanel.shared.start(menu:menu,model:{[unowned self] in self.localWorkspaceModel}){[weak self] pane in
             self?.showMonitorBot()
             DispatchQueue.main.async{NotificationCenter.default.post(name:CSMacCommands.go,object:pane.rawValue)}
@@ -2442,7 +2444,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func showPower() {
         openPane(.thisMac)
         localWorkspaceModel.insights = nil
+        localWorkspaceModel.showsStorage = false
         localWorkspaceModel.showsPower = true
+    }
+
+    private func showStorage() {
+        openPane(.thisMac)
+        localWorkspaceModel.insights = nil
+        localWorkspaceModel.showsPower = false
+        localWorkspaceModel.showsStorage = true
     }
 
     /// Opens the main window on one pane.

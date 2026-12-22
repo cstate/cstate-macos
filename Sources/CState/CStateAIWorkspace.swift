@@ -66,20 +66,6 @@ func aiPreview(_ text: String) -> String {
 
 // MARK: Agents
 
-/// The logo of a coding agent, in one color like the other icons. An agent with no logo gets the terminal icon.
-struct AIAgentLogo: View {
-    let id: String
-    var size: CGFloat = 20
-    @CSScale private var scale
-    var body: some View {
-        if NSImage(named: "Agent-" + id) != nil {
-            Image("Agent-" + id).resizable().renderingMode(.template).aspectRatio(contentMode: .fit).frame(width: size * scale, height: size * scale).accessibilityHidden(true)
-        } else {
-            CSIcon("terminal-window", size: size)
-        }
-    }
-}
-
 /// A green dot that breathes while an agent runs. With reduced motion it stays still; the word "Running" carries the state too.
 private struct AIRunningDot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -174,6 +160,10 @@ private struct AIAgents: View {
                         }
                         .animation(reduceMotion ? nil : CSMac.ease(0.22), value: rows)
                     }
+                    if CStateAgentLauncher.canStart {
+                        CSMacSection("Start an agent")
+                        AgentStart().frame(maxWidth: CSMacColumns.maxColumn, alignment: .leading)
+                    }
                     if !others.isEmpty {
                         CSMacSection("Also works with")
                         AIAgentStrip(agents: others)
@@ -192,7 +182,7 @@ private struct AIAgentRow: View {
     let addFolder: () -> Void
     var body: some View {
         CSMacItem(title: row.name, note: row.note) {
-            AIAgentLogo(id: row.id).foregroundStyle(row.running ? Color.primary : CSMac.icon)
+            CSAgentMark(id: row.id, size: 20)
         } trail: {
             if row.needsFolder {
                 Button(action: addFolder) { CSLabel("Add", icon: "plus") }.csButton()
@@ -215,7 +205,7 @@ private struct AIAgentStrip: View {
         SecurityWrap(spacing: 6) {
             ForEach(agents, id: \.id) { agent in
                 HStack(spacing: 6) {
-                    AIAgentLogo(id: agent.id, size: 14)
+                    CSAgentMark(id: agent.id, size: 14)
                     Text(agent.name).csFont(.callout).lineLimit(1)
                 }
                 .foregroundStyle(CSColor.secondary)
@@ -526,7 +516,7 @@ private struct AICard: View {
                 }
                 HStack(spacing: 6) {
                     // The app that keeps the chat, once Codex and the Claude app share the board.
-                    AIAgentLogo(id: thread.source.agentID, size: 12).foregroundStyle(CSMac.icon).help(thread.source.appName)
+                    CSAgentMark(id: thread.source.agentID, size: 12).help(thread.source.appName)
                     if state != .unknown {
                         Circle().fill(aiTone(state).fill).frame(width: 7, height: 7)
                         Text(state.title).foregroundStyle(aiTone(state) == .grey ? CSColor.secondary : aiTone(state).text)
@@ -673,7 +663,7 @@ struct WelcomeAgentsStep: View {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { index, agent in
                         if index > 0 { CSMacLine() }
                         HStack(spacing: 12) {
-                            AIAgentLogo(id: agent.id)
+                            CSAgentMark(id: agent.id, size: 20)
                             Text(agent.name).csFont(.body)
                             Spacer()
                             CSIcon("check", .bold, size: 14).foregroundStyle(CSTone.green.text)

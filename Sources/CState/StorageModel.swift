@@ -17,10 +17,16 @@ final class StorageModel: ObservableObject {
     @Published private(set) var volume = StorageVolume.read()
     /// The folder that the map shows.
     @Published private(set) var place: StorageNode?
+    /// The folder that the map showed before, so its colours can fade over to the next ones.
+    private(set) var before: StorageNode?
+    private var hues: [ObjectIdentifier: [ObjectIdentifier: Int]] = [:]
     /// The picks, never one inside another.
     @Published private(set) var picked: [StorageNode] = []
     /// Everything that a tool or an app makes again.
     @Published private(set) var comesBack = Set<ObjectIdentifier>()
+    /// The same, and each folder that holds nearly nothing else. The map draws these in orange.
+    @Published private(set) var tinted = Set<ObjectIdentifier>()
+    @Published private(set) var scannedAt: Date?
     @Published private(set) var isFull = StorageAccess.isFull
     @Published private(set) var isRemoving = false
     @Published var problem: String?
@@ -58,23 +64,61 @@ final class StorageModel: ObservableObject {
             guard self.scanner === scanner else { return }
             self.scanner = nil
             guard let (scan, advice) = done else { phase = self.scan == nil ? .idle : .ready; return }
-            self.scan = scan; volume = scan.volume; picked = []; moved = []
-            place = scan.top
+            self.scan = scan; scannedAt = Date(); volume = scan.volume; picked = []; moved = []
+            place = scan.top; before = nil; hues = [:]
             set(advice)
             phase = .ready
+            #if DEBUG
+            let arguments = ProcessInfo.processInfo.arguments
+            if let i = arguments.firstIndex(of: "--cs-storage-open"), arguments.count > i + 1, let node = scan.top.find(arguments[i + 1]) { open(node) }
+            if arguments.contains("--cs-storage-pick") { toggle(safe) }
+            #endif
         }
     }
     func stop() { scanner?.stop() }
 
     private func set(_ advice: StorageAdvice.Result) {
         self.advice = advice
-        comesBack = Set((advice.tips.filter { $0.kind == .comesBack }.flatMap(\.parts) + advice.repos.flatMap(\.leftovers)).map(\.id))
+        let parts = Dictionary((advice.tips.filter { $0.kind == .comesBack }.flatMap(\.parts) + advice.repos.flatMap(\.leftovers)).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }).values.map { $0 }
+        comesBack = Set(parts.map(\.id))
+        var tinted = comesBack, sums: [ObjectIdentifier: Int64] = [:], next: [StorageNode] = parts
+        while let node = next.popLast() {
+            guard let above = node.parent, !tinted.contains(above.id) else { continue }
+            sums[above.id, default: 0] += node.bytes
+            if Double(sums[above.id] ?? 0) > Double(above.bytes) * 0.97 { tinted.insert(above.id); next.append(above) }
+        }
+        self.tinted = tinted
     }
 
     // MARK: Map
 
-    func open(_ node: StorageNode) { if node.kind == .folder && !node.children.isEmpty { place = node } }
-    func up() { if let above = place?.parent { place = above } }
+    func open(_ node: StorageNode) {
+        guard node.kind == .folder, !node.children.isEmpty, node !== place else { return }
+        before = place; place = node
+    }
+    func up() { if let above = place?.parent { open(above) } }
+    /// Shows the folder at a path. A folder that the scan does not have opens the nearest one around it.
+    func go(to path: String) {
+        problem = nil
+        var now = (path as NSString).standardizingPath
+        while true {
+            if let node = scan?.top.find(now), node.kind == .folder, !node.children.isEmpty {
+                open(node)
+                if now != path { problem = "\((path as NSString).lastPathComponent) is small or not in this scan. The map shows the folder around it." }
+                return
+            }
+            guard now != "/", !now.isEmpty else { problem = "This folder is not in the scan."; return }
+            now = (now as NSString).deletingLastPathComponent
+        }
+    }
+    /// The colour of each large thing in a folder. A thing keeps its colour when another one goes.
+    func hues(in folder: StorageNode?) -> [ObjectIdentifier: Int] {
+        guard let folder else { return [:] }
+        if let known = hues[folder.id] { return known }
+        let new = Dictionary(uniqueKeysWithValues: folder.children.filter(\.isPlace).prefix(StorageHue.count).enumerated().map { ($1.id, $0) })
+        hues[folder.id] = new
+        return new
+    }
 
     /// True for a thing that comes back, and for everything inside one.
     func canGo(_ node: StorageNode) -> Bool {
@@ -122,7 +166,7 @@ final class StorageModel: ObservableObject {
             let gone = nodes.filter { result.gone.contains($0.path) }
             let goneIDs = Set(gone.map(\.id))
             // The map must not stand on a folder that is no longer there.
-            if let place, let lost = place.line.first(where: { goneIDs.contains($0.id) }) { self.place = lost.parent }
+            if let place, let lost = place.line.first(where: { goneIDs.contains($0.id) }) { self.place = lost.parent; before = nil }
             func stays(_ node: StorageNode) -> Bool { !node.line.contains { goneIDs.contains($0.id) } }
             var next = advice
             next.tips = next.tips.map { var tip = $0; tip.parts = tip.parts.filter(stays); return tip }.filter { !$0.parts.isEmpty }

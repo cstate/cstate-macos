@@ -18,7 +18,11 @@ cState processes only the local information needed to provide its features:
 
 Local information is not sent to the developer, except what you choose to sync with a cState account. The optional companion shares the information described below through Apple’s private iCloud storage.
 
-The Devices → This Mac disk readout uses the local volume's name, total capacity and available capacity. It does not scan file contents. This disk information is displayed locally and is not added to iCloud companion summaries or sent to MonitorBot. The app's privacy manifest declares disk-space display as its purpose.
+The Devices → This Mac disk readout uses the local volume's name, total capacity and available capacity. It does not scan file contents.
+
+The Storage page starts a scan only when you click **Scan**. It reads the names, sizes and dates of files and folders, never what is in them. To count earlier agent chats for each code project, it reads the folder that each chat of Claude Code, Codex and OpenCode belongs to. The result stays in memory and goes away when you quit cState. When you choose **Ask**, cState starts your agent with a list of folder names, sizes and the places of those chats. The agent reads the chats and sends what it needs to its provider under your account with it.
+
+This disk information is displayed locally and is not added to iCloud companion summaries or sent to MonitorBot. The app's privacy manifest declares disk-space display as its purpose.
 
 ## Data collection and tracking
 
@@ -54,7 +58,9 @@ The direct download can also read the list of your devices from Tailscale on thi
 
 ## Public skills
 
-**Browse** in Skills reads the public catalogue on skills.sh. Your search words, the names of the skills in the list and the skills you open go to skills.sh. The pictures of makers come from GitHub, which receives the account name of each maker. Both services see your IP address. cState sends no account or device information with these requests. Nothing is sent until you open Browse, a kit or a public skill.
+**Browse** in Skills reads the public catalogue on skills.sh. Your search words, the names of the skills in the list and the skills you open go to skills.sh. The pictures of makers come from GitHub, which receives the account name of each maker. Both services see your IP address. cState sends no account or device information with these requests. Nothing is sent until you open Browse, a kit, a public skill or the list of your skills.
+
+The list of your skills asks skills.sh for the audits of the skills that `npx skills` installed from GitHub or a website. It sends their names and their source, such as `owner/repository`. If you installed a skill from a private repository, that name is sent too. A skill that you changed, wrote or copied by hand is never sent. cState checks the files of every skill on this Mac, and that check sends nothing.
 
 ## External links
 

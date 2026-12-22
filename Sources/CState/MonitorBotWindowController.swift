@@ -16,6 +16,9 @@ final class MonitorBotWindowController:NSWindowController {
         window.title="Overview";
         #if CSTATE_UI_PREVIEW
         window.setContentSize(NSSize(width:760,height:540))
+        // Such as --cs-size 1440x1000.
+        let arguments=ProcessInfo.processInfo.arguments
+        if let i=arguments.firstIndex(of:"--cs-size"),arguments.count>i+1 {let parts=arguments[i+1].split(separator:"x").compactMap{Double($0)};if parts.count==2 {window.setContentSize(NSSize(width:parts[0],height:parts[1]))}}
         #else
         window.setContentSize(NSSize(width:1180,height:740))
         #endif

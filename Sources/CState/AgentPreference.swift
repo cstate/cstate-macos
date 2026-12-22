@@ -113,12 +113,16 @@ struct AgentPreferenceView: View {
         .task { await preference.look() }
     }
 
+    private func item(_ title: String, _ id: String?, _ area: AgentArea) -> NSMenuItem {
+        let item = CSMenuItem(title) { preference.set(id, for: area) }
+        item.state = preference.areas[area.rawValue] == id ? .on : .off
+        return item
+    }
     private func row(_ area: AgentArea) -> some View {
         let own = preference.areas[area.rawValue]
         return CSMacItem(title: area.title, note: area.note) { CSIcon(area.icon, size: 20).foregroundStyle(CSMac.icon) } trail: {
             CSMacMenuButton(title: own.map(AgentPreference.name) ?? "First on the list") {
-                [CSMenuItem("First on the list", checked: own == nil) { preference.set(nil, for: area) }, .separator()]
-                    + CStateAgentLauncher.known.map { agent in CSMenuItem(agent.name, checked: own == agent.id) { preference.set(agent.id, for: area) } }
+                [item("First on the list", nil, area), .separator()] + CStateAgentLauncher.known.map { item($0.name, $0.id, area) }
             }
         }
     }
@@ -136,26 +140,29 @@ struct AgentStart: View {
     var body: some View {
         let agent = preference.agent(for: area)
         VStack(alignment: .leading, spacing: 10) {
-            CSMacFlow {
-                ForEach(AgentArea.allCases) { item in
-                    CSMacPickChip(title: item.title, isOn: item == area) { areaID = item.rawValue } lead: { CSIcon(item.icon, size: 15).foregroundStyle(CSMac.icon) }
-                }
-            }
             TextField("What should it do?", text: $text, axis: .vertical).textFieldStyle(.plain).csFont(.body).lineLimit(2...6)
                 .padding(12).background(CSMac.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityLabel("What should the agent do?")
             HStack(spacing: 8) {
-                Button { pick() } label: { CSLabel(folder.isEmpty ? "Pick a folder" : (folder as NSString).lastPathComponent, icon: "folder-open") }.csButton().help(folder.isEmpty ? "The agent works in this folder" : folder)
-                Spacer(minLength: 8)
-                if let problem { Text(problem).csFont(.callout).foregroundStyle(CSTone.red.text).lineLimit(2) }
+                // The menu says which agent each kind of work gets.
+                CSMacMenuButton(title: area.title, icon: area.icon) {
+                    AgentArea.allCases.map { one in
+                        let item = CSMenuItem(one.title + (preference.agent(for: one).map { "  ·  " + $0.name } ?? "")) { areaID = one.rawValue }
+                        item.state = one == area ? .on : .off
+                        return item
+                    }
+                }.fixedSize().help("The kind of work")
+                Button { pick() } label: { CSLabel(folder.isEmpty ? "Pick a folder" : (folder as NSString).lastPathComponent, icon: "folder-open").lineLimit(1).truncationMode(.middle) }.csButton().help(folder.isEmpty ? "The agent works in this folder" : folder)
+                Spacer(minLength: 0)
                 Button { start(agent) } label: {
                     HStack(spacing: 6) {
-                        if let agent { AIAgentLogo(id: agent.logo, size: 14) }
-                        CSMacCount(agent.map { "Open \($0.name)" } ?? "No agent on this Mac").fixedSize()
+                        if let agent { CSAgentMark(id: agent.logo, size: 14, isInk: true) }
+                        CSMacCount(agent.map { "Open \($0.name)" } ?? "No agent on this Mac")
                     }
-                }.csButton(.primary).disabled(agent == nil || folder.isEmpty || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }.csButton(.primary).fixedSize().disabled(agent == nil || folder.isEmpty || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .help("Opens the agent in Terminal with this text")
             }
+            if let problem { Text(problem).csFont(.callout).foregroundStyle(CSTone.red.text).fixedSize(horizontal: false, vertical: true) }
         }
         .task { if preference.installed == nil { await preference.look() } }
     }

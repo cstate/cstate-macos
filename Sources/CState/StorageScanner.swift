@@ -44,6 +44,8 @@ final class StorageNode: Identifiable {
     func find(_ path: String) -> StorageNode? {
         let own = self.path
         if path == own { return self }
+        // The home folder stands beside the folder that holds it.
+        if let near = children.first(where: { $0.base.map { path == $0 || path.hasPrefix($0 + "/") } ?? false }) { return near.find(path) }
         guard path.hasPrefix(own == "/" ? "/" : own + "/") else { return nil }
         var node = self
         for part in path.dropFirst(own == "/" ? 1 : own.count + 1).split(separator: "/") {
@@ -107,7 +109,7 @@ final class StorageScanner {
     }
     private struct Link: Hashable { let device: Int32, file: UInt64 }
 
-    private let root: String
+    private let root: String, home: String
     private let isLimited: Bool
     private let condition = NSCondition()
     private var todo: [Folder] = []
@@ -127,7 +129,7 @@ final class StorageScanner {
     }
 
     init(root: String = "/", home: String = NSHomeDirectory(), isLimited: Bool) {
-        self.root = root; self.isLimited = isLimited
+        self.root = root; self.home = home; self.isLimited = isLimited
         // Every place once: the Data volume shows through links at the top, and other disks are not this disk.
         var skipped: Set<String> = ["/System/Volumes", "/Volumes", "/dev", "/net", "/home", "/cores", "/.vol", "/.nofollow", "/.resolve"]
         if isLimited { skipped.formUnion(Self.protected(home: home)) }
@@ -157,8 +159,20 @@ final class StorageScanner {
             // What is in use but was not seen: snapshots, swap, other people's files, and what macOS keeps to itself.
             let rest = volume.used - top.bytes
             if rest > Self.least { top.add([StorageNode(name: "Hidden from cState", kind: .hidden, bytes: rest)]); top.bytes += rest }
+            Self.lift(home, in: top)
         }
         return StorageScan(top: top, volume: volume, repos: repos.sorted(), isLimited: isLimited, seconds: Date().timeIntervalSince(started))
+    }
+
+    /// Puts the home folder at the top of the disk. "Users" between them says nothing, and takes a ring of the map.
+    private static func lift(_ home: String, in top: StorageNode) {
+        guard let users = top.children.first(where: { $0.name == "Users" }), let own = users.children.first(where: { "/Users/" + $0.name == home }) else { return }
+        let lifted = StorageNode(name: own.name, kind: .folder, bytes: own.bytes, count: own.count, changed: own.changed, base: home)
+        lifted.add(own.children)
+        users.children.removeAll { $0 === own }
+        users.bytes -= own.bytes; users.count -= own.count
+        if users.bytes < least { top.children.removeAll { $0 === users }; top.bytes -= users.bytes; top.count -= users.count }
+        top.add([lifted])
     }
 
     private func work() {

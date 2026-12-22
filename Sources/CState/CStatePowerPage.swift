@@ -183,7 +183,7 @@ struct CStatePowerPage: View {
         var body: some View {
             HStack(spacing: 12) {
                 Group {
-                    if let agent = app?.agent { AIAgentLogo(id: agent, size: 18) }
+                    if let agent = app?.agent { CSAgentMark(id: agent) }
                     // An app icon has a clear edge, so it needs more room to look as large as a symbol.
                     else if let bundle = app?.bundle { Image(nsImage: NSWorkspace.shared.icon(forFile: bundle)).resizable().scaledToFit().frame(width: 23, height: 23).padding(-2) }
                     else if let app { CSIcon(app.id == "macos" ? "laptop" : app.id == "simulator" ? "device-mobile" : "terminal-window", size: 18).foregroundStyle(CSMac.icon) }

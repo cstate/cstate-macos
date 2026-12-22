@@ -49,6 +49,8 @@ final class CStateLocalWorkspaceModel: ObservableObject {
     @Published var insights: InsightsViewModel?
     /// The Power page of This Mac.
     @Published var showsPower = false
+    /// The Storage page of This Mac.
+    @Published var showsStorage = false
     private var thisMacViews = 0
     func thisMacAppeared() { thisMacViews += 1 }
     /// Closes the pages of This Mac when the person goes to another pane. A window that opens can build its views twice, so a short wait tells the two apart.
@@ -57,7 +59,7 @@ final class CStateLocalWorkspaceModel: ObservableObject {
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 300_000_000)
             guard let self, self.thisMacViews <= 0 else { return }
-            self.insights = nil; self.showsPower = false
+            self.insights = nil; self.showsPower = false; self.showsStorage = false
         }
     }
     /// The menu asks This Mac to show its Cooling section.
@@ -80,6 +82,14 @@ final class CStateLocalWorkspaceModel: ObservableObject {
     init(operatorModel: OperatorViewModel, deviceProvider: @escaping () -> CStateDeviceSnapshot?) {
         self.operatorModel = operatorModel
         self.deviceProvider = deviceProvider
+        #if DEBUG
+        showsStorage = ProcessInfo.processInfo.arguments.contains("--cs-storage")
+        // Such as --cs-scan disk, or --cs-scan with the path of a folder.
+        if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "--cs-scan"), ProcessInfo.processInfo.arguments.count > i + 1 {
+            let place = ProcessInfo.processInfo.arguments[i + 1]
+            StorageModel.shared.start(folder: place == "disk" ? nil : URL(fileURLWithPath: place))
+        }
+        #endif
     }
 
     func refresh(_ destination: CStateLocalWorkspace) {
@@ -184,8 +194,11 @@ struct CStateLocalWorkspaceView: View {
                     InsightsPage(viewModel: insights) { model.insights = nil }
                 } else if model.showsPower {
                     CStatePowerPage { model.showsPower = false }
+                } else if model.showsStorage {
+                    CStateStoragePage { model.showsStorage = false }
                 } else {
-                    CStateThisMacView(model: model)
+                    // This Mac opens from Devices, so that is the way back.
+                    CStateThisMacView(model: model).csPageBack("This Mac", to: "Devices") { navigation.select(.devices) }
                 }
             }.onAppear { model.thisMacAppeared() }.onDisappear { model.thisMacLeft() }
         case .inbox:
@@ -197,48 +210,41 @@ struct CStateLocalWorkspaceView: View {
 private struct CStateThisMacView: View {
     @ObservedObject var model: CStateLocalWorkspaceModel
     @State private var copied = false
+    /// Each copy of the page asks for its own readings, so one that leaves does not stop the other.
+    @State private var reader = "thisMac " + UUID().uuidString
 
     var body: some View {
         ScrollViewReader { scroll in
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 if let data = model.device {
-                    Text(data.machine.name).csFont(.title3, .bold)
+                    head(data).modifier(CSMacStagger(index: 0))
                     CSMacColumns {
                         VStack(alignment: .leading, spacing: 22) {
                             CStateMacControls(viewModel: model.operatorModel)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        }.frame(maxWidth: .infinity, alignment: .leading).modifier(CSMacStagger(index: 2))
                         VStack(alignment: .leading, spacing: 22) {
                             MonitorBotSection(title: "Activity") {
                                 CStateMacTiles(tiles: [.cpu, .memory, .swap, .storage, .network, .battery], style: .graph).padding(.top, 4)
                             }
-                            Button { model.showsPower = true } label: {
-                                CSMacItem("Power", note: "Volts, amps and watts now, and what uses them", chevron: true) { CSIcon("lightning").foregroundStyle(CSMac.icon) }
-                            }.buttonStyle(CSMacRowStyle())
-                            Button { model.openInsights() } label: {
-                                CSMacItem("Insights", note: "Energy use and agent activity over time", chevron: true) { CSIcon("chart-line-up").foregroundStyle(CSMac.icon) }
-                            }.buttonStyle(CSMacRowStyle())
-                        }.frame(maxWidth: .infinity, alignment: .leading)
+                            VStack(spacing: 0) {
+                                page("Storage", storageNote(data.storage), "hard-drive") { model.showsStorage = true }
+                                CSMacLine()
+                                page("Power", "Volts, amps and watts now, and what uses them", "lightning") { model.showsPower = true }
+                                CSMacLine()
+                                page("Insights", "Energy use and agent activity over time", "chart-line-up") { model.openInsights() }
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading).modifier(CSMacStagger(index: 4))
                         VStack(alignment: .leading, spacing: 22) {
                             CSMacSyncSection(device: CompanionMachineFingerprint.deviceID(), first: true)
-                            MonitorBotSection(title: "Storage") {
-                                CStateDeviceMetric(title: data.storage?.name ?? "Local disk", icon: "hard-drive", percent: data.storage?.usedPercent, kind: .storage, detail: data.storage.map { "\(ByteCountFormatter.string(fromByteCount: $0.availableBytes, countStyle: .file)) available of \(ByteCountFormatter.string(fromByteCount: $0.totalBytes, countStyle: .file))" })
-                            }
-                            MonitorBotSection(title: "Power") {
-                                CStateDeviceMetric(title: "Battery", icon: batteryIcon(data.machine), percent: data.machine.batteryPercent, kind: .battery)
-                                CStateDeviceValue(title: "Power source", icon: "plug", value: data.machine.powerSource + (data.machine.isCharging ? " · Charging" : ""))
-                            }
                             MonitorBotSection(title: "Cooling") {
                                 if AppDistribution.supportsFanControl {
-                                    CStateDeviceValue(title: "Temperature", icon: "thermometer", value: data.machine.temperatureCelsius.map { "\($0.formatted(.number.precision(.fractionLength(1))))°C" } ?? "Unavailable")
-                                    if data.fans.isEmpty {
-                                        CStateDeviceValue(title: "Fan speed", icon: "fan", value: "Unavailable")
-                                    } else {
-                                        ForEach(data.fans) { fan in
-                                            CStateDeviceValue(title: "Fan \(fan.id + 1)", icon: "fan", value: "\(fan.actualRPM.formatted(.number.precision(.fractionLength(0)))) RPM")
-                                        }
+                                    // A reading that this Mac does not give has no row. The helper row below says what is missing.
+                                    if let now = data.machine.temperatureCelsius { CStateDeviceValue(title: "Temperature", icon: "thermometer", value: "\(now.formatted(.number.precision(.fractionLength(1))))°C") }
+                                    ForEach(data.fans) { fan in
+                                        CStateDeviceValue(title: "Fan \(fan.id + 1)", icon: "fan", value: "\(fan.actualRPM.formatted(.number.precision(.fractionLength(0)))) RPM")
                                     }
-                                    CStateDeviceValue(title: "Cooling", icon: "wind", value: data.machine.coolingState ?? "Unavailable")
+                                    if let state = data.machine.coolingState { CStateDeviceValue(title: "Cooling", icon: "wind", value: state) }
                                 }
                                 if let help = model.coolingHelp {
                                     CStateDeviceValue(title: "Cooling helper", icon: "wrench", value: help.helper)
@@ -276,7 +282,7 @@ private struct CStateThisMacView: View {
                                 CStatePhosphorIcon(name: "arrows-clockwise", size: 14)
                                 Text("Updated \(data.sampledAt, style: .relative) ago").cStateFont(.caption)
                             }.foregroundStyle(CStatePalette.secondary)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        }.frame(maxWidth: .infinity, alignment: .leading).modifier(CSMacStagger(index: 6))
                     }
                 } else {
                     Text("Device information unavailable").foregroundStyle(CStatePalette.secondary)
@@ -289,8 +295,8 @@ private struct CStateThisMacView: View {
         .onChange(of: model.showsCooling) { if $0 { showCooling(scroll) } }
         .onAppear { if model.showsCooling { showCooling(scroll) } }
         }
-        .onAppear { CSMacStats.shared.want(2, for: "thisMac") }
-        .onDisappear { CSMacStats.shared.want(nil, for: "thisMac") }
+        .onAppear { CSMacStats.shared.want(2, for: reader) }
+        .onDisappear { CSMacStats.shared.want(nil, for: reader) }
         .task {
             model.refreshDevice()
             while !Task.isCancelled {
@@ -306,12 +312,31 @@ private struct CStateThisMacView: View {
         DispatchQueue.main.async { scroll.scrollTo("cooling", anchor: .top); model.showsCooling = false }
     }
 
-    private func batteryIcon(_ machine: OperatorMachineSnapshot) -> String {
-        if machine.isCharging { return "battery-charging" }
-        guard let value = machine.batteryPercent else { return "battery-high" }
-        if value <= 10 { return "battery-empty" }
-        if value <= 20 { return "battery-low" }
-        return value <= 60 ? "battery-medium" : "battery-high"
+    /// The name of this Mac beside its picture. The picture follows the switches under it.
+    private func head(_ data: CStateDeviceSnapshot) -> some View {
+        let machine = data.machine
+        return HStack(spacing: 20) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(machine.name).csFont(.largeTitle, .bold).lineLimit(2)
+                if let name = MacProduct.name { Text(name).csFont(.body).foregroundStyle(CSColor.secondary) }
+                Text("macOS \(operatingSystemVersion)").csFont(.body).foregroundStyle(CSColor.secondary)
+                HStack(spacing: 6) {
+                    CSMacSwapIcon("moon", "sun", on: machine.isKeepingAwake, weight: .bold, size: 13).foregroundStyle(CSMac.icon)
+                    Text(machine.isKeepingAwake ? machine.awakeModeRaw == "lidClosed" ? "Stays awake, also with the lid closed" : "Stays awake" : "Sleeps when it is idle").csFont(.body, .medium)
+                }.padding(.top, 8).modifier(CSMacReveal(id: machine.isKeepingAwake, rises: false))
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            MacModelScene(look: .init(isLaptop: machine.batteryPercent != nil, isAwake: machine.isKeepingAwake, lidCanClose: machine.awakeModeRaw == "lidClosed", isScreenOff: machine.displayAsleep))
+                .frame(width: 250, height: 168).help("Drag to turn").accessibilityHidden(true)
+        }
+        .padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 8)
+        .background(CSMac.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+    private func page(_ title: String, _ note: String, _ icon: String, open: @escaping () -> Void) -> some View {
+        Button(action: open) { CSMacItem(title, note: note, chevron: true) { CSIcon(icon, size: 20).foregroundStyle(CSMac.icon) } }.buttonStyle(CSMacRowStyle())
+    }
+    private func storageNote(_ storage: CStateStorageSnapshot?) -> String {
+        let model = StorageModel.shared
+        return model.phase == .ready && model.safeBytes > 0 ? "\(StorageFormat.size(model.safeBytes)) can go" : storage.map { "\(StorageFormat.size($0.availableBytes)) free. See what fills the rest" } ?? "What fills the disk, and what can go"
     }
     private var operatingSystemVersion: String {
         let v = ProcessInfo.processInfo.operatingSystemVersion

@@ -57,7 +57,8 @@ enum StorageAdvice {
 
     /// Runs outside the main thread. The nodes do not change while it runs.
     static func read(_ scan: StorageScan, home: String = NSHomeDirectory()) -> Result {
-        guard let place = scan.top.find(home) else { return Result() }
+        // A person can also pick one folder to measure.
+        let place = scan.top.find(home) ?? scan.top, home = place.path
         var result = Result()
         result.repos = repos(scan, home: home)
         result.tips = tips(place, repos: result.repos, applications: scan.top.find("/Applications"))

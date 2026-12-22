@@ -22,6 +22,25 @@ struct StorageWindow: Equatable {
     }
 }
 
+/// The colours of folders. Orange is not one of them: it always means "can go". They stay apart for color-blind people too, next to each other and next to orange.
+enum StorageHue {
+    private static let dark: [UInt32] = [0x5B9DEB, 0xD062B4, 0x3BB273, 0xA07CEB, 0x1FA6B8], light: [UInt32] = [0x2F78D6, 0xC2439C, 0x127A4E, 0x7A55DB, 0x0E8FA3]
+    static let count = 5
+    /// How strong the colour is in each ring. The folder is the strongest, and what is in it steps back.
+    private static let steps = [1, 0.74, 0.56, 0.43, 0.33]
+
+    private static func parts(_ hex: UInt32) -> SIMD3<Double> { SIMD3(Double(hex >> 16 & 255), Double(hex >> 8 & 255), Double(hex & 255)) / 255 }
+    /// Everything after the largest things is grey.
+    static func parts(_ hue: Int?, _ level: Double, _ scheme: ColorScheme) -> SIMD3<Double> {
+        let full = parts(hue.map { scheme == .dark ? dark[$0] : light[$0] } ?? (scheme == .dark ? 0x8E8E93 : 0x8A8A8E)), card = parts(scheme == .dark ? 0x252527 : 0xF4F3F0)
+        let level = min(max(level, 0), Double(steps.count - 1)), low = Int(level), high = min(low + 1, steps.count - 1)
+        let strength = steps[low] + (steps[high] - steps[low]) * (level - Double(low))
+        return card + (full - card) * strength
+    }
+    static func color(_ parts: SIMD3<Double>) -> Color { Color(.sRGB, red: parts.x, green: parts.y, blue: parts.z) }
+    static func color(_ hue: Int?, _ scheme: ColorScheme) -> Color { color(parts(hue, 0, scheme)) }
+}
+
 struct StorageMap: View {
     @ObservedObject var model: StorageModel
     @ObservedObject var hover: StorageHover
@@ -39,8 +58,9 @@ struct StorageMap: View {
         GeometryReader { g in
             let size = min(g.size.width, g.size.height), shape = StorageRing.Shape(size: size)
             ZStack {
-                StorageRing(top: top, window: StorageWindow(place, top: top), opening: opening, sweep: shown ? 1 : 0, pull: picked > 0 ? 1 : 0,
-                            hover: hover.node, canGo: model.comesBack, picked: Set(model.picked.map(\.id)))
+                StorageRing(top: top, place: place, before: model.before, hues: model.hues(in: place), huesBefore: model.hues(in: model.before),
+                            window: StorageWindow(place, top: top), opening: opening, sweep: shown ? 1 : 0, pull: picked > 0 ? 1 : 0,
+                            hover: hover.node, canGo: model.tinted, picked: Set(model.picked.map(\.id)))
                     .animation(reduceMotion ? nil : .timingCurve(0.65, 0, 0.15, 1, duration: 0.55), value: place.id)
                     .animation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.45), value: picked)
                     .animation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.8), value: shown)
@@ -105,6 +125,9 @@ struct StorageMap: View {
 /// Draws the arcs. It is one drawing, so a zoom moves hundreds of them at the full speed of the display.
 struct StorageRing: View, Animatable {
     let top: StorageNode
+    /// The folder in the middle gives its things their colours. The one before it lends its colours while the map moves.
+    let place: StorageNode, before: StorageNode?
+    let hues: [ObjectIdentifier: Int], huesBefore: [ObjectIdentifier: Int]
     var window: StorageWindow
     var opening: Double
     /// From 0 to 1: how much of the arc is there. It draws the c when the page opens.
@@ -144,17 +167,17 @@ struct StorageRing: View, Animatable {
         func ring(at distance: CGFloat) -> Int? { distance < edges[0] ? nil : edges.dropFirst().firstIndex { distance < $0 }.map { $0 - 1 } }
     }
 
-    /// The first ring has the strongest colour, as the c in the logo. Each ring after it steps back.
-    static func shade(_ depth: Int, _ scheme: ColorScheme) -> Color {
-        let shades: [UInt32] = scheme == .dark ? [0xD9D9DD, 0xA3A3A8, 0x7A7A7F, 0x5C5C61, 0x474749] : [0x3A3A3C, 0x6C6C6F, 0x949497, 0xB5B5B6, 0xCFCECC]
-        let hex = shades[min(max(depth, 0), shades.count - 1)]
-        return Color(.sRGB, red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255)
-    }
-
     var body: some View {
         Canvas { context, size in
             let shape = Shape(size: size.width), span = max(window.end - window.start, 1e-12)
             let near = hover.map { Set($0.line.map(\.id)) } ?? []
+            let goal = Double(place.line.count - 1), origin = before.map { Double($0.line.count - 1) } ?? goal
+            let turn = goal == origin ? 1 : min(max((window.depth - origin) / (goal - origin), 0), 1)
+            /// The colour of a thing: from its large folder on this map, and during a move also from the one before.
+            func paint(_ now: Int?, _ old: Int?, _ level: Double) -> Color {
+                let new = StorageHue.parts(now, level, scheme)
+                return StorageHue.color(turn == 1 ? new : new * turn + StorageHue.parts(old, level, scheme) * (1 - turn))
+            }
             // About one and a half points at the outer edge. Smaller arcs join.
             let least = 0.0011
             func arc(_ from: Double, _ to: Double, _ inner: CGFloat, _ outer: CGFloat, out: CGFloat) -> Path {
@@ -166,7 +189,7 @@ struct StorageRing: View, Animatable {
                 path.closeSubpath()
                 return path
             }
-            func walk(_ node: StorageNode, _ start: Double, _ size: Double, _ depth: Int, _ go: Bool, _ pick: Bool, _ lit: Bool) {
+            func walk(_ node: StorageNode, _ start: Double, _ size: Double, _ depth: Int, _ go: Bool, _ pick: Bool, _ lit: Bool, _ now: Int?, _ old: Int?) {
                 var at = start, rest = 0.0
                 for child in node.children {
                     let part = node.bytes > 0 ? size * Double(child.bytes) / Double(node.bytes) : 0
@@ -174,10 +197,11 @@ struct StorageRing: View, Animatable {
                     let from = (at - window.start) / span, to = (at + part - window.start) / span
                     if to <= 0 || from >= 1 { continue }
                     if to - from < least { rest += part; continue }
-                    draw(child, max(from, 0), min(to, 1), depth, go, pick, lit)
+                    let now = node === place ? hues[child.id] : now, old = node === before ? huesBefore[child.id] : old
+                    draw(child, max(from, 0), min(to, 1), depth, go, pick, lit, now, old)
                     let level = Double(depth) - window.depth
                     if level < Double(Shape.rings), !child.children.isEmpty {
-                        walk(child, at, part, depth + 1, go || canGo.contains(child.id), pick || picked.contains(child.id), lit || hover === child)
+                        walk(child, at, part, depth + 1, go || canGo.contains(child.id), pick || picked.contains(child.id), lit || hover === child, now, old)
                     }
                 }
                 // Many little things: one quiet arc says that something is there.
@@ -185,10 +209,10 @@ struct StorageRing: View, Animatable {
                     let to = (start + size - window.start) / span, level = Double(depth) - window.depth - 1
                     guard level > -1, level < Double(Shape.rings), to > 0, to <= 1.000001 else { return }
                     let path = arc(max(to - rest / span, 0), min(to, 1), shape.radius(level), shape.radius(level + 1), out: 0)
-                    context.fill(path, with: .color(go ? CSColor.action.opacity(0.45) : Self.shade(4, scheme).opacity(0.7)))
+                    context.fill(path, with: .color(go ? CSColor.action.opacity(0.45) : paint(now, old, 4)))
                 }
             }
-            func draw(_ node: StorageNode, _ from: Double, _ to: Double, _ depth: Int, _ go: Bool, _ pick: Bool, _ lit: Bool) {
+            func draw(_ node: StorageNode, _ from: Double, _ to: Double, _ depth: Int, _ go: Bool, _ pick: Bool, _ lit: Bool, _ now: Int?, _ old: Int?) {
                 let level = Double(depth) - window.depth - 1
                 guard level > -1, level < Double(Shape.rings) else { return }
                 let isGo = go || canGo.contains(node.id), isPick = pick || picked.contains(node.id)
@@ -202,11 +226,11 @@ struct StorageRing: View, Animatable {
                 } else if isPick || isGo {
                     layer.fill(path, with: .color(CSColor.action.opacity(isPick || picked.isEmpty ? 1 : 0.5)))
                 } else {
-                    layer.fill(path, with: .color(Self.shade(Int(level.rounded(.up)), scheme)))
+                    layer.fill(path, with: .color(paint(now, old, level)))
                 }
                 context.stroke(path, with: .color(CSMac.card), lineWidth: 1)
             }
-            walk(top, 0, 1, 1, canGo.contains(top.id), false, hover === top)
+            walk(top, 0, 1, 1, canGo.contains(top.id), false, hover === top, nil, nil)
         }
     }
 }
@@ -224,18 +248,18 @@ private struct StorageDot: View {
         Button { isTop ? model.toggle(model.safe) : model.up() } label: {
             VStack(spacing: 1) {
                 if let node {
-                    Text(StorageFormat.size(node.bytes)).csFont(.title3, .bold).monospacedDigit()
+                    Text(StorageFormat.size(node.bytes)).csFont(.title3, .bold).monospacedDigit().lineLimit(1)
                     Text(StorageName.of(node)).csFont(.callout, .medium).lineLimit(2).multilineTextAlignment(.center)
                 } else if isTop {
-                    if safe > 0 { CSMacCount(StorageFormat.size(safe)).csFont(.title3, .bold); Text(model.safe.allSatisfy(model.isPicked) ? "picked" : "can go").csFont(.callout, .medium) }
-                    else { Text(StorageFormat.size(place.bytes)).csFont(.title3, .bold); Text("in use").csFont(.callout, .medium) }
+                    if safe > 0 { CSMacCount(StorageFormat.size(safe)).csFont(.title3, .bold).lineLimit(1); Text(model.safe.allSatisfy(model.isPicked) ? "picked" : "can go").csFont(.callout, .medium) }
+                    else { Text(StorageFormat.size(place.bytes)).csFont(.title3, .bold).lineLimit(1); Text("in use").csFont(.callout, .medium) }
                 } else {
                     CSIcon("caret-up", .bold, size: 13)
-                    Text(StorageFormat.size(place.bytes)).csFont(.title3, .bold).monospacedDigit()
+                    Text(StorageFormat.size(place.bytes)).csFont(.title3, .bold).monospacedDigit().lineLimit(1)
                     Text(StorageName.of(place)).csFont(.callout, .medium).lineLimit(1)
                 }
             }
-            .minimumScaleFactor(0.8).padding(.horizontal, 10)
+            .minimumScaleFactor(0.7).padding(.horizontal, 8)
             .foregroundStyle(isOrange ? CSColor.onAction : Color.primary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(isOrange ? CSColor.action : CSMac.fill, in: Circle()).contentShape(Circle())
@@ -264,7 +288,7 @@ struct StorageLiveMap: View {
             ZStack {
                 CArc(opening: opening, from: 0, to: 1).stroke(CSMac.fill, style: StrokeStyle(lineWidth: width)).frame(width: radius * 2, height: radius * 2)
                 ForEach(Array(arcs(used).enumerated()), id: \.offset) { index, arc in
-                    CArc(opening: opening, from: arc.from, to: arc.to).stroke(StorageRing.shade(index % 4, scheme), style: StrokeStyle(lineWidth: width)).frame(width: radius * 2, height: radius * 2)
+                    CArc(opening: opening, from: arc.from, to: arc.to).stroke(StorageHue.color(index < StorageHue.count ? index : nil, scheme), style: StrokeStyle(lineWidth: width)).frame(width: radius * 2, height: radius * 2)
                 }
                 VStack(spacing: 1) {
                     CSMacCount("\(Int(part * 100))%").csFont(.title2, .bold)
@@ -340,11 +364,14 @@ private struct CArc: Shape {
 enum StorageName {
     static func of(_ node: StorageNode) -> String {
         guard node.kind == .folder || node.kind == .file else { return node.name }
+        // A scan of one folder has that folder at its top.
+        if node.parent == nil, node.path != "/" { return (node.path as NSString).lastPathComponent }
         switch node.path {
         case "/": return StorageVolume.read("/")?.name ?? "Macintosh HD"
         case NSHomeDirectory(): return "Home"
         case "/private": return "macOS data"
         case "/System": return "macOS"
+        case "/Users": return "Other users"
         case "/opt", "/usr": return "Tools (\(node.name))"
         case NSHomeDirectory() + "/.Trash": return "Trash"
         default: break

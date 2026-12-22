@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased storage and agents — 2026-12-22
+
+- This Mac has a new **Storage** page. cState measures every folder and draws the disk as the "c": its opening is the free room, and orange is what can go.
+- Click a folder to go into it. **Up** (⌘↑) goes back, and **Go to…** shows a folder by its path. The map and the list use the same five colors, and light up together.
+- **Can go** lists what an app or a tool makes again, such as build files, package downloads and caches. **Look first** lists what you must decide about, such as AI models, simulators and the Trash. Each one says how it comes back.
+- Only things that come back by themselves can be deleted at once. Everything else goes to the Trash, and **Put back** undoes that. A last check refuses folders that a Mac or your work depends on.
+- **Code** lists your git projects with their size, their last change and the number of earlier agent chats. **Ask** opens your agent there. It looks in those chats and in git, and asks you before it deletes.
+- Settings → **Agents** ranks your agents and picks another one for a kind of work, such as large data or writing. Security, Storage and the new **Start an agent** in AI use it.
+- This Mac has a back button, a small 3D picture of the Mac that follows the keep-awake switches, and rows for Storage, Power and Insights. Readings that a Mac does not give have no row.
+- Agent logos have their own color: orange for Claude, blue for Codex, teal for Antigravity and purple for Gemini CLI. Logos that are black and white by design stay so.
+- The email field of the sign-in sheet no longer shows its example address as a blue link.
+- The Activity tiles no longer stay on "Reading this Mac…" after a change of page.
+- Not verified: a scan with Full Disk Access, moving things to the Trash and back, and the App Store build.
+
+## Unreleased skill safety — 2026-12-22
+
+- Skills on this Mac, in the team library and on the server now show their **safety**.
+- A skill with the same files as a public skill from `npx skills` shows the audits of skills.sh.
+- Every skill gets a check of its files on this Mac. It looks for known patterns: code from the internet that runs at once, hidden text, files with keys, and orders to hide something from you. The page of the skill shows the file and the line.
+- The check sends nothing. It does not prove that a skill is safe, so a clean result says **Nothing found**.
+- A filter in This Mac shows only the skills to read first.
+
 ## Unreleased wide window — 2026-12-22
 
 - A wide window now fills with content. Skills, Prompts, Incidents, Monitors, Inbox, On call, Devices and AI show their rows in two or three columns.

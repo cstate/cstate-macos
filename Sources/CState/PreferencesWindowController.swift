@@ -173,7 +173,7 @@ private struct PreferencesWindowView: View {
 
     @ObservedObject private var floatingPanel = CStateFloatingPanel.shared
     @AppStorage("csSettingsTabV1") private var tab = "appearance"
-    private static let tabs: [(id: String, title: String)] = [("appearance", "Appearance"), ("general", "General"), ("panel", "Panel"), ("automation", "Automation"), ("safety", "Safety"), ("data", "Data & iPhone")]
+    private static let tabs: [(id: String, title: String)] = [("appearance", "Appearance"), ("general", "General"), ("panel", "Panel"), ("automation", "Automation"), ("agents", "Agents"), ("safety", "Safety"), ("data", "Data & iPhone")]
 
     /// The app's own tab bar: the system one keeps its small text at every text size.
     var body: some View {
@@ -185,6 +185,7 @@ private struct PreferencesWindowView: View {
                 case "general": generalTab
                 case "panel": panelTab
                 case "automation": automationTab
+                case "agents": AgentPreferenceView()
                 case "safety": safetyTab
                 case "data": dataTab
                 default: appearanceTab

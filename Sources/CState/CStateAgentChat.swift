@@ -199,7 +199,7 @@ struct AgentChatView: View {
     private var facts: some View {
         let state = thread.remoteWorkState()
         return HStack(spacing: 8) {
-            AIAgentLogo(id: thread.source.agentID, size: 14).foregroundStyle(CSMac.icon)
+            CSAgentMark(id: thread.source.agentID, size: 14)
             if chat.sending == .running { CSBadge(text: "Working", tone: .ember).fixedSize() }
             else if !chat.isAnswered, state != .unknown { CSBadge(text: state.title, tone: aiTone(state)).fixedSize() }
             Text(viewModel.boardProjectName(thread)).lineLimit(1).truncationMode(.middle).help((thread.cwd as NSString).abbreviatingWithTildeInPath)
