@@ -60,7 +60,9 @@ main_strings="$(strings -a "$main_executable")"
 helper_strings="$(strings -a "$helper_executable")"
 power_strings="$(strings -a "$power_executable")"
 admin_scripts="$(grep -F 'with administrator privileges' <<<"$main_strings" || true)"
-if grep -Fv 'do shell script "/usr/bin/killall coreaudiod" with administrator' <<<"$admin_scripts" | grep -q .; then
+# The skill check (CSSkillCheck) looks for the same words in the files of a skill. It is a pattern, not a script.
+skill_check_pattern='\bsudo\s+(?!-n\s+true)[a-z/.]|with administrator privileges'
+if grep -Fv 'do shell script "/usr/bin/killall coreaudiod" with administrator' <<<"$admin_scripts" | grep -Fv "$skill_check_pattern" | grep -q .; then
   echo "The only administrator script allowed is the user-started Core Audio restart."
   exit 1
 fi
@@ -74,7 +76,14 @@ if ! grep -q 'cState Cooling Diagnostics' <<<"$main_strings"; then
   exit 1
 fi
 
-if grep -Eq 'AppleSMC|FNum|F0Tg|Ftst' <<<"$main_strings"; then
+# The Power page reads sensors of the controller. Only the meter may do that, and only with the commands that read (5 and 9).
+smc_sources="$(cd "$script_dir/Sources" && grep -lE 'AppleSMC' CState/*.swift CStateUI/*.swift)"
+smc_commands="$(grep -oE 'command: [0-9]+' "$script_dir/Sources/CState/MacPowerMeter.swift" | sort -u | tr '\n' ' ')"
+if [[ "$smc_sources" != "CState/MacPowerMeter.swift" || "$smc_commands" != "command: 5 command: 9 " ]]; then
+  echo "Only MacPowerMeter may use the system controller, and only to read."
+  exit 1
+fi
+if grep -Eq 'FNum|F0Tg|Ftst' <<<"$main_strings"; then
   echo "The ordinary app executable contains privileged SMC implementation strings."
   exit 1
 fi
