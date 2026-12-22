@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased Keychain — 2026-12-22
+
+- cState no longer opens the macOS dialog that asks for your **login keychain password**. When it has no access to the saved sign-in, you sign in again.
+
+## Unreleased Browse skills — 2026-12-22
+
+- The **skills.sh** tab of Skills is now **Browse**. It opens with the popular and trending skills, a shelf of makers with their pictures, and twelve subjects as colored tiles.
+- A subject tile grows into the head of its own page. Its icon stands up under the pointer.
+- Filters: safety, installs, installed or not, and official makers. Search results sort by best match or by installs.
+- A maker has its own page. A search there finds only the skills of that maker.
+- Each skill has a picture. Its page shows the description, the installs of the last weeks and the result of each audit.
+- No result, no answer and too many filters each show a picture and a next step. No result also offers the subjects and the popular skills. Lists show their shape while they load.
+- Skills that live on a website, such as open.feishu.cn, open the right page and give the right install command.
+- Maker pictures come from GitHub. `PRIVACY.md` says so.
+- A card with long labels, such as Design kit in Staff picks, stays in its column. Labels without room count in the "+2" at the end.
+
 ## Unreleased security responses — 2026-12-22
 
 - The Security pane has new tabs: Responses, Updates, Servers, Surface, Tests and Setup. You can approve, deny, stop, retry or undo a response.
@@ -7,6 +23,11 @@
 - Setup adds runners, rules and connections. Servers, Surface and Tests add a server, a domain, a supplier or a test. A token shows once.
 - A `security.response` push opens its response.
 - Verified: a debug build with preview data, and the new requests against a local MonitorBot. Not verified: `build.sh`, and the connection, domain and supplier forms by hand.
+
+## Unreleased back button and swipe — 2026-12-22
+
+- The back button is in the top bar on every page, next to the name of the page. It says where it goes, for example **Devices**.
+- A two-finger swipe to the right goes back on every page with a back button: a device, Power, Insights, a skill maker, a skill of a kit and an open note. The arrow turns orange when letting go goes back. **Go → Back** (⌘[) works on these pages too.
 
 ## Unreleased cooling helper — 2026-12-22
 

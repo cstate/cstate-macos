@@ -291,6 +291,7 @@ private struct FloatingNote: View {
             }
             if let message { Text(message.text).csFont(.callout).foregroundStyle(message.failed ? CSTone.red.text : CSColor.secondary).fixedSize(horizontal: false, vertical: true) }
         }
+        .modifier(CStateBackSwipeSurface(back: { store.close() }))
         .onAppear { if note.text.isEmpty { panel.takeKeyboard(); DispatchQueue.main.async { writing = true } } }
     }
 

@@ -52,6 +52,10 @@ Passkeys are kept by Apple Passwords or your password manager. cState Cloud stor
 
 The direct download can also read the list of your devices from Tailscale on this Mac. It does so only after you choose **Find** in the Tailscale row of an iPhone. The list stays on this Mac.
 
+## Public skills
+
+**Browse** in Skills reads the public catalogue on skills.sh. Your search words, the names of the skills in the list and the skills you open go to skills.sh. The pictures of makers come from GitHub, which receives the account name of each maker. Both services see your IP address. cState sends no account or device information with these requests. Nothing is sent until you open Browse, a kit or a public skill.
+
 ## External links
 
 The **Support & Creator** menu can open the Uncascade website, YouTube, the public bug tracker, and Uncascade contact support in your default browser. cState does not receive information about your activity on those services. Their own privacy policies apply after you leave the app.

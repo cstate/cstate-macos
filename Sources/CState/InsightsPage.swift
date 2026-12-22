@@ -66,7 +66,6 @@ struct InsightsPage: View {
 
     var body: some View {
         CSMacPage {
-            CSMacBack("This Mac", action: back)
             HStack(spacing: 10) {
                 Text("Insights").csFont(.title3, .bold)
                 Spacer(minLength: 0)
@@ -84,6 +83,7 @@ struct InsightsPage: View {
             case .agents: AgentInsightsView(viewModel: viewModel)
             }
         }
+        .csPageBack("Insights", to: "This Mac", action: back)
         .onAppear { viewModel.refresh() }
         .alert("Delete local history?", isPresented: $viewModel.showingDeleteConfirmation) {
             Button("Delete", role: .destructive) { viewModel.deleteHistory() }
@@ -91,20 +91,6 @@ struct InsightsPage: View {
         } message: {
             Text("cState removes the saved energy and agent history from this Mac.")
         }
-    }
-}
-
-/// The way back from a page inside a pane.
-struct CSMacBack: View {
-    let title: String
-    let action: () -> Void
-    init(_ title: String, action: @escaping () -> Void) { self.title = title; self.action = action }
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 4) { CSIcon("caret-left", .bold, size: 12); Text(title).csFont(.body, .medium) }
-        }
-        .buttonStyle(.plain).foregroundStyle(CSColor.secondary).padding(.bottom, 10)
-        .keyboardShortcut(.cancelAction)
     }
 }
 

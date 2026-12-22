@@ -17,7 +17,6 @@ struct CStatePowerPage: View {
 
     var body: some View {
         CSMacPage {
-            CSMacBack("This Mac", action: back)
             if let now = model.now, let r = model.calm {
                 head(now)
                 parts(r)
@@ -26,6 +25,7 @@ struct CStatePowerPage: View {
             }
             PowerCircuit(real: model.calm?.cable ?? model.calm?.battery.map { PowerFlow(volts: $0.volts, amps: abs($0.amps)) })
         }
+        .csPageBack("Power", to: "This Mac", action: back)
         .onAppear { model.start(); CSMacStats.shared.want(2, for: reader) }
         .onDisappear { model.stop(); CSMacStats.shared.want(nil, for: reader) }
     }

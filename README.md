@@ -11,7 +11,7 @@ xcodegen generate --spec project.yml
 ./build.sh
 ```
 
-The script builds an ad-hoc signed universal direct-download app. The Xcode cState scheme builds the sandboxed Mac target.
+The script builds an ad-hoc signed universal direct-download app. An ad-hoc copy cannot read the account token in the Keychain: it starts signed out and forgets its sign-in when it quits. The Xcode cState scheme builds the sandboxed Mac target.
 
 ## Identity and pairing
 

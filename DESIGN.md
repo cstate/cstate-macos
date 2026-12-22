@@ -282,6 +282,16 @@ AI uses native small segmented selection for Agents, Sessions, Board, Skills and
 
 Embedded Automation presents Agent automation, When the work ends and Observability as flat sections, using native switches and the shared capsule actions. Its body text and action labels honor the selected interface size. Keep the compact segmented control system-sized rather than drawing a custom tab strip. This integration does not change existing source-access permissions or grant them automatically.
 
+### Browse skills
+
+Browse (`CSMacSkillCatalog`) is a list to scan, with pictures to find a place in it. A skill has `CSCatalogTile`: an icon for the words in its name, and its maker in the corner. A maker has `CSMakerTile`. A filter that is on has the dark fill of a chip that is on (`CSFilterMenu`). Safety always has words beside its color. Below 500pt the columns go and the numbers move under the name.
+
+Shared parts are in `CSMacKit`: `CSMacStagger` (rows of a new list come in one after the other, never after a key press), `CSMacSkeleton` (the shape of rows that load), `CSMacPickChip` (pick several), `CSMacFileTabs`, `CSMacTileStyle`, `CSMacBars` and `CSMacFadeEnd` (a line that scrolls to the side). An empty list says why and has a button for the next step.
+
+A subject is a `CSMacPoster`: a flat field of a label color, the name at the top and a large icon that runs off the corner. Use it for a few places to go, not for filters. Its page starts with the same field (`CSMacPosterFace`), and the tile grows into it. Use `csMacSwap` when one part of a page replaces another.
+
+When the empty list is the main thing on the page, give `CSMacEmpty` two icons in `behind`. It then has a larger title and `CSMacFan`: an orange tile with two more that open behind it. An empty part inside a page keeps the small line.
+
 ### This Mac readings
 
 Activity shows actual CPU and memory samples; Power uses existing IOKit battery and power telemetry; Cooling reads the existing signed-helper presentation. Numeric comparisons use monospaced digits. Optional readings remain visibly unavailable when the system cannot supply them. The local preview can show Signed Build Required, and the App Store build supplies no cooling snapshot; neither state should be replaced with invented values.

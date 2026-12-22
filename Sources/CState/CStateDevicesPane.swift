@@ -21,6 +21,7 @@ struct CStateDevicesPane: View {
         Group {
             if let id = devices.opened, let phone = devices.phones.first(where: { $0.id == id }) {
                 CStatePhoneDetail(phone: phone, devices: devices) { devices.opened = nil }.id(id)
+                    .csPageBack(phone.name, to: "Devices") { devices.opened = nil }
             } else {
                 list
             }
@@ -250,8 +251,6 @@ private struct CStatePhoneDetail: View {
 
     var body: some View {
         CSMacPage(maxWidth: CSMacColumns.maxPage) {
-            CSMacBack("Devices", action: back)
-
             HStack(spacing: 12) {
                 CSIcon(phone.icon, size: 22).foregroundStyle(CSMac.icon)
                 VStack(alignment: .leading, spacing: 3) {
