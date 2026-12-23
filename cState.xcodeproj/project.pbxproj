@@ -155,6 +155,7 @@
 		B603B88C0E02383662477D94 /* CoolingHelperMaintenance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19D9E9ABA43D6979A9BCD4B9 /* CoolingHelperMaintenance.swift */; };
 		B6EA19AC04516B6FFFFC33EA /* CSMacSecurity.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0E262F25A575BED34822928 /* CSMacSecurity.swift */; };
 		B87E13F827D2EADD41AC08E8 /* CStateMenuSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8133B9E9C6DBA6E2310F644B /* CStateMenuSummary.swift */; };
+		B877362AB741A5CE1577D83B /* CSAlerts.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3A97C6E419D8048DD078E1 /* CSAlerts.swift */; };
 		B98BC3BFA2C06D20C750AE13 /* CSSecurityThreatPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBDA94B18600AFE2DAC809AB /* CSSecurityThreatPreview.swift */; };
 		B9D021416E80CA3B2BA87693 /* RemoteArtifactDownloadStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D986AD278ED864C55E051313 /* RemoteArtifactDownloadStore.swift */; };
 		BB00C93E42896FEB1166597B /* AppOwner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DB9F66EE0A2AA2CC3965C57 /* AppOwner.swift */; };
@@ -173,6 +174,7 @@
 		CE62DA251ED1E8A1FA6A8362 /* CSSkillCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3336360B443148E07B70003D /* CSSkillCatalog.swift */; };
 		CF21071092E986F8D81C5DF7 /* CSPhonePrompts.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE21F795ADE99E0273314CB0 /* CSPhonePrompts.swift */; };
 		D0B986D6FC9C88436A3D56EB /* CSPhoneICloud.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AD1639AE3046607A4FD8432 /* CSPhoneICloud.swift */; };
+		D127E8B29B63983CB27A01B5 /* CSSecurityThisMac.swift in Sources */ = {isa = PBXBuildFile; fileRef = F52E0533F1133EB0FE807049 /* CSSecurityThisMac.swift */; };
 		D38F8A3FB456D8B7B6E6CE5D /* CodexThreadSectionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC9E5B606E349B8447ACE738 /* CodexThreadSectionController.swift */; };
 		D3E5E2026848E0916269A1AB /* CSTeam.swift in Sources */ = {isa = PBXBuildFile; fileRef = F08F9895840FDE55AB9655BD /* CSTeam.swift */; };
 		D4A51EFD86BE13626C2A1D64 /* CStateTailscale.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54EDEA8C3068B1284059AFED /* CStateTailscale.swift */; };
@@ -428,6 +430,7 @@
 		D986AD278ED864C55E051313 /* RemoteArtifactDownloadStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteArtifactDownloadStore.swift; sourceTree = "<group>"; };
 		DD597B05F5B5C8CD53C2B1D3 /* AppLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLinks.swift; sourceTree = "<group>"; };
 		DDB222AD625A0712590C7E87 /* CompanionContextTransferHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionContextTransferHistory.swift; sourceTree = "<group>"; };
+		DE3A97C6E419D8048DD078E1 /* CSAlerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSAlerts.swift; sourceTree = "<group>"; };
 		DF916EB095E120D05A270F87 /* CSTeamDevices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSTeamDevices.swift; sourceTree = "<group>"; };
 		DFC20C273D07FD2F4CE3B476 /* CSStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSStore.swift; sourceTree = "<group>"; };
 		E018BC186513784EA800780D /* CSAppIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSAppIcon.swift; sourceTree = "<group>"; };
@@ -447,6 +450,7 @@
 		F14B9A14198D9296C6D349EA /* NetworkAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkAddress.swift; sourceTree = "<group>"; };
 		F1EEC8D5A6085F6F9A20095B /* Icons.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Icons.xcassets; sourceTree = "<group>"; };
 		F2CA570EAD003FF93DCE6B30 /* HermesSessionTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesSessionTracker.swift; sourceTree = "<group>"; };
+		F52E0533F1133EB0FE807049 /* CSSecurityThisMac.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSSecurityThisMac.swift; sourceTree = "<group>"; };
 		F6428F4396538B038C057BB0 /* CStateDeviceReadouts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CStateDeviceReadouts.swift; sourceTree = "<group>"; };
 		F8BE8BE7D7AA7AC855B0F9B7 /* CSPhoneDevices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSPhoneDevices.swift; sourceTree = "<group>"; };
 		F9BC111844093880C94BC532 /* CSPhoneSkills.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSPhoneSkills.swift; sourceTree = "<group>"; };
@@ -654,6 +658,7 @@
 		C47B40D3127391E33D701413 /* CStateUI */ = {
 			isa = PBXGroup;
 			children = (
+				DE3A97C6E419D8048DD078E1 /* CSAlerts.swift */,
 				E018BC186513784EA800780D /* CSAppIcon.swift */,
 				1460F6FABBF7FB042E8174FD /* CSAppIconArt.swift */,
 				5F083B95FD2BD9FF9FB736B5 /* CSBattery.swift */,
@@ -695,6 +700,7 @@
 				CF9770DE67EDBB30C1A7D39F /* CSSecurityPreview.swift */,
 				125588DC06DB58A1778C39B2 /* CSSecurityPreviewData.swift */,
 				D1C91DAD94FF104E5879717B /* CSSecurityScreens.swift */,
+				F52E0533F1133EB0FE807049 /* CSSecurityThisMac.swift */,
 				C6EB6AD2A85DBA9D4850FAA8 /* CSSecurityThreatData.swift */,
 				D4424582BE645372D168C588 /* CSSecurityThreatForms.swift */,
 				FD774AB7D28661BC6C913B7F /* CSSecurityThreatParts.swift */,
@@ -938,6 +944,7 @@
 				3B89E613EE2EF33773B0B18F /* ApplicationMenu.swift in Sources */,
 				12566C81418456FEE04C669C /* AudioRestartController.swift in Sources */,
 				F837180B4BD7311905EE4E95 /* AwakeSession.swift in Sources */,
+				B877362AB741A5CE1577D83B /* CSAlerts.swift in Sources */,
 				CA81CFDDEC483D2ADDEF3D88 /* CSAppIcon.swift in Sources */,
 				AE6C754F127714DE83E73003 /* CSAppIconArt.swift in Sources */,
 				0E283A0583167CC7A2D0858D /* CSBattery.swift in Sources */,
@@ -981,6 +988,7 @@
 				49488574917B0D8326582D22 /* CSSecurityPreview.swift in Sources */,
 				31060A15C0818C42487ADB73 /* CSSecurityPreviewData.swift in Sources */,
 				1A70586CC05DEE1C1AF58398 /* CSSecurityScreens.swift in Sources */,
+				D127E8B29B63983CB27A01B5 /* CSSecurityThisMac.swift in Sources */,
 				65044B3EF1A71DC472C4170E /* CSSecurityThreatData.swift in Sources */,
 				FE8A8C917B488732FAE68E88 /* CSSecurityThreatForms.swift in Sources */,
 				C90CC29841BFBFFFE0FACCC8 /* CSSecurityThreatParts.swift in Sources */,
