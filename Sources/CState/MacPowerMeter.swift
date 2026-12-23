@@ -111,7 +111,8 @@ struct PowerReading: Equatable {
         }.max { $0.watts < $1.watts }
         (r.diskRead, r.diskWritten) = disk()
         r.fanSpeeds = ["F0Ac", "F1Ac"].compactMap(MacPowerSensors.shared.read)
-        r.warmest = ["Tp01", "Tp05", "Tp09", "Tp0D", "Tp0T"].compactMap(MacPowerSensors.shared.read).filter { (1...130).contains($0) }.max()
+        // A core that is asleep gives about 3 °C. That is not a temperature.
+        r.warmest = ["Tp01", "Tp05", "Tp09", "Tp0D", "Tp0T"].compactMap(MacPowerSensors.shared.read).filter { (10...130).contains($0) }.max()
 
         let pack = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
         guard pack != 0 else { return r }
