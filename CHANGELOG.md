@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased device alerts to Monitor — 2026-12-23
+
+- **Send problems to Monitor** is a new switch under **Devices → Alerts**. It is off until you turn it on.
+- Your Monitor server then hears when a phone has a low battery, the disk of this Mac is almost full, or this Mac is too hot. It hears again when the problem ends, and posts both to your chat channels.
+- The switch needs a Monitor server that supports device alerts. The notifications on this Mac work as before.
+
 ## Unreleased right-click menus, prompts and tiles — 2026-12-23
 
 - You can right-click almost everything: rows, cards and tiles in the main window, the sidebar and the Floating Panel. The menu has the actions of that item, such as open, copy, edit, share and delete.

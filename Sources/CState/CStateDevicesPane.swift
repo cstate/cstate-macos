@@ -12,6 +12,7 @@ struct CStateDevicesPane: View {
     @ObservedObject var model: CStateLocalWorkspaceModel
     @ObservedObject private var devices = CSDevicesModel.shared
     @ObservedObject private var cloud = CSCloud.shared
+    @ObservedObject private var monitorAlerts = MonitorBotDeviceAlerts.shared
     @State private var signingIn = false
     @State private var removing: CSLinkedPhone?
     @State private var showsCode = false
@@ -97,7 +98,7 @@ struct CStateDevicesPane: View {
             } }
             if let note = devices.note { Text(note).csFont(.callout).foregroundStyle(CSColor.secondary).padding(.top, 12) }
             if !store.isSample, let team = store.place.team, team.entitled { CSTeamDevicesSection(team: team) }
-            if !devices.phones.isEmpty { alerts.padding(.top, 14) }
+            alerts.padding(.top, 14)
         }
         .confirmationDialog("Remove \(removing?.name ?? "this device") from your account?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { phone in
             Button("Remove", role: .destructive) { Task { await devices.remove(phone) } }
@@ -113,7 +114,7 @@ struct CStateDevicesPane: View {
         VStack(alignment: .leading, spacing: 0) {
             CSMacSection("Alerts")
             CSMacGrid {
-                CSMacSwitchRow(title: "Low battery", note: "One notification when an iPhone or iPad is at 20% or less", icon: "bell", isOn: batteryAlerts) { setAlerts(!batteryAlerts) }
+                if !devices.phones.isEmpty { CSMacSwitchRow(title: "Low battery", note: "One notification when an iPhone or iPad is at 20% or less", icon: "bell", isOn: batteryAlerts) { setAlerts(!batteryAlerts) } }
                 if alertsRefused {
                     CSMacItem(title: "Notifications are off for cState", note: "macOS must allow them first.") {
                         CSIcon("warning-circle").foregroundStyle(CSMac.icon)
@@ -121,8 +122,14 @@ struct CStateDevicesPane: View {
                         Button("Open System Settings") { NSWorkspace.shared.open(CStatePhoneWatch.settings) }.csButton()
                     }
                 }
+                CSMacSwitchRow(title: "Send problems to Monitor", note: monitorNote, icon: "paper-plane-tilt", isOn: monitorAlerts.isOn) { monitorAlerts.set(monitorAlerts.isOn ? nil : store.bot.selected) }
+                    .disabled(!monitorAlerts.isOn && store.bot.deviceAlertsProblem != nil)
+                    .help(monitorAlerts.server.map { "Goes to \($0.name)" } ?? "")
             }
         }
+    }
+    private var monitorNote: String {
+        (monitorAlerts.isOn ? nil : store.bot.deviceAlertsProblem) ?? "Sends the device name, problem and value to your Monitor server and its chat channels"
     }
     private func setAlerts(_ on: Bool) { Task { alertsRefused = await !CStatePhoneWatch.setEnabled(on) } }
 

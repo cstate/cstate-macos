@@ -1,6 +1,6 @@
 # cState Privacy Policy
 
-**Last updated: November 1, 2026**
+**Last updated: December 23, 2026**
 
 cState does not sell data. It collects no personal data unless you sign in to a cState account. The optional companion uses the user's private iCloud database for status, history, remote commands, and content the user chooses to share between their devices.
 
@@ -26,7 +26,7 @@ This Mac shows how fast the Mac sends and receives data. cState counts the bytes
 
 You can turn off the network and storage readings. Right-click the **Network** or **Storage** tile, or open **Settings → Data**. cState then stops reading and drops what it has in memory.
 
-This disk information is displayed locally and is not added to iCloud companion summaries or sent to MonitorBot. The app's privacy manifest declares disk-space display as its purpose.
+This disk information is displayed locally and is not added to iCloud companion summaries. It is not sent to MonitorBot either, unless you turn on **Send problems to Monitor**. An alert about a full disk then has the free and total space. The app's privacy manifest declares disk-space display as its purpose.
 
 ## Data collection and tracking
 
@@ -65,6 +65,12 @@ The direct download can also read the list of your devices from Tailscale on thi
 **Browse** in Skills reads the public catalogue on skills.sh. Your search words, the names of the skills in the list and the skills you open go to skills.sh. The pictures of makers come from GitHub, which receives the account name of each maker. Both services see your IP address. cState sends no account or device information with these requests. Nothing is sent until you open Browse, a kit, a public skill or the list of your skills.
 
 The list of your skills asks skills.sh for the audits of the skills that `npx skills` installed from GitHub or a website. It sends their names and their source, such as `owner/repository`. If you installed a skill from a private repository, that name is sent too. A skill that you changed, wrote or copied by hand is never sent. cState checks the files of every skill on this Mac, and that check sends nothing.
+
+## Device alerts to your Monitor server
+
+The Mac app can send device problems to your own cState Monitor server. This is off by default. The switch is **Send problems to Monitor**, under **Devices → Alerts**. When it is on, this Mac sends an alert when a problem starts and another when it ends: an iPhone or iPad has a low battery, the disk of this Mac is almost full, or this Mac is too hot. While the switch is on, cState reads the disk space and the heat state of this Mac every minute.
+
+An alert has the name of the device, an ID that keeps two devices with the same name apart, the problem and its value, such as 18% or 95 °C. It goes straight from this device to the server that you chose, not through cState Cloud. The server posts it to the chat channels and webhooks that you set up there, such as Slack or Discord. Their own privacy policies apply. When you turn the switch off, nothing more is sent.
 
 ## External links
 

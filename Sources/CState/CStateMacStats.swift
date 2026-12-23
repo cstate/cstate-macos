@@ -3,7 +3,7 @@ import Combine
 import Darwin
 
 // The readings of this Mac for the floating panel and This Mac: load, swap, pressure, network, and what needs attention.
-// Readings stay in memory for two minutes. They are not saved and not sent.
+// Readings stay in memory for two minutes and are not saved. They leave this Mac only as a device alert, when the person turned that on.
 
 struct MacReading: Equatable {
     enum Pressure: Int { case normal = 1, warning = 2, critical = 4 }
@@ -155,7 +155,8 @@ struct MacAttention {
     private var loop: Task<Void, Never>?
     private var pace: TimeInterval?
     private var wants: [String: TimeInterval] = [:]
-    private var observer: AnyCancellable?
+    private var observer: AnyCancellable?, monitorObserver: AnyCancellable?
+    private static let machineID = CompanionMachineFingerprint.deviceID()
     private static let seenKey = "csMacSeenV1"
     /// The disk space left, in percent, when the person clicked Seen.
     private var seenDisk = UserDefaults.standard.object(forKey: seenKey) as? Double
@@ -164,6 +165,8 @@ struct MacAttention {
     private init() {
         if seenDisk != nil { seen.insert(.storage) }
         observer = CSPanelStore.shared.$layout.map(\.alertsOff).removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in MainActor.assumeIsolated { self?.settle() } }
+        // Without this, no reading runs while the panel and the pages are closed.
+        monitorObserver = MonitorBotDeviceAlerts.shared.$server.map { $0 != nil }.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] on in MainActor.assumeIsolated { self?.want(on ? 60 : nil, for: "monitor") } }
     }
 
     /// Each view says how often it needs a reading, or nil for never. The fastest one wins.
@@ -202,6 +205,25 @@ struct MacAttention {
         history = history.filter { now.timeIntervalSince($0.time) <= 125 && $0.time < now } + [r]
         attention.update(r)
         settle()
+        tellMonitor(r)
+    }
+
+    /// The limits are the ones of the dot. What the person marked as seen still goes to Monitor.
+    private func tellMonitor(_ r: MacReading) {
+        let alerts = MonitorBotDeviceAlerts.shared
+        guard alerts.isOn else { return }
+        let name = slow?.device.machine.name ?? "This Mac"
+        let report = { (kind: MonitorBotDeviceReport.Kind, isProblem: Bool, title: String, detail: String?) in
+            alerts.report(MonitorBotDeviceReport(device: name, deviceID: Self.machineID, kind: kind, isProblem: isProblem, title: title, detail: detail))
+        }
+        if CSMacTracking.shared.isOn(.storage), let free = r.storageFree, let percent = r.storageFreePercent {
+            let detail = "\(MacFormat.disk(free)) free" + (r.storageTotal.map { " of \(MacFormat.disk($0))." } ?? ".")
+            if attention.active.contains(.storage) { report(.storage, true, "The disk of \(name) is almost full", detail) }
+            // After a restart of cState, the space can be between the two limits.
+            else if percent > 12 { report(.storage, false, "\(name) has disk space again", detail) }
+        }
+        let hot = attention.active.contains(.temperature)
+        report(.heat, hot, hot ? "\(name) is too hot" : "\(name) cooled down", r.temperature.map { "\(Int($0.rounded())) °C now." })
     }
 
     /// Clears the dot until it gets worse: the disk loses another 2%, or the problem ends and starts again.

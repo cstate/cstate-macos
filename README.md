@@ -85,6 +85,8 @@ Cooling data depends on the direct build, its signed cooling helper and hardware
 
 This Mac has two pages: Storage and Power. Power also shows the saved energy history, and AI shows the saved agent activity. A right click on the Network or Storage tile, or **Settings → Data**, turns that reading off. Storage measures the disk with `getattrlistbulk` (`StorageScanner`), finds what can go (`StorageAdvice`), and removes only what the person picked, after a last check (`StorageGuard`). Without Full Disk Access the scan leaves out the folders that macOS protects, the Trash included, so no permission dialog opens. The App Store version can measure a folder that the person picks and cannot delete.
 
+**Devices → Alerts → Send problems to Monitor** reports device problems to the selected MonitorBot server through `POST /v1/devices/alerts`. It is off by default. It needs a server that reports `deviceAlerts` in `GET /v1/status`, and a token with the agent role or above. It sends one alert when a problem starts and one when it ends: a phone with a low battery, a disk with less than 10% free, or a Mac that is too hot. A failed request is tried 3 times. The code is `MonitorBotDeviceAlerts`, which both apps share.
+
 `AgentPreference` holds the order of the agents and the agent for each kind of work. Every place that starts an agent asks `CStateAgentLauncher.installed(for:)`.
 
 ## Local UI verification

@@ -31,6 +31,7 @@ import UserNotifications
 
     /// One notification for each discharge: a phone counts again after it was charged.
     private func check(_ phones: [CSLinkedPhone]) {
+        phones.forEach(tellMonitor)
         guard UserDefaults.standard.bool(forKey: Self.enabledKey) else { return }
         var told = Set(UserDefaults.standard.stringArray(forKey: Self.toldKey) ?? [])
         for phone in phones where phone.status != nil {
@@ -45,5 +46,16 @@ import UserNotifications
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "phone-battery-" + phone.id, content: content, trigger: nil))
         }
         UserDefaults.standard.set(Array(told), forKey: Self.toldKey)
+    }
+
+    /// The same rule as the notification, with its own switch. An old report of a low battery is not a recovery.
+    private func tellMonitor(_ phone: CSLinkedPhone) {
+        guard let status = phone.status else { return }
+        let percent = status.batteryPercent, report = { (isProblem: Bool, title: String, detail: String?) in
+            MonitorBotDeviceAlerts.shared.report(MonitorBotDeviceReport(device: phone.name, deviceID: phone.id, kind: .battery, isProblem: isProblem, title: title, detail: detail))
+        }
+        if phone.batteryIsLow, let percent { report(true, "\(phone.name) is at \(percent)%", "It is not charging.") }
+        else if status.isCharging { report(false, "\(phone.name) is charging", percent.map { "It is at \($0)%." }) }
+        else if let percent, percent > 20 { report(false, "\(phone.name) is at \(percent)%", nil) }
     }
 }
