@@ -669,6 +669,8 @@ struct CompanionMacStatus: Codable, Equatable, Identifiable {
     var remoteWork: CompanionRemoteWorkSummary? = nil
     var operatorSnapshot: CompanionOperatorSnapshot? = nil
     var systemLoad: CompanionSystemLoad? = nil
+    /// The battery drains while the charger is connected. Nil from a Mac with an older cState.
+    var chargerIsTooWeak: Bool? = nil
 
     init(
         deviceID: String,
@@ -702,7 +704,8 @@ struct CompanionMacStatus: Codable, Equatable, Identifiable {
         operatorSummary: CompanionOperatorSummary? = nil,
         remoteWork: CompanionRemoteWorkSummary? = nil,
         operatorSnapshot: CompanionOperatorSnapshot? = nil,
-        systemLoad: CompanionSystemLoad? = nil
+        systemLoad: CompanionSystemLoad? = nil,
+        chargerIsTooWeak: Bool? = nil
     ) {
         self.deviceID = deviceID
         self.machineFingerprint = machineFingerprint
@@ -736,6 +739,7 @@ struct CompanionMacStatus: Codable, Equatable, Identifiable {
         self.remoteWork = remoteWork
         self.operatorSnapshot = operatorSnapshot
         self.systemLoad = systemLoad
+        self.chargerIsTooWeak = chargerIsTooWeak
     }
 
     var id: String { deviceID }
@@ -812,7 +816,8 @@ struct CompanionMacStatus: Codable, Equatable, Identifiable {
             operatorSummary: operatorSummary,
             remoteWork: remoteWork,
             operatorSnapshot: operatorSnapshot,
-            systemLoad: systemLoad
+            systemLoad: systemLoad,
+            chargerIsTooWeak: chargerIsTooWeak
         )
     }
 
@@ -855,7 +860,8 @@ struct CompanionMacStatus: Codable, Equatable, Identifiable {
             operatorSummary: operatorSummary,
             remoteWork: remoteWork,
             operatorSnapshot: operatorSnapshot,
-            systemLoad: systemLoad
+            systemLoad: systemLoad,
+            chargerIsTooWeak: chargerIsTooWeak
         )
     }
 }

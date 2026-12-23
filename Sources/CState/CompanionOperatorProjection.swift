@@ -52,11 +52,11 @@ enum CompanionOperatorProjection {
             totalSessionCount: sessions.count, totalThreadCount: sharingEnabled ? threads.count : 0,
             totalSkillCount: 0, triggersEnabled: triggersEnabled,
             diagnosticsEnabled: false, historyEnabled: historyEnabled)
-        while (try? CompanionJSON.encoder.encode(snapshot).count) ?? Int.max > 400_000 {
-            if !snapshot.threads.isEmpty { snapshot.threads.removeLast() }
-            else if !snapshot.sessions.isEmpty { snapshot.sessions.removeLast() }
-            else { break }
-        }
+        // The size of each part tells how many to drop. To encode the whole snapshot again for each one took seconds.
+        func size<T: Encodable>(_ value: T) -> Int { ((try? CompanionJSON.encoder.encode(value).count) ?? Int.max / 1_000) + 1 }
+        var over = size(snapshot) - 400_000
+        while over > 0, let last = snapshot.threads.popLast() { over -= size(last) }
+        while over > 0, let last = snapshot.sessions.popLast() { over -= size(last) }
         return snapshot
     }
 

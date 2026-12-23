@@ -62,7 +62,7 @@ struct CStateTailscaleRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            CStateDeviceValue(title: "Tailscale", icon: "globe", value: value)
+            CStateDeviceValue(title: "Tailscale", icon: "globe", value: value, tone: peer.map { $0.online ? .green : .grey })
             if let peers {
                 Menu(match == nil ? "Choose" : "Change") {
                     ForEach(peers) { peer in Button(peer.name) { CStateTailscale.setMatch(phone, peer.id); match = peer.id } }
@@ -78,6 +78,8 @@ struct CStateTailscaleRow: View {
         }
     }
 
+    /// The matched phone, once the list has loaded.
+    private var peer: CStateTailscale.Peer? { failed ? nil : peers?.first { $0.id == match } }
     private var value: String {
         if failed { return "Not running on this Mac" }
         guard let peers else { return match == nil ? "Not matched" : "Loading…" }

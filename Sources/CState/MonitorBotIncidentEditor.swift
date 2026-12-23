@@ -24,10 +24,9 @@ struct MonitorBotIncidentDraft: Equatable {
         summary = record.summary ?? ""; pin = record.pin ?? false
         usesSchedule = record.scheduledStart != nil || record.scheduledEnd != nil
     }
-    static func parseDate(_ value: String) -> Date? {
-        let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
-    }
+    private static let exact: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f }()
+    private static let plain = ISO8601DateFormatter()
+    static func parseDate(_ value: String) -> Date? { exact.date(from: value) ?? plain.date(from: value) }
     func publicBody(record: MonitorBotRecord?) -> String {
         guard let record else { return body }
         return body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? record.body : record.body + (record.body.isEmpty ? "" : "\n\n") + body

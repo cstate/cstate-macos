@@ -113,6 +113,10 @@ final class CoolingCoordinator {
     private var aboveAbortCeilingSince: Date?
     private var leaseStartedAt: Date?
 
+    /// Someone looks at the fans now. If not, and cState does not control them, the helper is asked once a minute.
+    var isWatched: () -> Bool = { true }
+    private var lastStatusAt: Date?
+
     var onChange: ((CoolingPresentationSnapshot) -> Void)?
     var onProfileApplicationChange: (() -> Void)?
     var onThermalAbort: ((CoolingAbortReason) -> Void)?
@@ -215,6 +219,7 @@ final class CoolingCoordinator {
         }
         guard !requestInFlight else { return }
         requestInFlight = true
+        lastStatusAt = Date()
         client.status { [weak self] response in
             guard let self else { return }
             self.requestInFlight = false
@@ -235,7 +240,7 @@ final class CoolingCoordinator {
         else {
             if leaseToken != nil {
                 endLease()
-            } else {
+            } else if isWatched() || Date().timeIntervalSince(lastStatusAt ?? .distantPast) >= 60 {
                 refreshStatus()
             }
             return

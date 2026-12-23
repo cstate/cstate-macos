@@ -35,7 +35,8 @@ import SwiftUI
     private var limit = 40
     private var file: URL?
     private var stamp: String?
-    private var checked = Date.distantPast
+    private var checked = Date.distantPast, factsAt = Date.distantPast
+    private let tail = ClaudeTranscript.Tail()
     private var process: Process?
     private var stopped = false
 
@@ -64,18 +65,26 @@ import SwiftUI
 
     func update(_ next: CodexThreadMirror) { if next != thread { thread = next } }
 
+    /// The views that show the chat now.
+    var viewers = 0
+    /// Nobody looks, nothing runs and nothing of the person would get lost.
+    var isIdle: Bool { viewers <= 0 && draft.isEmpty && sending == .no && pending == nil && !summarizing && answeredAt == nil && choice == AgentTurnSettings() }
+
     /// Reads the chat when it changed. Who has it open costs more to find out, so that is asked every 15 seconds, and again right before a message goes out.
+    /// The models and the settings change less often, so they are read once a minute.
     func reload() async {
-        let source = source, limit = limit, known = file, last = stamp, checks = Date().timeIntervalSince(checked) > 15
+        let source = source, limit = limit, known = file, last = stamp, tail = tail
+        let checks = Date().timeIntervalSince(checked) > 15, wantsFacts = Date().timeIntervalSince(factsAt) > 60
         let next = await Task.detached(priority: .userInitiated) { () -> (page: AgentChatPage?, same: Bool, file: URL?, stamp: String?, route: AgentChatRoute?, facts: AgentChatFacts?) in
             let file = checks || known == nil ? source.transcript() : known
             let stamp = file.flatMap(AgentChatSource.stamp).map { "\($0) \(limit)" }
             let same = stamp != nil && stamp == last
-            return (same ? nil : source.read(limit: limit, transcript: file), same, file, stamp, checks ? source.route() : nil, checks ? source.facts() : nil)
+            return (same ? nil : source.read(limit: limit, transcript: file, tail: tail), same, file, stamp, checks ? source.route() : nil, wantsFacts ? source.facts() : nil)
         }.value
         guard !Task.isCancelled else { return }
         file = next.file
         if checks { checked = Date() }
+        if wantsFacts { factsAt = Date() }
         if let route = next.route, route != self.route { self.route = route }
         if let facts = next.facts, facts != self.facts { self.facts = facts }
         guard !next.same else { if !loaded { loaded = true }; return }
@@ -173,6 +182,8 @@ import SwiftUI
     private var chats: [String: AgentChat] = [:]
     func chat(_ thread: CodexThreadMirror) -> AgentChat {
         if let chat = chats[thread.id] { chat.update(thread); return chat }
+        // A long chat takes megabytes. One that is closed and holds nothing of the person goes, and it is read again when it opens.
+        if chats.count >= 6 { chats = chats.filter { !$0.value.isIdle } }
         let chat = AgentChat(thread); chats[thread.id] = chat
         return chat
     }
@@ -299,6 +310,7 @@ struct AgentChatView: View {
     @ObservedObject var viewModel: OperatorViewModel
     /// The column of the chat. It grows with the text, so a line keeps its number of words.
     fileprivate static let width: CGFloat = 680
+    @State private var isSeen = false
     @CSScale private var scale
 
     private var thread: CodexThreadMirror { chat.thread }
@@ -314,11 +326,15 @@ struct AgentChatView: View {
         .onChange(of: viewModel.snapshot.refreshedAt) { _ in
             if let next = viewModel.snapshot.codexThreads.first(where: { $0.id == chat.id }) { chat.update(next) }
         }
-        .task {
-            while !Task.isCancelled {
+        .onAppear { chat.viewers += 1 }
+        .onDisappear { chat.viewers -= 1 }
+        .csMacSeen { isSeen = $0 }
+        // A chat that nobody can see is not read. It reads at once when it comes back.
+        .task(id: isSeen) {
+            while !Task.isCancelled, isSeen || !chat.loaded {
                 await chat.reload()
                 let busy = chat.sending != .no || chat.pending != nil || thread.status == .running
-                try? await Task.sleep(nanoseconds: busy ? 1_500_000_000 : 5_000_000_000)
+                try? await Task.sleep(for: .seconds(busy ? 1.5 : 5), tolerance: .seconds(busy ? 0.15 : 0.5))
             }
         }
     }
@@ -1173,31 +1189,31 @@ private struct AgentWorking: View {
     let source: BoardChatSource
     let step: AgentChatStep?
     let since: Date?
-    @State private var run = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Light: View {
+        @State private var run = false
+        var body: some View {
+            Text("Working").foregroundStyle(.primary).fixedSize().mask {
+                GeometryReader { area in
+                    LinearGradient(colors: [.clear, .black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: area.size.width).offset(x: run ? area.size.width * 1.4 : -area.size.width * 1.4)
+                }
+            }
+            .onAppear { withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) { run = true } }
+            .accessibilityHidden(true)
+        }
+    }
 
     var body: some View {
         HStack(spacing: 8) {
             CSAgentMark(id: source.agentID, size: 16)
-            Text("Working").foregroundStyle(CSColor.secondary).fixedSize()
-                .overlay {
-                    if !reduceMotion {
-                        Text("Working").foregroundStyle(.primary).fixedSize().mask {
-                            GeometryReader { area in
-                                LinearGradient(colors: [.clear, .black, .clear], startPoint: .leading, endPoint: .trailing)
-                                    .frame(width: area.size.width).offset(x: run ? area.size.width * 1.4 : -area.size.width * 1.4)
-                            }
-                        }
-                        .accessibilityHidden(true)
-                    }
-                }
+            Text("Working").foregroundStyle(CSColor.secondary).fixedSize().overlay { CSMacEndless { Light() } }
             if let step { Text(step.title).foregroundStyle(CSColor.secondary).truncationMode(.middle) }
             if let since {
                 TimelineView(.periodic(from: since, by: 1)) { time in Text(agentDuration(time.date.timeIntervalSince(since))).monospacedDigit().foregroundStyle(CSColor.secondary) }.fixedSize()
             }
         }
         .csFont(.callout).lineLimit(1).csHeight(28)
-        .onAppear { withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) { run = true } }
         .accessibilityElement(children: .ignore).accessibilityLabel("\(source.appName) is working")
     }
 }

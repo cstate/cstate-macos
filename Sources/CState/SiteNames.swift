@@ -96,6 +96,7 @@ final class SiteNames: NSObject, ObservableObject, @unchecked Sendable {
         guard loop == nil else { return }
         ask()
         loop = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.ask() }
+        loop?.tolerance = 0.5
     }
     private func ask() {
         if link == nil {

@@ -10,6 +10,9 @@ struct CodexOperatorAdapter: OperatorAdapter {
     let maximumFiles: Int
     let activeFileWindow: TimeInterval
     let tailByteCount: Int
+    typealias Parsed = Result<(session: OperatorSession, events: [OperatorEvent]), Error>
+    /// The sessions of the last refresh. Only the files that changed are read again.
+    var cache: LocalFileCache<Parsed>?
 
     init(
         sessionsDirectory: URL,
@@ -48,7 +51,7 @@ struct CodexOperatorAdapter: OperatorAdapter {
             )
         }
 
-        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isRegularFileKey]
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
         guard let enumerator = FileManager.default.enumerator(
             at: sessionsDirectory,
             includingPropertiesForKeys: Array(keys),
@@ -58,7 +61,7 @@ struct CodexOperatorAdapter: OperatorAdapter {
         }
 
         let cutoff = refreshedAt.addingTimeInterval(-activeFileWindow)
-        let files = enumerator.compactMap { item -> (url: URL, modifiedAt: Date)? in
+        let files = enumerator.compactMap { item -> (url: URL, modifiedAt: Date, size: Int)? in
             guard let url = item as? URL,
                   url.pathExtension == "jsonl",
                   url.lastPathComponent.hasPrefix("rollout-"),
@@ -68,7 +71,7 @@ struct CodexOperatorAdapter: OperatorAdapter {
                   modifiedAt >= cutoff else {
                 return nil
             }
-            return (url, modifiedAt)
+            return (url, modifiedAt, values.fileSize ?? 0)
         }
         .sorted {
             $0.modifiedAt > $1.modifiedAt
@@ -79,7 +82,10 @@ struct CodexOperatorAdapter: OperatorAdapter {
         var events: [OperatorEvent] = []
         var malformedCount = 0
         for file in files {
-            switch parseSession(at: file.url, fallbackDate: file.modifiedAt) {
+            // A log is half a megabyte of JSON, so the objects of one file go before the next one.
+            let read = { autoreleasepool { parseSession(at: file.url, fallbackDate: file.modifiedAt) } }
+            let stamp = LocalFileStamp(modified: file.modifiedAt, size: file.size)
+            switch cache?.value(for: file.url.path, stamp: stamp, read: read) ?? read() {
             case .success(let parsed):
                 sessions.append(parsed.session)
                 events.append(contentsOf: parsed.events)
@@ -87,6 +93,7 @@ struct CodexOperatorAdapter: OperatorAdapter {
                 malformedCount += 1
             }
         }
+        cache?.keep(Set(files.map(\.url.path)))
 
         return OperatorAdapterSnapshot(
             harnessID: harnessID,
@@ -117,7 +124,7 @@ struct CodexOperatorAdapter: OperatorAdapter {
     private func parseSession(
         at url: URL,
         fallbackDate: Date
-    ) -> Result<(session: OperatorSession, events: [OperatorEvent]), Error> {
+    ) -> Parsed {
         guard let data = tailData(at: url) else {
             return .failure(CocoaError(.fileReadUnknown))
         }
@@ -212,12 +219,20 @@ struct CodexOperatorAdapter: OperatorAdapter {
         return 0
     }
 
+    private static let fractional: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+    private static let whole = ISO8601DateFormatter()
+
     private func parseDate(_ value: Any?) -> Date? {
         if let seconds = value as? TimeInterval, seconds > 0 {
             return Date(timeIntervalSince1970: seconds)
         }
         if let text = value as? String {
-            return ISO8601DateFormatter().date(from: text)
+            // Codex writes parts of a second.
+            return Self.fractional.date(from: text) ?? Self.whole.date(from: text)
         }
         return nil
     }

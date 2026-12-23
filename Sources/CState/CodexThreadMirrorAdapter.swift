@@ -6,10 +6,24 @@ import SQLite3
 /// message excerpts stay in memory. Nothing here is written to Operator.sqlite.
 /// CompanionOperatorProjection sends bounded excerpts only after the user
 /// enables private sharing and opens a chat on the companion.
+/// Kept by the coordinator between two refreshes. Only its queue uses it.
+final class CodexMirrorCache {
+    struct Messages {
+        let end: Int64
+        let completedAt: Date?
+        let messages: [CodexThreadMessage]
+    }
+    fileprivate var stamps: [LocalFileStamp?] = []
+    fileprivate var last: CodexMirrorSnapshot?
+    fileprivate var messages: [String: Messages] = [:]
+}
+
 struct CodexThreadMirrorAdapter {
     let stateDatabaseURL: URL
     let historyDatabaseURL: URL
     let maximumThreads: Int
+    /// What the last refresh read. The history can hold many gigabytes, and most chats do not change between two refreshes.
+    var cache: CodexMirrorCache?
 
     init(
         stateDatabaseURL: URL = FileManager.default.homeDirectoryForCurrentUser
@@ -27,6 +41,9 @@ struct CodexThreadMirrorAdapter {
         guard FileManager.default.fileExists(atPath: stateDatabaseURL.path) else {
             return .unavailable
         }
+        // Every write changes the database or its `-wal` file.
+        let stamps = [stateDatabaseURL, historyDatabaseURL].flatMap { [$0, URL(fileURLWithPath: $0.path + "-wal")] }.map(LocalFileStamp.of)
+        if let cache, let last = cache.last, cache.stamps == stamps { return last }
         guard let state = openReadOnly(stateDatabaseURL) else {
             return CodexMirrorSnapshot(isAvailable: false, threads: [], issue: "Codex catalog is unavailable.")
         }
@@ -53,14 +70,28 @@ struct CodexThreadMirrorAdapter {
         defer { sqlite3_finalize(statement) }
         sqlite3_bind_int(statement, 1, Int32(maximumThreads))
 
+        // One statement for all chats, so SQLite does not read the question again for each one.
+        let turns = history.flatMap { prepare(Self.turnQuestion, $0) }, items = history.flatMap { prepare(Self.messageQuestion, $0) }
+        let ends = history.flatMap { prepare("SELECT MAX(rollout_ordinal) FROM thread_items WHERE thread_id = ?;", $0) }
+        defer { for statement in [turns, items, ends] { sqlite3_finalize(statement) } }
+
         var threads: [CodexThreadMirror] = []
+        var kept: [String: CodexMirrorCache.Messages] = [:]
         while sqlite3_step(statement) == SQLITE_ROW {
             let id = text(statement, 0)
             guard !id.isEmpty else { continue }
-            let latestTurn = history.flatMap { self.latestTurn(for: id, database: $0) }
+            let latestTurn = turns.flatMap { self.latestTurn(for: id, statement: $0) }
             let completedAt = latestTurn?.completedAt
             let threadStatus = status(latestTurn?.status, completedAt: completedAt)
-            let messages = history.map { recentMessages(for: id, database: $0) } ?? []
+            // The messages stay the same while the chat has no new item and no turn runs.
+            let end = ends.flatMap { lastItem(of: id, statement: $0) }
+            let messages: [CodexThreadMessage]
+            if threadStatus != .running, let end, let old = cache?.messages[id], old.end == end, old.completedAt == completedAt {
+                messages = old.messages
+            } else {
+                messages = items.map { statement in autoreleasepool { recentMessages(for: id, statement: statement) } } ?? []
+            }
+            if threadStatus != .running, let end { kept[id] = CodexMirrorCache.Messages(end: end, completedAt: completedAt, messages: messages) }
             let recentActivity: CompanionWorkActivity? = threadStatus == .running
                 ? history.flatMap { self.recentActivity(for: id, database: $0) }
                 : nil
@@ -84,20 +115,43 @@ struct CodexThreadMirrorAdapter {
                 recentActivity: recentActivity
             ))
         }
-        return CodexMirrorSnapshot(isAvailable: true, threads: threads, issue: nil)
+        let snapshot = CodexMirrorSnapshot(isAvailable: true, threads: threads, issue: nil)
+        cache?.messages = kept
+        // Without the history, the next refresh tries again.
+        cache?.stamps = stamps
+        cache?.last = history == nil ? nil : snapshot
+        return snapshot
     }
 
-    private func recentMessages(for threadID: String, database: OpaquePointer) -> [CodexThreadMessage] {
-        let sql = """
+    private static let messageQuestion = """
         SELECT item_id, item_type, item_json, created_at_ms
         FROM thread_items
         WHERE thread_id = ? AND item_type IN ('userMessage', 'agentMessage')
         ORDER BY rollout_ordinal DESC LIMIT 4;
         """
+    private static let turnQuestion = """
+        SELECT status, error_json, started_at, completed_at
+        FROM thread_turns
+        WHERE thread_id = ?
+        ORDER BY rollout_ordinal DESC LIMIT 1;
+        """
+
+    private func prepare(_ sql: String, _ database: OpaquePointer) -> OpaquePointer? {
         var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK,
-              let statement else { return [] }
-        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK else { return nil }
+        return statement
+    }
+
+    /// The place of the newest item of a chat. The index holds it, so SQLite reads no item for it.
+    private func lastItem(of threadID: String, statement: OpaquePointer) -> Int64? {
+        sqlite3_reset(statement)
+        bind(statement, 1, threadID)
+        guard sqlite3_step(statement) == SQLITE_ROW, sqlite3_column_type(statement, 0) != SQLITE_NULL else { return nil }
+        return sqlite3_column_int64(statement, 0)
+    }
+
+    private func recentMessages(for threadID: String, statement: OpaquePointer) -> [CodexThreadMessage] {
+        sqlite3_reset(statement)
         bind(statement, 1, threadID)
         var messages: [CodexThreadMessage] = []
         while sqlite3_step(statement) == SQLITE_ROW {
@@ -243,18 +297,9 @@ struct CodexThreadMirrorAdapter {
 
     private func latestTurn(
         for threadID: String,
-        database: OpaquePointer
+        statement: OpaquePointer
     ) -> (status: String?, errorJSON: String?, startedAt: Date?, completedAt: Date?)? {
-        let sql = """
-        SELECT status, error_json, started_at, completed_at
-        FROM thread_turns
-        WHERE thread_id = ?
-        ORDER BY rollout_ordinal DESC LIMIT 1;
-        """
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK,
-              let statement else { return nil }
-        defer { sqlite3_finalize(statement) }
+        sqlite3_reset(statement)
         bind(statement, 1, threadID)
         guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
         return (

@@ -29,7 +29,9 @@ struct FloatingPanelView: View {
         .ignoresSafeArea()
         .onHover { panel.hover($0) }
         .onAppear { model.reloadInbox() }
-        .onChange(of: viewModel.snapshot.refreshedAt) { _ in model.reloadInbox() }
+        // A closed panel keeps its content, and nobody reads it.
+        .onChange(of: viewModel.snapshot.refreshedAt) { _ in if panel.isOpen { model.reloadInbox() } }
+        .onChange(of: panel.isOpen) { isOpen in if isOpen { model.reloadInbox() } }
     }
 
     private func open(_ count: Int) -> some View {
@@ -124,7 +126,7 @@ private struct FloatingPill: View {
         let waiting = count == 0 ? nil : count == 1 ? "1 item in the inbox" : "\(count) items in the inbox"
         HStack(spacing: 8 * scale) {
             CSMacMark(size: 18, isLit: layout.pillDot && (count > 0 || alert != nil))
-            if let text { Text(text).csFont(.body, .semibold).monospacedDigit().foregroundStyle(.white).lineLimit(1).contentTransition(.numericText()) }
+            if let text { Text(text).csFont(.body, .semibold).monospacedDigit().foregroundStyle(.white).lineLimit(1) }
         }
         .padding(.leading, text == nil ? 0 : 10 * scale).padding(.trailing, text == nil ? 0 : 14 * scale)
         .csMinWidth(Self.height).csHeight(Self.height).fixedSize()
@@ -198,11 +200,12 @@ private struct FloatingPrompts: View {
         return [fresh] + list.filter { $0.id != fresh.id }
     }
     private var ordered: [CSPrompt] {
-        switch layout.promptOrder {
-        case .favoritesFirst: prompts.ranked
-        case .favoritesOnly: prompts.ranked.filter(prompts.isFavorite)
+        let ranked = prompts.ranked
+        return switch layout.promptOrder {
+        case .favoritesFirst: ranked
+        case .favoritesOnly: ranked.filter(prompts.isFavorite)
         // The rank keeps the order of prompts with the same count.
-        case .mostUsed: prompts.ranked.enumerated().sorted { (prompts.count($0.element), -$0.offset) > (prompts.count($1.element), -$1.offset) }.map(\.element)
+        case .mostUsed: ranked.enumerated().sorted { (prompts.count($0.element), -$0.offset) > (prompts.count($1.element), -$1.offset) }.map(\.element)
         }
     }
 
@@ -213,7 +216,7 @@ private struct FloatingPrompts: View {
     private var list: some View {
         let all = shown, found = query.isEmpty ? all : all.filter { $0.matches(query) }
         return VStack(alignment: .leading, spacing: 0) {
-            if prompts.ranked.isEmpty {
+            if prompts.isEmpty {
                 CSMacEmpty(icon: "chat-text", title: "No prompts yet", text: "Keep any text you need often. One click here then copies it.") {
                     Button { prompts.startNew() } label: { CSLabel("New prompt", icon: "plus") }.csButton(.primary)
                 }

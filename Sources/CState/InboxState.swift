@@ -110,11 +110,12 @@ enum InboxRules {
 
     static func note(of thread: CodexThreadMirror, kind: InboxKind) -> String { plain(rawNote(of: thread, kind: kind)) }
 
+    private static let marks = [(#"!?\[([^\]]*)\]\([^)]*\)"#, "$1"), (#"(?m)^\s*(#{1,6}|>|[-*+])\s+"#, ""), (#"\*\*|`"#, "")]
+        .compactMap { rule in (try? NSRegularExpression(pattern: rule.0)).map { ($0, rule.1) } }
     /// The words without Markdown marks, on one line.
     static func plain(_ text: String) -> String {
-        var text = text.replacingOccurrences(of: #"!?\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
-        text = text.replacingOccurrences(of: #"(?m)^\s*(#{1,6}|>|[-*+])\s+"#, with: "", options: .regularExpression)
-        text = text.replacingOccurrences(of: #"\*\*|`"#, with: "", options: .regularExpression)
+        var text = text
+        for (mark, plain) in marks { text = mark.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: plain) }
         return text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 

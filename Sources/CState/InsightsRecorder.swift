@@ -70,7 +70,8 @@ final class InsightsRecorder {
 
     let historyStore: HistoryStore?
     let powerProvider: PowerTelemetryProviding
-    var onChange: ((InsightsSnapshot) -> Void)?
+    /// Says only that something changed. Who listens reads the history when it needs it.
+    var onChange: (() -> Void)?
 
     private(set) var latestReading: EnergyReading?
     private(set) var liveReadings: [EnergyReading] = []
@@ -334,6 +335,6 @@ final class InsightsRecorder {
     }
 
     private func publish() {
-        onChange?(snapshot(for: .live))
+        onChange?()
     }
 }

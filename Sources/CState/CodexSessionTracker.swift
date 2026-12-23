@@ -1,9 +1,47 @@
 import Foundation
 
+/// The date and the size of a file. While both stay, the content is the same.
+struct LocalFileStamp: Equatable {
+    let modified: Date
+    let size: Int
+    static func of(_ url: URL) -> LocalFileStamp? {
+        var url = url
+        url.removeAllCachedResourceValues()
+        guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]) else { return nil }
+        return LocalFileStamp(modified: values.contentModificationDate ?? .distantPast, size: values.fileSize ?? 0)
+    }
+}
+
+/// What the last reading of each file gave. A file that did not change is not read again.
+final class LocalFileCache<Value> {
+    private let lock = NSLock()
+    private var known: [String: (stamp: LocalFileStamp, value: Value)] = [:]
+
+    func value(for path: String, stamp: LocalFileStamp, read: () -> Value) -> Value {
+        lock.lock()
+        let old = known[path]
+        lock.unlock()
+        if let old, old.stamp == stamp { return old.value }
+        let value = read()
+        lock.lock()
+        known[path] = (stamp, value)
+        lock.unlock()
+        return value
+    }
+
+    /// Drops the files that no longer count.
+    func keep(_ paths: Set<String>) {
+        lock.lock()
+        defer { lock.unlock() }
+        if known.count > paths.count { known = known.filter { paths.contains($0.key) } }
+    }
+}
+
 struct CodexSessionTracker {
-    private static let taskStartedMarker = "\"type\":\"task_started\""
-    private static let taskCompleteMarker = "\"type\":\"task_complete\""
-    private static let turnAbortedMarker = "\"type\":\"turn_aborted\""
+    private static let taskStartedMarker = Data("\"type\":\"task_started\"".utf8)
+    private static let taskCompleteMarker = Data("\"type\":\"task_complete\"".utf8)
+    private static let turnAbortedMarker = Data("\"type\":\"turn_aborted\"".utf8)
+    private let answers = LocalFileCache<Bool>()
 
     let sessionsDirectory: URL
     let activeFileWindow: TimeInterval
@@ -38,6 +76,7 @@ struct CodexSessionTracker {
 
         let resourceKeys: Set<URLResourceKey> = [
             .contentModificationDateKey,
+            .fileSizeKey,
             .isRegularFileKey
         ]
         guard let enumerator = fileManager.enumerator(
@@ -50,6 +89,7 @@ struct CodexSessionTracker {
 
         let cutoff = now().addingTimeInterval(-activeFileWindow)
         var activeCount = 0
+        var recent: Set<String> = []
 
         for case let fileURL as URL in enumerator {
             guard fileURL.pathExtension == "jsonl",
@@ -61,10 +101,13 @@ struct CodexSessionTracker {
                 continue
             }
 
-            if isTaskActive(in: fileURL) {
+            recent.insert(fileURL.path)
+            let stamp = LocalFileStamp(modified: modificationDate, size: values.fileSize ?? 0)
+            if answers.value(for: fileURL.path, stamp: stamp, read: { autoreleasepool { isTaskActive(in: fileURL) } }) {
                 activeCount += 1
             }
         }
+        answers.keep(recent)
 
         return activeCount
     }
@@ -87,7 +130,7 @@ struct CodexSessionTracker {
             return false
         }
 
-        let tail = String(decoding: tailData, as: UTF8.self)
+        let tail = tailData
         let lastStarted = tail.range(
             of: Self.taskStartedMarker,
             options: .backwards

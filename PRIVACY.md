@@ -22,7 +22,13 @@ The Devices → This Mac disk readout uses the local volume's name, total capaci
 
 The Storage page starts a scan only when you click **Scan**. It reads the names, sizes and dates of files and folders, never what is in them. To count earlier agent chats for each code project, it reads the folder that each chat of Claude Code, Codex and OpenCode belongs to. The result stays in memory and goes away when you quit cState. When you choose **Ask**, cState starts your agent with a list of folder names, sizes and the places of those chats. The agent reads the chats and sends what it needs to its provider under your account with it.
 
-This Mac shows how fast the Mac sends and receives data. cState counts the bytes of the network connections of the Mac. It does not see apps, sites or content, and it saves nothing.
+This Mac shows how fast the Mac sends and receives data. cState counts the bytes of the network connections of the Mac. The tile does not see apps, companies or content, and it saves nothing.
+
+The Network page also counts the bytes of each app and shows the companies on the other side. It reads this from macOS, and only while the page is open. A list inside cState gives the company for an address, so no address leaves this Mac. cState never sees what is in the traffic. It forgets the list when you leave the page. When you hide an app, cState saves the name of that app on this Mac until you show it again.
+
+**Daily totals** are off until you turn them on. They keep the app, the day and two numbers on this Mac, for 7 or 30 days, and cState then counts while the page is closed too. They hold no company, address or site. When you turn them off, or turn off the network readings, cState deletes them.
+
+**Show site names** is off until you turn it on. It exists only in the direct version, and only in copies that Apple allows to install the extension. You allow the extension in System Settings. It reads the site name at the start of each connection, keeps the names in memory for one hour, writes nothing down and stops no connection.
 
 You can turn off the network and storage readings. Right-click the **Network** or **Storage** tile, or open **Settings → Data**. cState then stops reading and drops what it has in memory.
 
@@ -71,6 +77,10 @@ The list of your skills asks skills.sh for the audits of the skills that `npx sk
 The Mac app can send device problems to your own cState Monitor server. This is off by default. The switch is **Send problems to Monitor**, under **Devices → Alerts**. When it is on, this Mac sends an alert when a problem starts and another when it ends: an iPhone or iPad has a low battery, the disk of this Mac is almost full, or this Mac is too hot. While the switch is on, cState reads the disk space and the heat state of this Mac every minute.
 
 An alert has the name of the device, an ID that keeps two devices with the same name apart, the problem and its value, such as 18% or 95 °C. It goes straight from this device to the server that you chose, not through cState Cloud. The server posts it to the chat channels and webhooks that you set up there, such as Slack or Discord. Their own privacy policies apply. When you turn the switch off, nothing more is sent.
+
+## Alerts from scripts and servers
+
+You can let your own scripts, servers and agents send alerts to your cState inbox. cState Cloud stores the title, text and link of an alert encrypted, and deletes the alert 30 days after its last update. cState can technically read this data. It uses the data only to deliver the alert to you and the members of the workspace it was sent to. Apple's push service carries the notification to your devices. An alert that you send to your own cState Monitor server without cState Cloud stays on that server and in this app. Do not put passwords in an alert.
 
 ## External links
 

@@ -229,7 +229,7 @@ final class LidClosedSleepController {
         timer?.cancel()
         let timer = DispatchSource.makeTimerSource(queue: worker)
         timer.schedule(deadline: .now() + PowerHelperConstants.heartbeatInterval,
-                       repeating: PowerHelperConstants.heartbeatInterval)
+                       repeating: PowerHelperConstants.heartbeatInterval, leeway: .milliseconds(500))
         timer.setEventHandler { [weak self] in
             guard let self, let token = self.token else { return }
             do { try self.client.renew(token) }

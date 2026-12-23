@@ -33,7 +33,7 @@ struct CStateDeviceMetric: View {
                         Text(warning).cStateFont(.callout, weight: .medium).fixedSize(horizontal: false, vertical: true)
                     }.foregroundStyle(color)
                 }
-                CSMacCount(value).cStateFont(.body, weight: .semibold).foregroundStyle(color).fixedSize()
+                Text(value).monospacedDigit().cStateFont(.body, weight: .semibold).foregroundStyle(color).fixedSize()
             }
             if let detail {
                 Text(detail).cStateFont(.callout).foregroundStyle(CStatePalette.secondary)
@@ -60,12 +60,14 @@ struct CStateDeviceValue: View {
     let title: String
     let icon: String
     let value: String
+    /// The value is a live state: a dot in this color leads it.
+    var tone: CSTone? = nil
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             CStatePhosphorIcon(name: icon).foregroundStyle(CStatePalette.secondary)
             Text(title).cStateFont(.body).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 12)
-            Text(value).cStateFont(.body).foregroundStyle(CStatePalette.secondary)
+            CSStateText(text: value, tone: tone).cStateFont(.body).foregroundStyle(CStatePalette.secondary)
                 .multilineTextAlignment(.trailing).textSelection(.enabled)
         }.padding(.vertical, 9).contentShape(Rectangle()).accessibilityElement(children: .combine)
         .contextMenu { Button("Copy") { CSClipboard.copy("\(title): \(value)") } }

@@ -46,7 +46,7 @@ final class MacModelView: SCNView {
         look = .init(isLaptop: isLaptop)
         super.init(frame: .zero, options: nil)
         let scene = SCNScene(); self.scene = scene
-        backgroundColor = .clear; antialiasingMode = .multisampling4X
+        backgroundColor = .clear; antialiasingMode = .multisampling2X
         setAccessibilityElement(false)
         scene.rootNode.addChildNode(turntable)
         isLaptop ? buildLaptop() : buildBox()
@@ -129,7 +129,8 @@ final class MacModelView: SCNView {
     private func wake() {
         guard look.isLaptop, opened, window != nil, ticker == nil else { return }
         lastTick = CACurrentMediaTime()
-        let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+        // The picture on the screen is small, so 30 pictures a second look the same as 60.
+        let timer = Timer(timeInterval: 1 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         RunLoop.main.add(timer, forMode: .common); ticker = timer
         tick()
     }
@@ -187,7 +188,7 @@ final class MacModelView: SCNView {
         minute?.invalidate(); minute = nil
         guard window != nil else { ticker?.invalidate(); ticker = nil; leaving?.cancel(); return }
         if look.isLaptop {
-            let timer = Timer(timeInterval: 10, repeats: true) { [weak self] _ in MainActor.assumeIsolated { if let self, self.desk.readClock() { self.wake() } } }
+            let timer = Timer(timeInterval: 10, repeats: true) { [weak self] _ in MainActor.assumeIsolated { if let self, self.window?.occlusionState.contains(.visible) == true, self.desk.readClock() { self.wake() } } }
             timer.tolerance = 5; RunLoop.main.add(timer, forMode: .common); minute = timer
         }
         guard !opened else { return wake() }
@@ -268,11 +269,14 @@ final class MacModelView: SCNView {
         if desk.click(at) == .keepAwake { toggle() }
         come(); wake()
     }
+    private var wasOnScreen = false
     override func mouseMoved(with event: NSEvent) {
         leaving?.cancel(); leaving = nil
         let at = place(convert(event.locationInWindow, from: nil))
         (at.map(desk.isButton) == true ? NSCursor.pointingHand : at == nil ? .openHand : .arrow).set()
-        desk.hover(at); wake()
+        // Only a pointer on the small screen moves something there.
+        if at != nil || wasOnScreen { desk.hover(at); wake() }
+        wasOnScreen = at != nil
         // A pointer that only passes does not bring the Mac nearer.
         if at == nil { coming?.cancel(); coming = nil }
         else if !isNear, coming == nil {

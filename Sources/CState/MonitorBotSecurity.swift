@@ -372,6 +372,8 @@ struct SecurityFinding: Decodable, Equatable, Identifiable {
     var assetName: String?
     var detail: String?
     var exploited = false
+    /// The threat that this finding is a part of. Only the detail has it.
+    var threatID: String?, threatTitle: String?
     /// True for a finding about the software of a server.
     var hasServerPackage = false
     // Detail
@@ -391,6 +393,7 @@ struct SecurityFinding: Decodable, Equatable, Identifiable {
         firstSeen = c.value("first_seen", ""); lastSeen = c.value("last_seen", "")
         fixPR = c.optional("fix_pr")
         let asset: CSJSON? = c.optional("asset"); assetName = asset?["name"].string; detail = c.optional("detail"); exploited = c.value("exploited", false)
+        let threat: CSJSON? = c.optional("threat"); threatID = threat?["id"].string; threatTitle = threat?["title"].string
         let package: CSJSON? = c.optional("package"); hasServerPackage = package?["name"].string != nil
         excerpt = c.value("excerpt", [SecurityExcerptLine]()); trace = c.value("trace", [SecurityTraceStep]())
         source = c.optional("source"); sink = c.optional("sink"); exploit = c.optional("exploit"); fix = c.optional("fix"); verifierNote = c.optional("verifier_note")

@@ -23,8 +23,8 @@ final class InsightsViewModel: ObservableObject {
     func appeared() {
         viewers += 1
         refresh()
-        recorder.onChange = { [weak self] new in
-            guard let self, new.historyEnabled != self.snapshot.historyEnabled || Date().timeIntervalSince(self.readAt) >= 30 else { return }
+        recorder.onChange = { [weak self] in
+            guard let self, self.recorder.historyEnabled != self.snapshot.historyEnabled || self.isSeen && Date().timeIntervalSince(self.readAt) >= 30 else { return }
             self.refresh()
         }
     }
@@ -32,6 +32,8 @@ final class InsightsViewModel: ObservableObject {
         viewers -= 1
         if viewers <= 0 { recorder.onChange = nil }
     }
+    /// The window of the page is on the screen. A page that comes back reads what it missed.
+    var isSeen = false { didSet { if isSeen, !oldValue, Date().timeIntervalSince(readAt) >= 30 { refresh() } } }
     func refresh() { snapshot = recorder.snapshot(for: range); readAt = Date() }
     func setHistoryEnabled(_ enabled: Bool) { recorder.setHistoryEnabled(enabled); refresh() }
     func deleteHistory() { try? recorder.deleteHistory(); refresh() }
@@ -98,6 +100,7 @@ private struct HistoryCard<Content: View>: View {
             HistoryKeeping(model: model)
         }
         .padding(16).background(CSMac.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .csMacSeen { model.isSeen = $0 }
         .onAppear { model.appeared() }.onDisappear { model.left() }
     }
 }
@@ -120,10 +123,17 @@ private struct HistoryNothing: View {
 struct EnergyHistory: View {
     @ObservedObject var model: InsightsViewModel
     @State private var seen: Int?
+    @State private var kept = Kept()
+    /// The bars of one reading. A month has 8,640 parts, and the pointer over the chart draws it again and again.
+    private final class Kept { var at: Date?, range: InsightsRange?, bars: [Bar] = [] }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Bar { let start: Date, end: Date; var kilowattHours = 0.0 }
     private var bars: [Bar] {
+        if kept.at != model.snapshot.updatedAt || kept.range != model.range { kept.bars = made; kept.at = model.snapshot.updatedAt; kept.range = model.range }
+        return kept.bars
+    }
+    private var made: [Bar] {
         let calendar = Calendar.current, isDay = model.range == .day, unit: Calendar.Component = isDay ? .hour : .day
         let count = isDay ? 24 : Int(model.range.duration / 86_400)
         guard let last = calendar.dateInterval(of: unit, for: model.snapshot.updatedAt)?.start else { return [] }
@@ -201,7 +211,13 @@ struct AgentHistory: View {
     private var end: Date { model.snapshot.updatedAt }
     private var start: Date { end.addingTimeInterval(-model.range.duration) }
 
+    @State private var kept = Kept()
+    private final class Kept { var at: Date?, range: InsightsRange?, lanes: [Lane] = [] }
     private var lanes: [Lane] {
+        if kept.at != model.snapshot.updatedAt || kept.range != model.range { kept.lanes = made; kept.at = model.snapshot.updatedAt; kept.range = model.range }
+        return kept.lanes
+    }
+    private var made: [Lane] {
         let spans = model.snapshot.activities.filter { $0.effectiveEnd > start && $0.startedAt < end }
         return Dictionary(grouping: spans, by: \.agentID).map { id, spans in
             Lane(id: id, name: spans[0].agentName, spans: spans, seconds: Self.covered(spans, start, end))

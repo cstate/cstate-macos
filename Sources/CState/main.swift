@@ -17,6 +17,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let aiMenu=NSMenu(title:"AI")
     private let promptsMenu=NSMenu(title:"Prompts")
     private var promptFlash:DispatchWorkItem?
+    /// The items of a closed menu stay as they are. They get their text and images just before the menu opens, and while it is open.
+    private var menuIsOpen=false
+    /// What the menu bar shows now. macOS draws the menu bar again for each change of the button, also when the change is none.
+    private struct StatusButtonLook:Equatable {
+        let isVisible:Bool,appearance:StatusBarAppearance,indicator:StatusBarIndicator,symbol:String,title:String,toolTip:String
+    }
+    private var statusButtonLook:StatusButtonLook?
+    private var lidPowerReading:EnergyReading?
+    private lazy var machineFingerprint=CompanionMachineFingerprint.current()
+    private var operatorSnapshotCache:(key:String,snapshot:CompanionOperatorSnapshot)?
     private var menuUpdateQueued=false,statusMenuNeedsUpdate=false,promptsMenuNeedsUpdate=false
     private let networkItem=NSMenuItem(title:"Monitoring",action:nil,keyEquivalent:"")
     private let personalItem=NSMenuItem(title:"My status",action:nil,keyEquivalent:"")
@@ -200,6 +210,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let insightsRecorder = InsightsRecorder()
     private lazy var insightsModel = InsightsViewModel(recorder: insightsRecorder)
     private var monitorBotWindowController:MonitorBotWindowController?
+    /// Where the main window was before it left the memory.
+    private var monitorBotWindowFrame:NSRect?
     private let floatingPanelItem=NSMenuItem(title:"Floating Panel",action:nil,keyEquivalent:"")
     private var floatingPanelObservation:AnyCancellable?
     private var sharedOperatorViewModel:OperatorViewModel?
@@ -406,6 +418,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if CommandLine.arguments.contains("--show-window") {DispatchQueue.main.async { [weak self] in self?.showMonitorBot() }}
 #endif
         CStatePhoneWatch.shared.start(iCloud: companionBridgeEnabled)
+        CStateChargerWatch.shared.start()
+        CSMacPageAlerts.shared.start()
         if CommandLine.arguments.contains("--monitoring") || CommandLine.arguments.contains("--monitorbot") {DispatchQueue.main.async { [weak self] in self?.showMonitorBot() }}
     }
 
@@ -770,6 +784,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .withSymbolConfiguration(StatusBarAppearance().iconScale.symbolConfiguration)
         check?.isTemplate=true
         statusItem.button?.image=check
+        statusButtonLook=nil
         let restore=DispatchWorkItem{[weak self] in self?.updatePresentation()}
         promptFlash=restore
         DispatchQueue.main.asyncAfter(deadline:.now()+1.2,execute:restore)
@@ -793,7 +808,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let item=NSMenuItem(title:title,action:nil,keyEquivalent:"");item.isEnabled=false;return item
     }
     private func refreshMonitoring() {
-        guard monitoringModel.selected != nil,!monitoringModel.busy,lastMenuRefreshAttempt.map({Date().timeIntervalSince($0)>=30}) ?? true else{return}
+        // The summary calls a status old after 90 seconds. A closed menu needs a new one each minute, and an open one now.
+        let age = menuIsOpen ? 15.0 : monitoringModel.refreshError == nil ? 58 : 118
+        guard monitoringModel.selected != nil,!monitoringModel.busy,lastMenuRefreshAttempt.map({Date().timeIntervalSince($0)>=age}) ?? true else{return}
+        // The window asks too while it is open.
+        if let last=monitoringModel.lastRefreshed,(0..<age-10).contains(Date().timeIntervalSince(last)) {return}
         lastMenuRefreshAttempt=Date()
         Task {await monitoringModel.refresh()}
     }
@@ -805,7 +824,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DispatchQueue.main.async {[weak self] in
             guard let self else{return}
             self.menuUpdateQueued=false
-            if self.promptsMenuNeedsUpdate {self.promptsMenuNeedsUpdate=false;self.buildPromptsMenu()}
+            // A closed prompt menu is built when the menu opens.
+            if self.promptsMenuNeedsUpdate {self.promptsMenuNeedsUpdate=false;if self.menuIsOpen {self.buildPromptsMenu()}}
             if self.statusMenuNeedsUpdate {self.statusMenuNeedsUpdate=false;self.updateStatusMenu()}
         }
     }
@@ -836,6 +856,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
     }
     private func updateStatusMenu() {
+        guard menuIsOpen else{updatePresentation();return}
         let summary=menuSummary
         let attentionMenu=NSMenu(),networkMenu=NSMenu(),personalMenu=NSMenu()
         defer {
@@ -1166,7 +1187,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// The last moment to change the items before macOS measures the menu.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === self.menu, !menuIsOpen else { return }
+        menuIsOpen = true
+        updateMenuItems()
+        menuIsOpen = false
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        if menu === self.menu { menuIsOpen = false }
+    }
+
+    private func updateMenuItems() {
+        updateStatusMenu()
+        updateAgentPresentation()
+        updateDisplayPresentation()
+        updateSettingsPresentation()
+#if !APP_STORE
+        updateCoolingPresentation()
+#endif
+    }
+
     func menuWillOpen(_ menu: NSMenu) {
+        guard menu === self.menu else { return }
+        menuIsOpen = true
         // The prompt list is built before the menu opens, so Command-1 to Command-9 work at once.
         buildPromptsMenu()
         Task { await CSPromptStore.shared.refresh() }
@@ -1175,6 +1220,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             displaySleepOverride = false
             _ = reconcilePowerAssertion()
         }
+#if !APP_STORE
+        coolingCoordinator.refreshStatus()
+#endif
         refreshState()
     }
 
@@ -1201,7 +1249,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         operatorRefreshInFlight = true
         let coordinator = operatorCoordinator
         agentScanQueue.async { [weak self] in
-            let result = coordinator.refresh()
+            let result = coordinator.refresh(force: force)
             DispatchQueue.main.async { [weak self] in
                 self?.operatorRefreshInFlight = false
                 self?.lastOperatorRefreshAt = result.refreshedAt
@@ -1234,6 +1282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let latestAgents else { return }
 
         let previousAgents = detectedAgents
+        let agentsChanged = previousAgents != latestAgents
         let previousAgentCount = previousAgents.count
         detectedAgents = latestAgents
         lastAgentScanAt = Date()
@@ -1266,7 +1315,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateQueuedAgentFinishAction(previousAgentCount: previousAgentCount)
         reconcileAndUpdatePresentation()
         if companionBridgeEnabled {
-            companionBridge.synchronize()
+            // The bridge has its own timer for the rest.
+            if agentsChanged { companionBridge.publishStatusChange() } else { companionBridge.synchronize() }
         }
     }
 
@@ -1305,10 +1355,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             "unknown"
         }
 
-        return CompanionMacStatus(
+        var status = CompanionMacStatus(
             deviceID: companionBridge.deviceID,
-            machineFingerprint: CompanionMachineFingerprint.current(),
-            displayName: Host.current().localizedName ?? "This Mac",
+            machineFingerprint: machineFingerprint,
+            displayName: MacName.current ?? "This Mac",
             build: AppLinks.currentVersionTitle,
             lastSeen: Date(),
             uptimeSeconds: ProcessInfo.processInfo.systemUptime,
@@ -1363,17 +1413,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             operatorSnapshot: companionOperatorSnapshot(),
             systemLoad: systemLoadSampler.sample()
         )
+        status.chargerIsTooWeak = CStateChargerWatch.shared.isDraining
+        return status
     }
 
+    /// It holds up to 180 chats, so it is made again only when a refresh, a move or a setting changed it.
     private func companionOperatorSnapshot() -> CompanionOperatorSnapshot {
-        CompanionOperatorProjection.make(
+        let sharing = UserDefaults.standard.bool(forKey: CompanionOperatorProjection.sharingKey)
+        let triggers = agentTriggerConfiguration.isEnabled, history = insightsRecorder.historyEnabled
+        let key = "\(operatorCoordinator.revision) \(lastOperatorRefreshResult?.refreshedAt.timeIntervalSince1970 ?? 0) \(sharing) \(triggers) \(history)"
+        if let operatorSnapshotCache, operatorSnapshotCache.key == key { return operatorSnapshotCache.snapshot }
+        let snapshot = CompanionOperatorProjection.make(
             sessions: operatorCoordinator.sessions(), threads: lastOperatorRefreshResult?.boardThreads ?? [],
             sources: lastOperatorRefreshResult?.adapters ?? [],
             workflowLanes: operatorCoordinator.threadWorkflowLanes(),
-            sharingEnabled: UserDefaults.standard.bool(forKey: CompanionOperatorProjection.sharingKey),
-            triggersEnabled: agentTriggerConfiguration.isEnabled,
-            historyEnabled: insightsRecorder.historyEnabled
+            sharingEnabled: sharing,
+            triggersEnabled: triggers,
+            historyEnabled: history
         )
+        operatorSnapshotCache = (key, snapshot)
+        return snapshot
     }
 
     private var operatorAlertCodes: [String] {
@@ -1700,7 +1759,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 #if APP_STORE
         return .allowed
 #else
-        return lidClosedSafetyConfiguration.decision(for: IOKitPowerTelemetryProvider().read())
+        // One pass over the menu asks many times, so one reading stands for a second.
+        let now = Date(), reading: EnergyReading
+        if let old = lidPowerReading, (0..<1).contains(now.timeIntervalSince(old.recordedAt)) { reading = old }
+        else { reading = IOKitPowerTelemetryProvider().read(at: now, watts: false); lidPowerReading = reading }
+        return lidClosedSafetyConfiguration.decision(for: reading)
 #endif
     }
 
@@ -1848,14 +1911,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func updatePresentation() {
-        let presentation = awakePresentation
-
-        statusItem.isVisible=UserDefaults.standard.bool(forKey:CStatePreferenceKey.showsMenuBarIcon)
+    private func updateStatusButton() {
         let appearance = StatusBarAppearance()
         let summary=menuSummary
         let statusIndicator:StatusBarIndicator = summary.hasAttention ? .attention : summary.isUncertain ? .statusUnknown : summary.onCall ? .onCall : .idle
         let adaptiveSymbol = summary.hasAttention ? "exclamationmark.circle.fill" : summary.isUncertain ? "questionmark.circle" : "waveform.path.ecg"
+        let look=StatusButtonLook(isVisible:UserDefaults.standard.bool(forKey:CStatePreferenceKey.showsMenuBarIcon),appearance:appearance,indicator:statusIndicator,symbol:adaptiveSymbol,title:summary.title,
+            toolTip:"cState · "+summary.title+"\n"+summary.connectionTitle+" · "+summary.personalTitle)
+        guard look != statusButtonLook else{return}
+        statusButtonLook=look
+        if statusItem.isVisible != look.isVisible {statusItem.isVisible=look.isVisible}
         let statusImage: NSImage?
         switch appearance.iconKind {
         case .logo, .logoColor:
@@ -1878,8 +1943,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.image = statusImage
         statusItem.button?.imagePosition = .imageLeft
         statusItem.button?.attributedTitle = appearance.dotTitle(for: statusIndicator)
-        statusItem.button?.toolTip="cState · "+summary.title+"\n"+summary.connectionTitle+" · "+summary.personalTitle
+        statusItem.button?.toolTip=look.toolTip
+    }
 
+    private func updatePresentation() {
+        updateStatusButton()
+        guard menuIsOpen else { return }
+        let presentation = awakePresentation
         stateItem.title = presentation.stateTitle
         stateItem.image = NSImage(
             systemSymbolName: presentation.symbolName,
@@ -2057,6 +2127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateAgentPresentation() {
+        guard menuIsOpen else { return }
         // The rows change only when their text does, so an open menu keeps its highlight.
         let agentTitles = detectedAgents.count > 1 ? detectedAgents.map(agentTitle) : []
         let agentRowsAreCurrent = agentItems.map(\.title) == agentTitles
@@ -2128,6 +2199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateDisplayPresentation() {
+        guard menuIsOpen else { return }
 #if APP_STORE
         if wakeDisplayWhenAgentsFinish {
             sleepUntilAgentsFinishItem.title = "Cancel Wake When Codex Finishes"
@@ -2181,6 +2253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateSettingsPresentation() {
+        guard menuIsOpen else { return }
         let defaults = UserDefaults.standard
         automaticAgentAwakeItem.state = automaticAgentAwakeEnabled ? .on : .off
         keepDisplayAwakeItem.state = shouldKeepDisplayAwake ? .on : .off
@@ -2230,10 +2303,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             title = "iCloud Companion · Needs attention"
             symbol = "exclamationmark.icloud"
         }
-        companionStatusItem.title = title
-        companionStatusItem.toolTip = diagnostics.lastError
+        let toolTip = diagnostics.lastError
             ?? diagnostics.lastWarning
             ?? "CloudKit sync is pull-based while this Mac is awake."
+        // The bridge reports each poll. Only a new state needs a new title and image.
+        guard companionStatusItem.title != title || companionStatusItem.toolTip != toolTip else { return }
+        companionStatusItem.title = title
+        companionStatusItem.toolTip = toolTip
         companionStatusItem.image = NSImage(
             systemSymbolName: symbol,
             accessibilityDescription: title
@@ -2493,7 +2569,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleFloatingPanel(){CStateFloatingPanel.shared.toggle()}
 
     @objc private func showMonitorBot(){
-        if monitorBotWindowController==nil {monitorBotWindowController=MonitorBotWindowController(model:monitoringModel,local:localWorkspaceModel)}
+        if monitorBotWindowController==nil {
+            let controller=MonitorBotWindowController(model:monitoringModel,local:localWorkspaceModel)
+            if let monitorBotWindowFrame {controller.window?.setFrame(monitorBotWindowFrame,display:false)}
+            controller.whenUnused{[weak self] frame in self?.monitorBotWindowFrame=frame;self?.monitorBotWindowController=nil}
+            monitorBotWindowController=controller
+        }
         monitorBotWindowController?.show()
     }
 
@@ -2610,7 +2691,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         @unknown default: "unknown"
         }
         return OperatorMachineSnapshot(
-                name: Host.current().localizedName ?? "This Mac",
+                name: MacName.current ?? "This Mac",
                 batteryPercent: reading.batteryPercent,
                 powerSource: reading.source.title,
                 estimatedWatts: reading.watts,
@@ -3149,6 +3230,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func configureCoolingCoordinator() {
+        // The menu, the pages of this Mac and the floating panel show the fans.
+        coolingCoordinator.isWatched = { [weak self] in self?.menuIsOpen == true || CSMacStats.shared.isLive }
         coolingCoordinator.onChange = { [weak self] presentation in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -3183,6 +3266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateCoolingPresentation() {
+        guard menuIsOpen else { return }
         let presentation = coolingCoordinator.presentation
         let profile = presentation.selectedProfile
 

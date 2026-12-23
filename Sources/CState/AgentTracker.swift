@@ -27,20 +27,14 @@ struct AgentDefinition: Hashable {
             return true
         }
 
-        let markerLaunchers: Set<String> = [
-            "agent",
-            "bun",
-            "deno",
-            "node",
-            "python",
-            "python3"
-        ]
-        guard markerLaunchers.contains(executableName.lowercased()) else {
+        guard Self.markerLaunchers.contains(executableName.lowercased()) else {
             return false
         }
 
         return commandMarkers.contains(where: normalizedCommand.contains)
     }
+
+    private static let markerLaunchers: Set<String> = ["agent", "bun", "deno", "node", "python", "python3"]
 
     static func executableName(in commandLine: String) -> String? {
         if let marker = commandLine.range(
@@ -77,6 +71,87 @@ private final class AgentMatchCache {
         change(&known)
     }
 }
+
+#if !APP_STORE
+/// The processes of this Mac and the agent that each one belongs to. The list comes from the kernel in one call.
+/// The command of a process is read when the process is new, so a scan does not start `ps` and read every command again.
+private final class AgentProcessWatch {
+    private struct Known { let start: Int64, name: (UInt64, UInt64); var reads: Int; var match: Int? }
+    private let lock = NSLock()
+    private var known: [pid_t: Known] = [:]
+    private lazy var buffer: [UInt8] = {
+        var size: Int32 = 0, length = MemoryLayout<Int32>.size
+        let isKnown = sysctlbyname("kern.argmax", &size, &length, nil, 0) == 0
+        return [UInt8](repeating: 0, count: isKnown && size > 0 ? Int(size) : 1_048_576)
+    }()
+
+    /// The number of processes for each agent. Nil when macOS gives no list.
+    func counts(_ total: Int, excluding own: pid_t, match: (String) -> Int?) -> [Int]? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let list = Self.list() else { return nil }
+        var counts = [Int](repeating: 0, count: total), now: [pid_t: Known] = [:]
+        now.reserveCapacity(list.count)
+        for var process in list {
+            let pid = process.kp_proc.p_pid
+            guard pid > 0, pid != own else { continue }
+            let time = process.kp_proc.p_un.__p_starttime
+            let start = Int64(time.tv_sec) * 1_000_000 + Int64(time.tv_usec)
+            let name = withUnsafeBytes(of: &process.kp_proc.p_comm) { ($0.loadUnaligned(as: UInt64.self), $0.loadUnaligned(fromByteOffset: 8, as: UInt64.self)) }
+            var entry: Known
+            // A process can become another program under the same number. Then its name changes. A new one is read twice,
+            // because a launcher can still be on its way to the real program.
+            if let old = known[pid], old.start == start, old.name == name {
+                entry = old
+                if old.reads < 2 { entry.reads += 1; entry.match = command(of: pid).flatMap { match("\(pid) \($0)") } }
+            } else {
+                entry = Known(start: start, name: name, reads: 1, match: command(of: pid).flatMap { match("\(pid) \($0)") })
+            }
+            now[pid] = entry
+            if let match = entry.match { counts[match] += 1 }
+        }
+        known = now
+        return counts
+    }
+
+    private static func list() -> [kinfo_proc]? {
+        var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL]
+        for _ in 0..<3 {
+            var length = 0
+            guard sysctl(&name, 3, nil, &length, nil, 0) == 0 else { return nil }
+            let room = length / MemoryLayout<kinfo_proc>.stride + 32
+            var list = [kinfo_proc](repeating: kinfo_proc(), count: room)
+            length = room * MemoryLayout<kinfo_proc>.stride
+            // More processes can start between the two calls.
+            guard sysctl(&name, 3, &list, &length, nil, 0) == 0 else { if errno == ENOMEM { continue }; return nil }
+            return Array(list.prefix(length / MemoryLayout<kinfo_proc>.stride))
+        }
+        return nil
+    }
+
+    /// The command with its arguments. macOS gives them only for the processes of this person, so others have only their path.
+    private func command(of pid: pid_t) -> String? {
+        var name: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid], length = buffer.count
+        if sysctl(&name, 3, &buffer, &length, nil, 0) == 0, length > 4 {
+            let count = buffer.withUnsafeBytes { Int($0.loadUnaligned(as: Int32.self)) }
+            // The path of the program comes first, then zeros, then each argument with a zero after it.
+            var at = 4
+            while at < length, buffer[at] != 0 { at += 1 }
+            while at < length, buffer[at] == 0 { at += 1 }
+            var parts: [String] = []
+            while at < length, parts.count < count {
+                let from = at
+                while at < length, buffer[at] != 0 { at += 1 }
+                parts.append(String(decoding: buffer[from..<at], as: UTF8.self))
+                at += 1
+            }
+            if !parts.isEmpty { return parts.joined(separator: " ") }
+        }
+        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        return proc_pidpath(pid, &path, UInt32(path.count)) > 0 ? String(cString: path) : nil
+    }
+}
+#endif
 
 struct AgentTracker {
     static let supportedAgents: [AgentDefinition] = [
@@ -252,6 +327,9 @@ struct AgentTracker {
     let hermesSessionTracker: HermesSessionTracker
     let codexSessionsDirectory: (() -> URL?)?
     private let matches = AgentMatchCache()
+#if !APP_STORE
+    private let processes = AgentProcessWatch()
+#endif
 
     init(
         definitions: [AgentDefinition] = AgentTracker.supportedAgents,
@@ -296,37 +374,22 @@ struct AgentTracker {
             preserveProcessFallback: false
         )
 #else
-        let process = Process()
-        let output = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/bin/ps")
-        process.arguments = ["-axww", "-o", "pid=,command="]
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-
-        do {
-            try process.run()
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0,
-                  let processList = String(data: data, encoding: .utf8),
-                  !processList.isEmpty else {
-                return nil
-            }
-
-            let processAgents = detect(
-                in: processList,
-                excludingPID: ProcessInfo.processInfo.processIdentifier
-            )
-            let codexResolvedAgents = applyingCodexSessionActivity(
-                to: processAgents,
-                sessionCount: codexSessionCount
-            )
-            return applyingHermesSessionActivity(to: codexResolvedAgents)
-        } catch {
-            return nil
-        }
+        guard let processAgents = runningAgents() else { return nil }
+        let codexResolvedAgents = applyingCodexSessionActivity(
+            to: processAgents,
+            sessionCount: codexSessionCount
+        )
+        return applyingHermesSessionActivity(to: codexResolvedAgents)
 #endif
     }
+
+#if !APP_STORE
+    /// The agents by their processes, without the session logs.
+    func runningAgents() -> [DetectedAgent]? {
+        processes.counts(definitions.count, excluding: ProcessInfo.processInfo.processIdentifier) { firstMatch(for: Substring($0)) }
+            .map(agents)
+    }
+#endif
 
     func detect(in processList: String, excludingPID: Int32? = nil) -> [DetectedAgent] {
         var counts = [Int](repeating: 0, count: definitions.count)
@@ -354,8 +417,11 @@ struct AgentTracker {
             }
             known = seen
         }
+        return agents(counts)
+    }
 
-        return zip(definitions, counts).compactMap { definition, count in
+    private func agents(_ counts: [Int]) -> [DetectedAgent] {
+        zip(definitions, counts).compactMap { definition, count in
             count > 0 ? DetectedAgent(definition: definition, processCount: count) : nil
         }
     }

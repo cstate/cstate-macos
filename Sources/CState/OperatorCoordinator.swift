@@ -25,6 +25,43 @@ final class OperatorCoordinator {
     private let now: () -> Date
     /// Keeps parsed Claude app sessions between refreshes, keyed by file date.
     private let claudeAppSessions: ClaudeAppSessionMirrorAdapter
+    /// These also stay between refreshes, so a refresh reads only what changed.
+    private let codexSessions = LocalFileCache<CodexOperatorAdapter.Parsed>()
+    private let codexThreads = CodexMirrorCache()
+    private let skillFiles = LocalFileCache<OperatorSkill?>()
+    private var hermesSessions: (stamps: [LocalFileStamp?], snapshot: OperatorAdapterSnapshot)?
+    private var skillIndex: (at: Date, count: Int)?
+
+    /// The rows of the store, kept until something changes them. The menu, the pages and the iPhone ask for them many times.
+    private let lock = NSLock()
+    private var changes = 0
+    private var rows: (sessions: [Int: [OperatorSession]], skills: [OperatorSkillRecord]?, lanes: [String: String]?) = ([:], nil, nil)
+
+    /// Goes up with each change of the store.
+    var revision: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return changes
+    }
+
+    private func changed() {
+        lock.lock()
+        defer { lock.unlock() }
+        changes += 1
+        rows = ([:], nil, nil)
+    }
+
+    private func kept<Value>(_ place: WritableKeyPath<(sessions: [Int: [OperatorSession]], skills: [OperatorSkillRecord]?, lanes: [String: String]?), Value?>, read: () throws -> Value?) -> Value? {
+        lock.lock()
+        let old = rows[keyPath: place], before = changes
+        lock.unlock()
+        if let old { return old }
+        guard let value = try? read() else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        if changes == before { rows[keyPath: place] = value }
+        return value
+    }
 
     init(
         store: OperatorStore? = try? OperatorStore(),
@@ -59,7 +96,8 @@ final class OperatorCoordinator {
         self.claudeAppSessions = ClaudeAppSessionMirrorAdapter(rootDirectory: claudeAppRootDirectory)
     }
 
-    func refresh() -> OperatorRefreshResult {
+    /// `force` also reads the skill folders. Without it, they are read every 5 minutes.
+    func refresh(force: Bool = true) -> OperatorRefreshResult {
         let refreshedAt = now()
         guard let store else {
             return OperatorRefreshResult(
@@ -72,7 +110,9 @@ final class OperatorCoordinator {
         }
 
         let codex = codexSessionsDirectory().map {
-            CodexOperatorAdapter(sessionsDirectory: $0, now: now).snapshot()
+            var adapter = CodexOperatorAdapter(sessionsDirectory: $0, now: now)
+            adapter.cache = codexSessions
+            return adapter.snapshot()
         } ?? OperatorAdapterSnapshot(
             harnessID: "codex",
             harnessName: "Codex",
@@ -86,75 +126,103 @@ final class OperatorCoordinator {
             sessions: [],
             events: []
         )
-        let hermes = HermesOperatorAdapter(
-            databaseURL: hermesDatabaseURL(),
-            now: now
-        ).snapshot()
+        let hermes = hermesSnapshot(at: refreshedAt)
         let adapterSnapshots = [codex, hermes]
         let codexRoot = codexRootDirectory()
         let codexMirror = codexRoot.map {
-            CodexThreadMirrorAdapter(
+            var adapter = CodexThreadMirrorAdapter(
                 stateDatabaseURL: $0.appendingPathComponent("state_5.sqlite"),
                 historyDatabaseURL: $0.appendingPathComponent("thread_history_1.sqlite")
-            ).snapshot()
+            )
+            adapter.cache = codexThreads
+            return adapter.snapshot()
         } ?? .unavailable
         let claudeAppMirror = claudeAppSessions.snapshot()
-        let skills = OperatorSkillIndexer(sources: skillSources()).index()
 
         do {
-            for snapshot in adapterSnapshots { try store.ingest(snapshot) }
-            try store.upsertSkills(skills)
+            var isNew = false
+            for snapshot in adapterSnapshots { if try store.ingest(snapshot) { isNew = true } }
+            if force || skillIndex.map({ !(0..<300).contains(refreshedAt.timeIntervalSince($0.at)) }) ?? true {
+                var indexer = OperatorSkillIndexer(sources: skillSources())
+                indexer.cache = skillFiles
+                let skills = indexer.index()
+                skillIndex = (refreshedAt, skills.count)
+                if try store.upsertSkills(skills) { isNew = true }
+            }
+            if isNew { changed() }
             return OperatorRefreshResult(
                 refreshedAt: refreshedAt,
                 adapters: adapterSnapshots,
                 codexMirror: codexMirror,
                 claudeAppMirror: claudeAppMirror,
-                indexedSkillCount: skills.count,
+                indexedSkillCount: skillIndex?.count ?? 0,
                 persistenceError: nil
             )
         } catch {
+            changed()
             return OperatorRefreshResult(
                 refreshedAt: refreshedAt,
                 adapters: adapterSnapshots,
                 codexMirror: codexMirror,
                 claudeAppMirror: claudeAppMirror,
-                indexedSkillCount: skills.count,
+                indexedSkillCount: skillIndex?.count ?? 0,
                 persistenceError: error.localizedDescription
             )
         }
     }
 
+    /// The Hermes database, or the last answer while it did not change. A session that ran can end without a write, so it is read again.
+    private func hermesSnapshot(at date: Date) -> OperatorAdapterSnapshot {
+        let url = hermesDatabaseURL()
+        let stamps = [url, URL(fileURLWithPath: url.path + "-wal")].map(LocalFileStamp.of)
+        if let last = hermesSessions, last.stamps == stamps {
+            let old = last.snapshot
+            return OperatorAdapterSnapshot(harnessID: old.harnessID, harnessName: old.harnessName, availability: old.availability, refreshedAt: date,
+                                           capabilities: old.capabilities, sessions: old.sessions, events: old.events, issue: old.issue, diagnostic: old.diagnostic)
+        }
+        let snapshot = HermesOperatorAdapter(databaseURL: url, now: now).snapshot()
+        let isSettled = snapshot.availability == .available && !snapshot.sessions.contains { $0.state == .running }
+        hermesSessions = isSettled ? (stamps, snapshot) : nil
+        return snapshot
+    }
+
     func sessions(limit: Int = 200) -> [OperatorSession] {
-        ((try? store?.sessions(limit: limit)) ?? []).map { $0.current(at: now()) }
+        let date = now()
+        return (kept(\.sessions[limit]) { try store?.sessions(limit: limit) } ?? []).map { $0.current(at: date) }
     }
 
     func skills() -> [OperatorSkillRecord] {
-        (try? store?.skillRecords()) ?? []
+        kept(\.skills) { try store?.skillRecords() } ?? []
     }
 
     func setFavourite(_ favourite: Bool, skillID: String) throws {
+        defer { changed() }
         try store?.setFavourite(favourite, for: skillID)
     }
 
     func replaceTags(_ tags: [String], skillID: String) throws {
+        defer { changed() }
         try store?.replaceTags(tags, for: skillID)
     }
 
     func recordSkillUse(_ event: SkillUseEvent) throws {
+        defer { changed() }
         try store?.recordSkillUse(event)
     }
 
     func threadWorkflowLanes() -> [String: String] {
-        (try? store?.threadWorkflowLanes()) ?? [:]
+        kept(\.lanes) { try store?.threadWorkflowLanes() } ?? [:]
     }
 
     func setThreadWorkflowLane(_ lane: String, threadID: String) throws {
+        defer { changed() }
         try store?.setThreadWorkflowLane(lane, threadID: threadID)
     }
 
     func moveCodexThread(_ threadID: String, toSectionID sectionID: String?) throws {
         let root = codexRootDirectory() ?? FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".codex", isDirectory: true)
+        defer { changed() }
         try CodexThreadSectionController(
             stateDatabaseURL: root.appendingPathComponent("state_5.sqlite")
         ).move(threadID: threadID, toSectionID: sectionID)

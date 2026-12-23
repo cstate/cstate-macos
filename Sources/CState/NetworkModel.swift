@@ -42,8 +42,9 @@ private final class NetworkEngine: @unchecked Sendable {
                 top.start(.connections, every: 3)
                 let loop = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
                 loop.schedule(deadline: .now(), repeating: 30, leeway: .seconds(3))
-                loop.setEventHandler { [weak self] in
+                loop.setEventHandler { [weak self, weak loop] in
                     let found = NetTop.listeners()
+                    if found == nil { loop?.schedule(deadline: .now() + 5, repeating: 30, leeway: .seconds(3)) }
                     self?.queue.async { guard let self, self.work == .page else { return }; self.onPorts(found.map(self.book.ports)) }
                 }
                 portLoop = loop; loop.resume()
@@ -101,19 +102,26 @@ enum NetworkDays {
     }
 }
 
+/// The speed over time. It changes more often than the lists, so only the parts that show it listen to it.
+@MainActor final class NetworkPace: ObservableObject {
+    struct Point: Equatable { let time: Date, down: Double, up: Double }
+    @Published fileprivate(set) var points: [Point] = []
+}
+
 /// What the Network page shows. It reads by app only while the page is open.
 @MainActor final class NetworkModel: ObservableObject {
     static let shared = NetworkModel()
     /// Shows the Network page in the main window. The app sets it.
     var openPage: () -> Void = {}
 
-    struct Point: Equatable { let time: Date, down: Double, up: Double }
+    typealias Point = NetworkPace.Point
     struct Link: Equatable { var name = "", isOffline = false }
 
     /// Nil until the first sample is in.
     @Published private(set) var snapshot: NetworkSnapshot?
     /// The speed of the whole Mac, from the same counters as the tile.
-    @Published private(set) var line: [Point] = []
+    let pace = NetworkPace()
+    private var line: [Point] { get { pace.points } set { if newValue != pace.points { pace.points = newValue } } }
     @Published private(set) var ports: [NetworkSnapshot.Port]?
     @Published private(set) var link = Link()
     @Published private(set) var isPaused = false
@@ -178,7 +186,11 @@ enum NetworkDays {
         line = []; pending = []; ports = nil
     }
     /// A window that closes keeps its views, so the page itself does not hear of it.
-    func windowClosed(_ closed: Bool) { guard pages > 0, closed != isClosed else { return }; isClosed = closed; settle() }
+    func windowClosed(_ closed: Bool) {
+        guard pages > 0, closed != isClosed else { return }
+        isClosed = closed; settle()
+        if closed { forget(); line = []; pending = []; ports = nil } else { line = CSMacStats.shared.history.compactMap(Self.point) }
+    }
 
     private static func point(_ r: MacReading) -> Point? { r.down.map { Point(time: r.time, down: $0, up: r.up ?? 0) } }
     private func add(_ point: Point) {

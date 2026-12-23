@@ -58,7 +58,16 @@ func aiTone(_ state: CompanionWorkState) -> CSTone {
 }
 
 /// The text of a chat without the context blocks an agent adds in angle brackets. Those are not what the person wrote.
-func aiPreview(_ text: String) -> String {
+/// The board asks for each card each time it draws, so the answers are kept.
+@MainActor func aiPreview(_ text: String) -> String {
+    if let known = aiPreviews[text] { return known }
+    if aiPreviews.count > 1_000 { aiPreviews = [:] }
+    let new = aiCleaned(text)
+    aiPreviews[text] = new
+    return new
+}
+@MainActor private var aiPreviews: [String: String] = [:]
+private func aiCleaned(_ text: String) -> String {
     var s = text.replacingOccurrences(of: "<([a-zA-Z][\\w-]*)[^>]*>[\\s\\S]*?</\\1>", with: " ", options: .regularExpression)
     s = s.trimmingCharacters(in: .whitespacesAndNewlines)
     // A block that was cut before its end has no closing tag. Nothing after it is the person's text.
@@ -70,20 +79,20 @@ func aiPreview(_ text: String) -> String {
 
 /// A green dot that breathes while an agent runs. With reduced motion it stays still; the word "Running" carries the state too.
 private struct AIRunningDot: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @CSScale private var scale
-    @State private var pulse = false
+    private struct Ring: View {
+        @State private var pulse = false
+        var body: some View {
+            Circle().fill(CSTone.green.fill.opacity(0.35)).scaleEffect(pulse ? 2.2 : 1).opacity(pulse ? 0 : 1)
+                .onAppear { withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { pulse = true } }
+        }
+    }
     var body: some View {
         ZStack {
-            Circle().fill(CSTone.green.fill.opacity(0.35)).frame(width: 8 * scale, height: 8 * scale)
-                .scaleEffect(pulse ? 2.2 : 1).opacity(pulse ? 0 : 1)
+            CSMacEndless { Ring() }.frame(width: 8 * scale, height: 8 * scale)
             Circle().fill(CSTone.green.fill).frame(width: 8 * scale, height: 8 * scale)
         }
         .frame(width: 18 * scale, height: 18 * scale)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { pulse = true }
-        }
         .accessibilityHidden(true)
     }
 }
@@ -650,6 +659,9 @@ private struct AIAutomation: View {
     var body: some View {
         AIPage {
             head
+            #if !APP_STORE
+            CStateRunnerSection()
+            #endif
             CSMacSection("When the agents finish")
             AIFinishTiles(snapshot: snapshot, works: works, viewModel: viewModel)
             if !works {

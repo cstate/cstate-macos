@@ -1,5 +1,67 @@
 # Changelog
 
+## Unreleased less power, processor and memory — 2026-12-23
+
+- cState does much less work in the background. It looks for agents, chats and skills only where something changed.
+- **This Mac**, **Power** and **Storage** draw only what changed. Numbers that change by themselves no longer roll.
+- The 3D laptop and the moving lines stand still while another app is in front, and stop when you close the window.
+- Ten minutes after you close the window, cState gives its memory back. It opens on the same page again. A window with an open form stays.
+- A disk scan leaves the memory ten minutes after you last looked at it, unless you picked something in it.
+- When it is quiet, cState asks iCloud for commands of your iPhone every 10 seconds, not every 3. After a command it asks every 3 seconds again.
+- Start times of Codex sessions were sometimes wrong. They are right now.
+
+## Unreleased alerts from scripts and servers — 2026-12-23
+
+- The **Inbox** has a new part, **Alerts**. A script, a server or an agent sends them with one HTTP request. See [cstate.app/docs/alerts](https://cstate.app/docs/alerts/).
+- **Acknowledge** stops an alert that repeats, for everybody. **Done** puts it away.
+- This Mac shows a notification for a new alert while cState runs. Alarms ring on your iPhone.
+- **Inbox → Notifications** sends a test alert and opens the page that makes the keys.
+
+## Unreleased weak charger alert — 2026-12-23
+
+- **Weak charger** is a new switch under **Devices → Alerts**. It is off until you turn it on.
+- cState then notifies you when the battery of this Mac drains for 3 minutes while it is plugged in. The notification shows the battery level, what this Mac uses and what the charger can give.
+- You get at most two of these an hour from one charger. A new charger counts as new.
+- The 3D laptop on the **Power** page shows it too: the full cable turns orange, and orange dots come from the battery to help. A small bar shows how many watts come from each.
+
+## Unreleased AI threats — 2026-12-23
+
+- Security has a new **Threats** tab. It lists 26 threats, four of them for Macs and iPhones, and shows at most three things to do first.
+- **Who can reach it** sorts your websites, open ports and devices into Everyone, Only you and Off. A click on one shows who gets in and lets you change it.
+- Each threat opens a page with its steps: how long a step takes, what it stops, and which steps are done. cState marks a step done itself where it can check.
+- You can add a device by hand, close sites for a break, create a decoy, and accept a risk for up to 180 days.
+- A new server without data shows where to start in place of empty lists.
+- The tab needs a Monitor server with the Threats part of Security.
+
+## Unreleased notification channels — 2026-12-23
+
+- The bell at the top right of the **Inbox** opens **Notifications**.
+- cState on this Mac shows new pages and approvals as notifications while it runs. macOS asks for permission first.
+- You can add Slack, Discord, Teams, Google Chat, Telegram, Mattermost, ntfy or a webhook: choose the service, paste the address, send a test. You can edit a channel, turn it off, test it and remove it.
+- Your Monitor server keeps the channels and sends the alerts. It needs a version with notification channels.
+- **Email** is a switch in the same place. It is off until you turn it on. Your account on cloud.cstate.app has the same switch.
+
+## Unreleased cstate command, runner and Inbox — 2026-12-23
+
+- The direct version brings the whole `cstate` command. **AI → Automation → Runner → Install** makes it available in Terminal. It needs Node.js 20 or later.
+- **Set up…** in the same place makes this Mac a runner: it adds the runner to Monitor, writes the runner file with the repositories that you choose, and keeps the runner at work. You can stop it, add repositories and open the file there.
+- After an update of cState the runner starts again with the new version, when no job is at work.
+- The **Inbox** shows what Monitor found: monitors that are down, open incidents, responses that stopped, the most important findings, scans that failed, package updates that are ready, silent servers, an offline runner and devices with a low battery. Before, it showed only a number of findings.
+- You can mark a finding as done in the Inbox with a right-click. It stays in Security until it is fixed.
+
+## Unreleased Network page — 2026-12-23
+
+- A click on the **Network** tile opens a new page. It shows which apps use the network, which companies are on the other side, and how much data moves.
+- Drag over the speed line to see only that time. Click a spike to see which apps made it.
+- Click an app or a company to see its connections in plain words, with the address, the state and the delay.
+- **Open ports** lists the apps that others can connect to. An orange dot marks a developer tool that your whole network can reach.
+- What an agent starts, such as `curl`, counts for that agent. The Power page now does the same.
+- **Pause**, **Copy list** and **Forget Everything Now** are on the page. A right click on an app hides it.
+- cState can keep daily totals of each app for 7 or 30 days. This is off until you turn it on.
+- cState never sees what is in the traffic, and it forgets the list when you leave the page.
+- The menu bar item **Network** is now **Monitoring**, because it is about your monitors. **Network…** under **This Mac** opens the new page.
+- In the App Store version, connections shorter than three seconds often show without a company.
+
 ## Unreleased device alerts to Monitor — 2026-12-23
 
 - **Send problems to Monitor** is a new switch under **Devices → Alerts**. It is off until you turn it on.

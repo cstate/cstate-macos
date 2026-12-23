@@ -52,17 +52,25 @@ cp "$script_dir/THIRD_PARTY_NOTICES.md" "$app_dir/Contents/Resources/"
 # The owners of internet addresses, for the Network page. build-address-owners.mjs makes it.
 cp "$script_dir/Assets/address-owners.bin" "$app_dir/Contents/Resources/"
 
-# The skills helper (plan 025): the pinned `skills` package runs with the person's own Node, so installs match
-# `npx skills`. Only the direct build gets it; the App Store build copies the command instead.
+# The whole `cstate` command, with its packages. It runs with the person's own Node. The app links it into the PATH, starts
+# the runner with it (Sources/CState/CStateCommand.swift) and installs skills with lib/skills-helper.js (plan 025), so
+# installs match `npx skills`. Only the direct build gets it: the App Store build cannot start other programs.
 cli_dir="$script_dir/../cstate-cli"
-skills_dir="$app_dir/Contents/Resources/cstate-skills"
-if [[ -f "$cli_dir/lib/skills-helper.js" && -d "$cli_dir/node_modules/skills" ]]; then
-  mkdir -p "$skills_dir/lib" "$skills_dir/node_modules"
-  cp "$cli_dir/lib/skills-helper.js" "$skills_dir/lib/"
-  print -r -- '{"private": true, "type": "module"}' > "$skills_dir/package.json"
-  for package in skills nostics tar yaml; do cp -R "$cli_dir/node_modules/$package" "$skills_dir/node_modules/"; done
+cli_app_dir="$app_dir/Contents/Resources/cstate-cli"
+if [[ -f "$cli_dir/bin/cstate.js" && -d "$cli_dir/node_modules/commander" && -d "$cli_dir/node_modules/skills" ]]; then
+  mkdir -p "$cli_app_dir"
+  cp -R "$cli_dir/bin" "$cli_dir/lib" "$cli_dir/examples" "$cli_dir/package.json" "$cli_dir/README.md" "$cli_app_dir/"
+  # Types and source maps are for development. Licenses stay.
+  rsync -a --exclude '/node_modules/.bin' --exclude '/node_modules/.package-lock.json' --exclude '/node_modules/@types' --exclude '*.map' --exclude '*.d.ts' --exclude '*.d.mts' --exclude '*.d.cts' \
+    "$cli_dir/node_modules" "$cli_app_dir/"
+  chmod 755 "$cli_app_dir/bin/cstate.js"
+  # A program inside the app needs its own signature. The packages are JavaScript only, and this keeps it that way.
+  if [[ -n "$(find "$cli_app_dir/node_modules" -type f \( -name '*.node' -o -name '*.dylib' \) -print -quit)" ]]; then
+    echo "A package of the cstate command has a native file. Sign it here before you ship it."
+    exit 1
+  fi
 else
-  echo "Skipping the skills helper: run npm install in ../cstate-cli first."
+  echo "Skipping the cstate command: run npm install in ../cstate-cli first."
 fi
 
 # Shortcuts, Siri and Spotlight read the app's actions from Metadata.appintents. Xcode makes it by itself; here the

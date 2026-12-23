@@ -17,7 +17,10 @@ struct CStateDevicesPane: View {
     @State private var removing: CSLinkedPhone?
     @State private var showsCode = false
     @AppStorage(CStatePhoneWatch.enabledKey) private var batteryAlerts = false
-    @State private var alertsRefused = false
+    @AppStorage(CStateChargerWatch.enabledKey) private var chargerAlerts = false
+    /// The switch that macOS did not allow.
+    @State private var refusedAlert: String?
+    @State private var isSeen = false
 
     var body: some View {
         Group {
@@ -29,7 +32,8 @@ struct CStateDevicesPane: View {
             }
         }
         // Every 30 seconds while the pane is open. The phones themselves report less often.
-        .task(id: cloud.signedIn) { await devices.poll(every: 30) }
+        .csMacSeen { isSeen = $0 }
+        .task(id: "\(cloud.signedIn) \(isSeen)") { if isSeen { await devices.poll(every: 30) } }
         .sheet(isPresented: $signingIn) { CSSignInSheet() }
     }
 
@@ -43,7 +47,7 @@ struct CStateDevicesPane: View {
             CSMacSection("This Mac", first: true)
             CSMacGrid {
                 Button { navigation.select(.thisMac) } label: {
-                    CSMacItem(title: model.device?.machine.name ?? Host.current().localizedName ?? "This Mac", note: thisMacNote, chevron: true) {
+                    CSMacItem(title: model.device?.machine.name ?? MacName.current ?? "This Mac", note: thisMacNote, chevron: true) {
                         CSIcon("laptop").foregroundStyle(CSMac.icon)
                     } trail: {
                         if let machine = model.device?.machine, let battery = machine.batteryPercent { CSMacBattery(percent: Int(battery.rounded()), charging: machine.isCharging) }
@@ -51,7 +55,7 @@ struct CStateDevicesPane: View {
                 }.buttonStyle(CSMacRowStyle())
                 .contextMenu {
                     Button("Open This Mac") { navigation.select(.thisMac) }
-                    Button("Copy Name") { CSClipboard.copy(model.device?.machine.name ?? Host.current().localizedName ?? "This Mac") }
+                    Button("Copy Name") { CSClipboard.copy(model.device?.machine.name ?? MacName.current ?? "This Mac") }
                 }
             }
 
@@ -60,7 +64,7 @@ struct CStateDevicesPane: View {
             } else if !otherMacs.isEmpty {
                 CSMacSection("Other Macs")
                 CSMacRows(data: otherMacs) { mac in
-                    CSMacItem(title: mac.name, note: mac.note) { CSIcon("laptop").foregroundStyle(CSMac.icon) } trail: { CStateMacWorkspaces(device: mac.id, name: mac.name) }
+                    CSMacItem(title: mac.name, note: mac.note, noteTone: mac.tone) { CSIcon("laptop").foregroundStyle(CSMac.icon) } trail: { CStateMacWorkspaces(device: mac.id, name: mac.name) }
                     .contentShape(Rectangle()).contextMenu { Button("Copy Name") { CSClipboard.copy(mac.name) } }
                 }
             }
@@ -69,7 +73,7 @@ struct CStateDevicesPane: View {
             // The rows stay when a refresh fails. The error then says why they are old.
             CSMacRows(data: devices.phones) { phone in
                 Button { devices.opened = phone.id } label: {
-                    CSMacItem(title: phone.name, note: phone.note(battery: false), chevron: true) {
+                    CSMacItem(title: phone.name, note: phone.note(battery: false), noteTone: phone.tone, chevron: true) {
                         CSIcon(phone.icon).foregroundStyle(CSMac.icon)
                     } trail: {
                         if let status = phone.status, let percent = status.batteryPercent { CSMacBattery(percent: percent, charging: status.isCharging, isOld: phone.isStale) }
@@ -107,15 +111,16 @@ struct CStateDevicesPane: View {
             Text("It shows again when cState on the \(phone.deviceWord) reports. To stop that, turn off \"Show this \(phone.deviceWord) on my other devices\" on the \(phone.deviceWord).")
         }
         // The person comes back from System Settings: ask again, so the switch goes on without a second click.
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if alertsRefused { setAlerts(true) } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if let refusedAlert { setAlerts(true, refusedAlert) } }
     }
 
     private var alerts: some View {
         VStack(alignment: .leading, spacing: 0) {
             CSMacSection("Alerts")
             CSMacGrid {
-                if !devices.phones.isEmpty { CSMacSwitchRow(title: "Low battery", note: "One notification when an iPhone or iPad is at 20% or less", icon: "bell", isOn: batteryAlerts) { setAlerts(!batteryAlerts) } }
-                if alertsRefused {
+                if !devices.phones.isEmpty { CSMacSwitchRow(title: "Low battery", note: "One notification when an iPhone or iPad is at 20% or less", icon: "bell", isOn: batteryAlerts) { setAlerts(!batteryAlerts, CStatePhoneWatch.enabledKey) } }
+                if CStateChargerWatch.hasBattery { CSMacSwitchRow(title: "Weak charger", note: "When the battery of this Mac drains for 3 minutes while it is plugged in", icon: "plug", isOn: chargerAlerts) { setAlerts(!chargerAlerts, CStateChargerWatch.enabledKey) } }
+                if refusedAlert != nil {
                     CSMacItem(title: "Notifications are off for cState", note: "macOS must allow them first.") {
                         CSIcon("warning-circle").foregroundStyle(CSMac.icon)
                     } trail: {
@@ -131,7 +136,7 @@ struct CStateDevicesPane: View {
     private var monitorNote: String {
         (monitorAlerts.isOn ? nil : store.bot.deviceAlertsProblem) ?? "Sends the device name, problem and value to your Monitor server and its chat channels"
     }
-    private func setAlerts(_ on: Bool) { Task { alertsRefused = await !CStatePhoneWatch.setEnabled(on) } }
+    private func setAlerts(_ on: Bool, _ key: String) { Task { refusedAlert = await CStatePhoneWatch.setEnabled(on, key: key) ? nil : key } }
 
     /// Signed in, and no phone has reported yet.
     private var empty: some View {
@@ -174,23 +179,29 @@ struct CStateDevicesPane: View {
         let id: String
         let name: String
         let note: String
+        let tone: CSTone
         init(_ mac: CompanionMacStatus) {
             id = mac.deviceID
             name = mac.displayName
-            var parts = [(mac.isStale ? "Last seen " : "Updated ") + CSFormat.ago(mac.lastSeen)]
+            tone = mac.isStale ? .grey : .green
+            var parts = [mac.isStale ? "Last seen " + CSFormat.ago(mac.lastSeen) : "Online"]
             if !mac.isStale {
                 if let battery = mac.batteryPercent { parts.append("\(Int(battery.rounded()))%") }
                 if mac.activeSessionCount > 0 { parts.append(mac.activeSessionCount == 1 ? "1 agent session" : "\(mac.activeSessionCount) agent sessions") }
             }
             note = parts.joined(separator: " · ")
         }
+        private static let iso = ISO8601DateFormatter()
         init(_ mac: CSCloud.LinkedMac) {
             id = mac.device_id
             name = mac.name
-            let date = mac.updated_at.flatMap { ISO8601DateFormatter().date(from: $0) }
+            let date = mac.updated_at.flatMap { Self.iso.date(from: $0) }
             if let date {
-                note = (Date().timeIntervalSince(date) > 300 ? "Last seen " : "Updated ") + CSFormat.ago(date)
+                let online = Date().timeIntervalSince(date) <= 300
+                tone = online ? .green : .grey
+                note = online ? "Online" : "Last seen " + CSFormat.ago(date)
             } else {
+                tone = .grey
                 note = "No report yet"
             }
         }
@@ -215,7 +226,7 @@ private struct CStateOtherMacs: View {
         VStack(alignment: .leading, spacing: 0) {
             if !rows.isEmpty || store.issue != nil { CSMacSection("Other Macs") }
             CSMacRows(data: rows) { mac in
-                CSMacItem(title: mac.name, note: mac.note) {
+                CSMacItem(title: mac.name, note: mac.note, noteTone: mac.tone) {
                     CSIcon("laptop").foregroundStyle(CSMac.icon)
                 } trail: {
                     CStateMacWorkspaces(device: mac.id, name: mac.name)
@@ -287,7 +298,7 @@ private struct CStatePhoneDetail: View {
     @State private var sending = false
     @State private var confirmRemove = false
 
-    private var from: String { Host.current().localizedName ?? "your Mac" }
+    private var from: String { MacName.current ?? "your Mac" }
     private var busy: Bool { devices.busy.contains(phone.id) }
 
     var body: some View {
@@ -296,7 +307,7 @@ private struct CStatePhoneDetail: View {
                 CSIcon(phone.icon, size: 22).foregroundStyle(CSMac.icon)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(phone.name).csFont(.title3, .bold)
-                    Text(phone.updatedText + (phone.isLost ? ". Open cState on it to update." : ". It reports when cState opens, or when iOS wakes it.")).csFont(.callout).foregroundStyle(CSColor.secondary)
+                    CSStateText(text: phone.updatedText + (phone.isLost ? ". Open cState on it to update." : ". It reports when cState opens, or when iOS wakes it."), tone: phone.tone).csFont(.callout).foregroundStyle(CSColor.secondary)
                 }
                 Spacer(minLength: 0)
             }.padding(.bottom, 14)

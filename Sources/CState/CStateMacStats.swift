@@ -58,6 +58,20 @@ enum MacAlert: String, CaseIterable, Identifiable {
     }
 }
 
+/// The name of this Mac. `Host` can ask the network for names, so one answer stands for five minutes.
+enum MacName {
+    private static let lock = NSLock()
+    private static var known: (name: String?, at: Date)?
+    static var current: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let known, (0..<300).contains(Date().timeIntervalSince(known.at)) { return known.name }
+        let name = Host.current().localizedName
+        known = (name, Date())
+        return name
+    }
+}
+
 enum MacFormat {
     private static func short(_ value: Double, _ unit: String) -> String { value.formatted(.number.precision(.fractionLength(value < 9.95 ? 1 : 0))) + " " + unit }
     static func memory(_ bytes: UInt64) -> String { let gb = Double(bytes) / 1_073_741_824; return gb < 0.95 ? "\(bytes / 1_048_576) MB" : short(gb, "GB") }
@@ -179,16 +193,27 @@ struct MacAttention {
         guard let seconds else { return }
         loop = Task { [weak self] in
             while !Task.isCancelled {
-                self?.sample()
-                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                await self?.sample()
+                try? await Task.sleep(for: .seconds(seconds), tolerance: .seconds(seconds / 10))
             }
         }
     }
 
+    /// A page or the panel shows the readings now.
+    var isLive: Bool { (pace ?? .infinity) <= 10 }
+
     private var warm: (time: Date, value: Double)?
 
-    func sample(_ now: Date = Date()) {
-        if let last = reading?.time, (0..<1.5).contains(now.timeIntervalSince(last)) { return }
+    private static let queue = DispatchQueue(label: "app.cstate.stats", qos: .utility)
+    func sample() async {
+        if let last = reading?.time, (0..<1.5).contains(Date().timeIntervalSince(last)) { return }
+        // The system controller answers slowly, so the main thread does not wait for it.
+        let (power, top) = await withCheckedContinuation { (done: CheckedContinuation<(PowerReading, Double?), Never>) in
+            Self.queue.async { let power = PowerReading.read(); done.resume(returning: (power, power.fanSpeeds.isEmpty ? nil : MacPowerSensors.shared.read("F0Mx"))) }
+        }
+        // Another pace started, and it reads by itself.
+        guard !Task.isCancelled else { return }
+        let now = power.time
         if slow == nil || now.timeIntervalSince(slow!.time) >= 10, let device = provider() { slow = (now, device) }
         let load = sampler.sample(at: now), device = slow?.device, machine = device?.machine
         var r = MacReading(time: now, cpu: load.cpuPercent, memoryUsed: load.memoryUsedBytes, memoryTotal: load.memoryTotalBytes, pressure: Self.pressure(), swapUsed: Self.swap())
@@ -199,7 +224,7 @@ struct MacAttention {
         r.isHot = [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
         if CSMacTracking.shared.isOn(.network) { network(&r) }
         memory(&r)
-        Self.power(&r)
+        Self.power(&r, power, top)
         // All cores can be asleep at once. The last real reading stands for half a minute.
         if let now = r.temperature { warm = (r.time, now) } else if let warm, r.time.timeIntervalSince(warm.time) < 30 { r.temperature = warm.value }
         history = history.filter { now.timeIntervalSince($0.time) <= 125 && $0.time < now } + [r]
@@ -271,13 +296,12 @@ struct MacAttention {
     }
 
     /// The same meters as the Power page, so both show the same watts. A Mac without them gives nothing here.
-    private static func power(_ r: inout MacReading) {
-        let power = PowerReading.read(r.time)
+    private static func power(_ r: inout MacReading, _ power: PowerReading, _ top: Double?) {
         r.isPluggedIn = power.isPluggedIn; r.charger = power.charger
         // The cooling helper reads more sensors, so its numbers win.
         r.temperature = r.temperature ?? power.warmest
         r.fanSpeeds = power.fanSpeeds; r.fanRPM = r.fanRPM ?? power.fans
-        if r.fanMaximum == nil, !power.fanSpeeds.isEmpty { r.fanMaximum = MacPowerSensors.shared.read("F0Mx") }
+        r.fanMaximum = r.fanMaximum ?? top
         r.watts = power.total; r.wattsIn = power.cable?.watts; r.wattsFromBattery = power.fromBattery
     }
 

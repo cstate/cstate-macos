@@ -7,7 +7,10 @@ protocol PowerTelemetryProviding {
 }
 
 struct IOKitPowerTelemetryProvider: PowerTelemetryProviding {
-    func read(at date: Date = Date()) -> EnergyReading {
+    func read(at date: Date = Date()) -> EnergyReading { read(at: date, watts: true) }
+
+    /// Without the watts this is only the power source and the battery level. The rule for a closed lid needs no more.
+    func read(at date: Date, watts wantsWatts: Bool) -> EnergyReading {
         guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else {
             return EnergyReading(
                 recordedAt: date,
@@ -89,7 +92,7 @@ struct IOKitPowerTelemetryProvider: PowerTelemetryProviding {
         }
 
         // Current Macs give no battery current here, so the history stayed empty. The Power page reads the use of the whole Mac.
-        watts = PowerReading.read(date).total ?? watts
+        if wantsWatts { watts = PowerReading.total() ?? watts }
         return EnergyReading(
             recordedAt: date,
             watts: watts,

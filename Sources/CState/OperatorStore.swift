@@ -23,6 +23,8 @@ final class OperatorStore {
 
     let databaseURL: URL
     private var database: OpaquePointer?
+    /// What this app already wrote. Most rows do not change between two refreshes, so they are not written again.
+    private var written: (sessions: [String: OperatorSession], events: Set<String>, skills: [String: OperatorSkill]) = ([:], [], [:])
     private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     init(databaseURL: URL = OperatorStore.defaultDatabaseURL) throws {
@@ -69,14 +71,26 @@ final class OperatorStore {
             .appendingPathComponent(defaultDatabaseName)
     }
 
-    func ingest(_ snapshot: OperatorAdapterSnapshot) throws {
+    /// True when the database changed.
+    @discardableResult
+    func ingest(_ snapshot: OperatorAdapterSnapshot) throws -> Bool {
+        let sessions = snapshot.sessions.filter { written.sessions[$0.id] != $0 }
+        let events = snapshot.events.filter { !written.events.contains($0.id) }
+        guard !sessions.isEmpty || !events.isEmpty else { return false }
         try transaction { [self] in
-            for session in snapshot.sessions { try save(session) }
-            for event in snapshot.events { try save(event) }
+            for session in sessions { try save(session) }
+            for event in events { try save(event) }
         }
+        for session in sessions { written.sessions[session.id] = session }
+        written.events.formUnion(events.map(\.id))
+        return true
     }
 
-    func upsertSkills(_ skills: [OperatorSkill]) throws {
+    /// True when the database changed.
+    @discardableResult
+    func upsertSkills(_ all: [OperatorSkill]) throws -> Bool {
+        let skills = all.filter { written.skills[$0.id] != $0 }
+        guard !skills.isEmpty else { return false }
         try transaction { [self] in
             for skill in skills {
                 try run("""
@@ -98,6 +112,8 @@ final class OperatorStore {
                 }
             }
         }
+        for skill in skills { written.skills[skill.id] = skill }
+        return true
     }
 
     func setFavourite(_ isFavourite: Bool, for skillID: String) throws {

@@ -47,9 +47,15 @@ final class CompanionMacBridge {
     )
     private static let commandLedgerKey = "companion.command-ledger"
     private static let commandLedgerRetention: TimeInterval = 24 * 60 * 60
-    private static let historyBuildInterval: TimeInterval = 60
+    private static let historyBuildInterval: TimeInterval = 5 * 60
     private static let commandCleanupInterval: TimeInterval = 6 * 60 * 60
+    /// While the person uses the iPhone with this Mac, a tap must work at once.
     static let commandPollInterval: TimeInterval = 3
+    /// The rest of the day. Each question is a request to iCloud, and most days have no command at all.
+    static let quietPollInterval: TimeInterval = 10
+    private static let quietTransferInterval: TimeInterval = 30
+    /// How long after a command or a file the quick poll goes on.
+    private static let activeWindow: TimeInterval = 3 * 60
     private static let fullSyncInterval: TimeInterval = 15
 
     private let cloud: CompanionCloudStoring
@@ -76,6 +82,10 @@ final class CompanionMacBridge {
     private var lastRemoteCleanupAt: Date?
     private var lastSyncStartedAt: Date?
     private var lastCommandPollStartedAt: Date?
+    private var lastTransferPollAt: Date?
+    /// The last command or file from an iPhone.
+    private var lastPhoneActivityAt: Date?
+    private var isPhoneActive: Bool { lastPhoneActivityAt.map { Date().timeIntervalSince($0) < Self.activeWindow } ?? false }
     private var lastFullSyncStartedAt: Date?
     private var syncGeneration: UInt64 = 0
     private let deviceIDValue: String
@@ -91,6 +101,10 @@ final class CompanionMacBridge {
     private var relayActivitySentAt: Date?
     private var relayActivityWork: String?
     static let relayInterval: TimeInterval = 4
+    private var lastRelayTickAt: Date?
+    private var lastRelayBuiltAt: Date?
+    /// The part of the last status that says what agents do. It is large and changes only with a refresh of the agents.
+    private var contentKey: (at: Date, data: Data)?
 
     /// The iCloud switch in This Mac. On by default. The link through cState Cloud does not follow it.
     static let iCloudKey = "csMacICloudV1"
@@ -103,7 +117,7 @@ final class CompanionMacBridge {
     private var lastRemovalAt: Date?
 
     private(set) var diagnostics = CompanionSyncDiagnostics() {
-        didSet { onDiagnosticsChange?(diagnostics) }
+        didSet { if diagnostics != oldValue { onDiagnosticsChange?(diagnostics) } }
     }
     var onDiagnosticsChange: ((CompanionSyncDiagnostics) -> Void)?
 
@@ -155,23 +169,36 @@ final class CompanionMacBridge {
             }
         }
         timer?.tolerance = 3
-        commandTimer = Timer.scheduledTimer(
-            withTimeInterval: Self.commandPollInterval,
-            repeats: true
-        ) { [weak self] _ in
-            Task { @MainActor in
-                self?.pollCommands()
-            }
-        }
-        commandTimer?.tolerance = 0.5
+        scheduleCommandPoll()
         relayTimer = Timer.scheduledTimer(withTimeInterval: Self.relayInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.relayTick() }
         }
-        relayTimer?.tolerance = 1
+        relayTimer?.tolerance = 1.5
         iCloudObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.followICloudSwitch() } }
         synchronize(force: true)
+    }
+
+    /// One timer at a time, so a quiet Mac does not wake every 3 seconds.
+    private func scheduleCommandPoll() {
+        commandTimer?.invalidate()
+        let interval = isPhoneActive ? Self.commandPollInterval : Self.quietPollInterval
+        commandTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.commandTimer != nil else { return }
+                self.pollCommands()
+                self.scheduleCommandPoll()
+            }
+        }
+        commandTimer?.tolerance = interval / 6
+    }
+
+    /// An iPhone sent something, so more can follow soon.
+    private func phoneWasActive() {
+        let wasActive = isPhoneActive
+        lastPhoneActivityAt = Date()
+        if !wasActive, commandTimer != nil { scheduleCommandPoll() }
     }
 
     // MARK: iCloud switch
@@ -253,7 +280,11 @@ final class CompanionMacBridge {
     /// Sends this Mac's status to cState Cloud and runs the commands an iPhone queued there.
     /// It works without iCloud. The commands go through the same ledger and handler as iCloud commands.
     private func relayTick() {
-        guard relayTask == nil, CSCloud.shared.syncs(deviceIDValue) else { return }
+        let now = Date()
+        // A change on this Mac clears the fingerprint and goes out at once. Otherwise a quiet Mac asks half as often.
+        guard relayTask == nil, isPhoneActive || lastRelayFingerprint == nil || now.timeIntervalSince(lastRelayTickAt ?? .distantPast) >= 7,
+              CSCloud.shared.syncs(deviceIDValue) else { return }
+        lastRelayTickAt = now
         relayTask = Task { @MainActor [weak self] in
             await self?.performRelay()
             self?.relayTask = nil
@@ -283,7 +314,9 @@ final class CompanionMacBridge {
         // A finished command clears the fingerprint, so its new state goes out on the next tick.
         // The status takes a while to build on the main thread, so a tick that cannot send it does not build it.
         let since = now.timeIntervalSince(lastRelayPublishedAt ?? .distantPast)
-        let status = lastRelayFingerprint == nil || since > 12 ? statusProvider().refreshingLastSeen(at: now) : nil
+        let isDue = lastRelayFingerprint == nil || since > 45 || now.timeIntervalSince(lastRelayBuiltAt ?? .distantPast) > 12
+        let status = isDue ? statusProvider().refreshingLastSeen(at: now) : nil
+        if isDue { lastRelayBuiltAt = now }
         let fingerprint = status.map(statusFingerprint)
         if let status, lastRelayFingerprint == nil || fingerprint != lastRelayFingerprint || since > 45 {
             guard let data = try? CompanionJSON.encoder.encode(status), let json = String(data: data, encoding: .utf8) else { return }
@@ -307,6 +340,7 @@ final class CompanionMacBridge {
             Self.logger.error("cState Cloud command poll failed: \(error.localizedDescription, privacy: .public)")
             return
         }
+        if !pending.isEmpty { phoneWasActive() }
         for item in pending {
             guard let text = item.command?.data, let data = text.data(using: .utf8),
                   let command = try? CompanionJSON.decoder.decode(CompanionRemoteCommand.self, from: data) else {
@@ -394,7 +428,7 @@ final class CompanionMacBridge {
 
         if !force,
            let lastFullSyncStartedAt,
-           now.timeIntervalSince(lastFullSyncStartedAt) < 5 {
+           now.timeIntervalSince(lastFullSyncStartedAt) < 12 {
             return
         }
         self.lastSyncStartedAt = now
@@ -474,13 +508,14 @@ final class CompanionMacBridge {
             guard !Task.isCancelled else { return }
 
             let status = self.statusProvider().refreshingLastSeen()
+            // Many callers only say that something may have changed.
+            guard self.shouldPublishStatus(status, now: Date()) else { return }
             do {
                 try await self.cloud.publish(status: status)
                 guard !Task.isCancelled else { return }
                 self.lastStatusFingerprint = self.statusFingerprint(status)
                 self.lastStatusPublishedAt = Date()
-                self.diagnostics.publishedStatusCount += 1
-                self.markSuccess()
+                self.markSuccess { $0.publishedStatusCount += 1 }
             } catch {
                 guard !Task.isCancelled else { return }
                 self.markFailure("changed status", error: error)
@@ -495,12 +530,17 @@ final class CompanionMacBridge {
 
     private func performCommandPoll() async {
         guard !Task.isCancelled else { return }
-        diagnostics.state = .syncing
         do {
             let handledCommands = try await processPendingCommands()
-            let handledTransfers = try await processPendingContextTransfers()
+            let now = Date()
+            var handledTransfers = false
+            if isPhoneActive || now.timeIntervalSince(lastTransferPollAt ?? .distantPast) >= Self.quietTransferInterval - 1 {
+                handledTransfers = try await processPendingContextTransfers()
+                lastTransferPollAt = now
+            }
             guard !Task.isCancelled else { return }
             if handledCommands || handledTransfers {
+                phoneWasActive()
                 let updatedStatus = statusProvider().refreshingLastSeen()
                 try await cloud.publish(status: updatedStatus)
                 lastStatusFingerprint = statusFingerprint(updatedStatus)
@@ -516,7 +556,6 @@ final class CompanionMacBridge {
 
     private func performSynchronization(force: Bool) async {
         guard !Task.isCancelled else { return }
-        diagnostics.state = .syncing
 
         do {
             guard try await cloud.accountStatus() == .available else {
@@ -719,8 +758,32 @@ final class CompanionMacBridge {
     }
 
     private func statusFingerprint(_ status: CompanionMacStatus) -> Data {
-        let normalized = status.refreshingLastSeen(at: Date(timeIntervalSince1970: 0))
-        return (try? CompanionJSON.encoder.encode(normalized)) ?? Data()
+        var base = status
+        base.operatorSnapshot = nil
+        var key = Self.steadyKey(base)
+        if let content = status.operatorSnapshot {
+            if contentKey?.at != content.updatedAt { contentKey = (content.updatedAt, Self.steadyKey(content)) }
+            key.append(contentKey?.data ?? Data())
+        }
+        return key
+    }
+
+    /// Figures that move all the time. They go out with the next heartbeat, but they are no reason to send a status.
+    private static let restlessFields: Set<String> = [
+        "lastSeen", "updatedAt", "sampledAt", "uptimeSeconds", "estimatedWatts", "chargingWatts", "systemLoad",
+        "temperatureCelsius", "verifiedDemand", "actualRPM", "targetRPM", "sensors",
+        "tokenDelta", "durationDeltaSeconds", "durationSeconds", "inputTokens", "outputTokens", "reasoningTokens", "cachedTokens"
+    ]
+    private static func steadyKey<T: Encodable>(_ value: T) -> Data {
+        func steady(_ value: Any) -> Any {
+            if let fields = value as? [String: Any] {
+                return fields.filter { !restlessFields.contains($0.key) }.mapValues(steady)
+            }
+            return (value as? [Any])?.map(steady) ?? value
+        }
+        guard let data = try? CompanionJSON.encoder.encode(value), let object = try? JSONSerialization.jsonObject(with: data),
+              let key = try? JSONSerialization.data(withJSONObject: steady(object), options: .sortedKeys) else { return Data() }
+        return key
     }
 
     private func historyFingerprint(_ history: CompanionHistorySnapshot) -> Data {
@@ -732,7 +795,8 @@ final class CompanionMacBridge {
             energyDays: history.energyDays,
             agentDays: history.agentDays,
             agentTypeDays: history.agentTypeDays,
-            storageBytes: history.storageBytes
+            // The database file grows all the time. That alone is no new history.
+            storageBytes: 0
         )
         return (try? CompanionJSON.encoder.encode(normalized)) ?? Data()
     }
@@ -745,12 +809,16 @@ final class CompanionMacBridge {
         diagnostics.consecutiveFailures += 1
     }
 
-    private func markSuccess() {
+    private func markSuccess(_ also: (inout CompanionSyncDiagnostics) -> Void = { _ in }) {
         guard iCloudOn else { return }
-        diagnostics.state = .succeeded
-        diagnostics.lastSuccessAt = Date()
-        diagnostics.lastError = nil
-        diagnostics.consecutiveFailures = 0
+        // One change, so what follows the diagnostics works once.
+        var new = diagnostics
+        also(&new)
+        new.state = .succeeded
+        new.lastSuccessAt = Date()
+        new.lastError = nil
+        new.consecutiveFailures = 0
+        diagnostics = new
     }
 
     private func markFailure(_ message: String, error: Error?) {
@@ -792,9 +860,13 @@ final class CompanionMacBridge {
         _ command: CompanionRemoteCommand,
         result: CompanionRemoteResult
     ) {
+        // A repeated command needs only the answer. The status and the chat of that moment would stay in memory for a day.
+        var kept = result
+        kept.status = nil
+        kept.operatorContent = nil
         commandLedger[command.nonce] = CommandLedgerEntry(
             phase: .completed,
-            result: result,
+            result: kept,
             updatedAt: Date()
         )
         persistLedger()
@@ -803,13 +875,7 @@ final class CompanionMacBridge {
     private func persistLedger() {
         let cutoff = Date().addingTimeInterval(-Self.commandLedgerRetention)
         commandLedger = commandLedger.filter { $0.value.updatedAt >= cutoff }
-        let compactLedger = commandLedger.mapValues { entry in
-            var result = entry.result
-            result?.status = nil
-            result?.operatorContent = nil
-            return CommandLedgerEntry(phase: entry.phase, result: result, updatedAt: entry.updatedAt)
-        }
-        guard let data = try? CompanionJSON.encoder.encode(compactLedger) else { return }
+        guard let data = try? CompanionJSON.encoder.encode(commandLedger) else { return }
         defaults.set(data, forKey: Self.commandLedgerKey)
     }
 

@@ -10,6 +10,8 @@ struct OperatorSkillIndexer {
 
     let sources: [Source]
     let maximumFileBytes: Int
+    /// The skills of the last index. Only the files that changed are read again.
+    var cache: LocalFileCache<OperatorSkill?>?
 
     init(sources: [Source], maximumFileBytes: Int = 128 * 1024) {
         self.sources = sources
@@ -17,8 +19,9 @@ struct OperatorSkillIndexer {
     }
 
     func index() -> [OperatorSkill] {
-        let keys: Set<URLResourceKey> = [.isRegularFileKey, .contentModificationDateKey]
-        return sources.flatMap { source -> [OperatorSkill] in
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey]
+        var paths: Set<String> = []
+        let skills = sources.flatMap { source -> [OperatorSkill] in
             guard let enumerator = FileManager.default.enumerator(
                 at: source.url,
                 includingPropertiesForKeys: Array(keys),
@@ -27,23 +30,33 @@ struct OperatorSkillIndexer {
             return enumerator.compactMap { item in
                 guard let url = item as? URL,
                       url.lastPathComponent == "SKILL.md",
-                      (try? url.resourceValues(forKeys: keys).isRegularFile) == true,
-                      let data = try? Data(contentsOf: url, options: [.mappedIfSafe]) else {
+                      let values = try? url.resourceValues(forKeys: keys),
+                      values.isRegularFile == true else {
                     return nil
                 }
-                let clipped = data.prefix(maximumFileBytes)
-                let modifiedAt = (try? url.resourceValues(forKeys: keys).contentModificationDate) ?? .distantPast
-                return OperatorSkill(
-                    id: "skill:\(stableHash(url.path))",
-                    sourceURL: url,
-                    name: name(from: clipped) ?? url.deletingLastPathComponent().lastPathComponent,
-                    sourceGroup: source.label,
-                    fingerprint: stableHash(Data(clipped)),
-                    modifiedAt: modifiedAt
-                )
+                paths.insert(url.path)
+                let modifiedAt = values.contentModificationDate ?? .distantPast
+                let read = { skill(at: url, modifiedAt: modifiedAt, group: source.label) }
+                guard let cache else { return read() }
+                return cache.value(for: url.path, stamp: LocalFileStamp(modified: modifiedAt, size: values.fileSize ?? 0), read: read)
             }
         }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        cache?.keep(paths)
+        return skills
+    }
+
+    private func skill(at url: URL, modifiedAt: Date, group: String) -> OperatorSkill? {
+        guard let data = try? Data(contentsOf: url, options: [.mappedIfSafe]) else { return nil }
+        let clipped = data.prefix(maximumFileBytes)
+        return OperatorSkill(
+            id: "skill:\(stableHash(url.path))",
+            sourceURL: url,
+            name: name(from: clipped) ?? url.deletingLastPathComponent().lastPathComponent,
+            sourceGroup: group,
+            fingerprint: stableHash(Data(clipped)),
+            modifiedAt: modifiedAt
+        )
     }
 
     private func name(from data: Data) -> String? {

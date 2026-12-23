@@ -7,7 +7,9 @@ struct CStateStoragePage: View {
     var parent = "This Mac"
     let back: () -> Void
     @ObservedObject private var model = StorageModel.shared
-    @StateObject private var hover = StorageHover()
+    /// The map and the list follow it. The page only keeps it, so a move of the pointer does not draw the page again.
+    @State private var hover = StorageHover()
+    @State private var reader = "storage " + UUID().uuidString
     @AppStorage("csStorageTabV1") private var tab = Tab.go
     @State private var asks: Ask?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -33,6 +35,8 @@ struct CStateStoragePage: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { tray }
         .csPageBack("Storage", to: parent, action: back)
         .onAppear { model.look() }
+        .csMacSeen { model.see($0, reader) }
+        .onDisappear { model.see(false, reader) }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.look() }
         .task { if AgentPreference.shared.installed == nil { await AgentPreference.shared.look() } }
         .confirmationDialog(askTitle, isPresented: Binding(get: { asks != nil }, set: { if !$0 { asks = nil } }), titleVisibility: .visible, presenting: asks) { ask in
@@ -135,7 +139,7 @@ struct CStateStoragePage: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Reading this Mac").csFont(.title3, .bold)
-                        CSMacCount("\(model.progress.items.formatted()) files, \(StorageFormat.size(model.progress.bytes))").csFont(.callout).foregroundStyle(CSColor.secondary)
+                        Text("\(model.progress.items.formatted()) files, \(StorageFormat.size(model.progress.bytes))").monospacedDigit().csFont(.callout).foregroundStyle(CSColor.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     Button { model.stop() } label: { CSLabel("Stop", icon: "stop") }.csButton()
                 }.padding(.bottom, 12)
@@ -144,7 +148,7 @@ struct CStateStoragePage: View {
                     CSMacLine()
                     HStack(spacing: 10) {
                         Text(top.name == "Users" ? "Home and other users" : top.name == "private" ? "macOS data" : top.name == "System" ? "macOS" : top.name).csFont(.body, .medium).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                        CSMacCount(StorageFormat.size(top.bytes)).csFont(.body, .semibold)
+                        Text(StorageFormat.size(top.bytes)).monospacedDigit().csFont(.body, .semibold)
                     }.csHeight(34).transition(.opacity)
                 }
                 Spacer(minLength: 0)
@@ -291,7 +295,7 @@ private struct StorageFolderList: View {
             CSMacEnter(title: "Go into \(StorageName.of(node))", isLit: isNear) { model.open(node) }.opacity(opens ? 1 : 0).disabled(!opens).accessibilityHidden(!opens).padding(.leading, -2)
         }
         .modifier(CSMacCardRow(isLit: isNear))
-        .onHover { if $0 { hover.node = node } else if hover.node === node { hover.node = nil } }
+        .onHover { if $0 { hover.set(node) } else if hover.node === node { hover.set(nil) } }
         .contextMenu { if node.isPlace { StorageMenu(model: model, node: node) } }
     }
     private func swatch(_ color: Color) -> some View { RoundedRectangle(cornerRadius: 3, style: .continuous).fill(color).frame(width: 10, height: 10) }

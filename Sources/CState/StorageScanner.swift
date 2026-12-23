@@ -148,7 +148,8 @@ final class StorageScanner {
     func run() -> StorageScan? {
         todo = [Folder(root, nil, lane: -1)]
         let group = DispatchGroup()
-        for _ in 0..<min(max(ProcessInfo.processInfo.activeProcessorCount, 4), 12) {
+        // The disk answers a few questions at a time. More threads only wait for each other, and that costs power.
+        for _ in 0..<min(max(ProcessInfo.processInfo.activeProcessorCount / 2, 4), 6) {
             group.enter()
             let thread = Thread { [self] in work(); group.leave() }
             thread.qualityOfService = .userInitiated; thread.stackSize = 1 << 20

@@ -3,6 +3,32 @@ import SwiftUI
 @MainActor
 final class MonitorBotWindowController:NSWindowController {
     private let localModel:CStateLocalWorkspaceModel
+    private var closing:NSObjectProtocol?
+    private var resting:Task<Void,Never>?
+    /// A closed window keeps all of its views, the 3D Mac and its pictures. Ten minutes after it closed, `rest` lets go of it.
+    /// A window with an open form stays, because the person can come back to it.
+    func whenUnused(_ rest:@escaping (NSRect)->Void) {
+        guard let window,closing==nil else{return}
+        closing=NotificationCenter.default.addObserver(forName:NSWindow.willCloseNotification,object:window,queue:.main){[weak self] _ in
+            MainActor.assumeIsolated{
+                self?.resting?.cancel()
+                self?.resting=Task{[weak self] in
+                    while true {
+                        do{try await Task.sleep(for:.seconds(Self.restAfter),tolerance:.seconds(Self.restAfter/10))}catch{return}
+                        guard let self,let window=self.window,!window.isVisible,!window.isMiniaturized else{return}
+                        if CSMacNavigation.main.dialog==nil,CSMacSide.shared.item?.isForm != true,window.attachedSheet==nil {rest(window.frame);return}
+                    }
+                }
+            }
+        }
+    }
+    private static let restAfter:Double={
+        #if DEBUG
+        if let text=ProcessInfo.processInfo.environment["CS_REST"],let seconds=Double(text){return seconds}
+        #endif
+        return 600
+    }()
+    deinit {resting?.cancel();if let closing{NotificationCenter.default.removeObserver(closing)}}
     init(model:MonitorBotModel,local:CStateLocalWorkspaceModel){
         localModel=local
         let root=CSMacRoot(bot:model,refreshLocal:local.refresh){navigation in CStateLocalWorkspaceView(navigation:navigation,model:local)}
@@ -24,7 +50,7 @@ final class MonitorBotWindowController:NSWindowController {
         #endif
         window.styleMask.insert([.resizable,.miniaturizable]);window.toolbarStyle = .unified;window.titlebarAppearsTransparent=true;window.styleMask.insert(.fullSizeContentView);window.minSize=NSSize(width:760,height:540);window.center();super.init(window:window)}
     required init?(coder:NSCoder){nil}
-    func show(){showWindow(nil);NSApp.activate(ignoringOtherApps:true);window?.makeKeyAndOrderFront(nil)}
+    func show(){resting?.cancel();showWindow(nil);NSApp.activate(ignoringOtherApps:true);window?.makeKeyAndOrderFront(nil)}
 }
 
 

@@ -9,28 +9,31 @@ struct CStateCoolingCard: View {
     let help: CStateCoolingHelp?
     let act: (CStateCoolingHelp.Action) -> Void
     let report: () -> String?
-    @ObservedObject private var stats = CSMacStats.shared
     @State private var showsSensors = false
     @State private var copied = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private struct Gauge { let title: String, value: String; var part: Double? = nil; var isHigh = false }
-    private var gauges: [Gauge] {
-        var list: [Gauge] = []
-        if let now = data.machine.temperatureCelsius ?? stats.reading?.temperature {
-            list.append(Gauge(title: "Temperature", value: "\(Int(now.rounded())) °C", part: (now - 20) / 90, isHigh: stats.reading?.isHot ?? false))
+    /// The heat and the fans. Only this part follows the readings.
+    private struct Gauges: View {
+        let data: CStateDeviceSnapshot
+        /// What macOS says, for a Mac without readings.
+        let heat: String
+        @ObservedObject private var stats = CSMacStats.shared
+        private struct Gauge { let title: String, value: String; var part: Double? = nil; var isHigh = false }
+        private var gauges: [Gauge] {
+            var list: [Gauge] = []
+            if let now = data.machine.temperatureCelsius ?? stats.reading?.temperature {
+                list.append(Gauge(title: "Temperature", value: "\(Int(now.rounded())) °C", part: (now - 20) / 90, isHigh: stats.reading?.isHot ?? false))
+            }
+            // The helper knows more about a fan. Without it, the speed comes from the same sensors as on the Power page.
+            let own = stats.reading?.fanSpeeds ?? [], top = stats.reading?.fanMaximum
+            let fans: [(rpm: Double, top: Double?)] = data.fans.isEmpty ? own.map { ($0, top) } : data.fans.map { ($0.actualRPM, $0.maximumRPM ?? top) }
+            for (i, fan) in fans.enumerated() {
+                list.append(Gauge(title: fans.count == 1 ? "Fan" : "Fan \(i + 1)", value: fan.rpm < 1 ? "Stopped" : "\(Int(fan.rpm.rounded()).formatted()) RPM", part: fan.top.map { fan.rpm / max($0, 1) }))
+            }
+            return list
         }
-        // The helper knows more about a fan. Without it, the speed comes from the same sensors as on the Power page.
-        let own = stats.reading?.fanSpeeds ?? [], top = stats.reading?.fanMaximum
-        let fans: [(rpm: Double, top: Double?)] = data.fans.isEmpty ? own.map { ($0, top) } : data.fans.map { ($0.actualRPM, $0.maximumRPM ?? top) }
-        for (i, fan) in fans.enumerated() {
-            list.append(Gauge(title: fans.count == 1 ? "Fan" : "Fan \(i + 1)", value: fan.rpm < 1 ? "Stopped" : "\(Int(fan.rpm.rounded()).formatted()) RPM", part: fan.top.map { fan.rpm / max($0, 1) }))
-        }
-        return list
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        var body: some View {
             HStack(alignment: .top, spacing: 16) {
                 let gauges = gauges
                 if gauges.isEmpty { CSMacFigure(title: "Heat", value: heat) } else {
@@ -41,7 +44,13 @@ struct CStateCoolingCard: View {
                         }
                     }
                 }
-            }.padding(16)
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Gauges(data: data, heat: heat).padding(16)
             if let help { CSMacLine().padding(.horizontal, 16); helper(help) }
             if !data.sensors.isEmpty { CSMacLine().padding(.horizontal, 16); sensors }
         }
@@ -136,6 +145,7 @@ struct CStateAboutMacCard: View {
         .background(CSMac.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
+    private static let span: DateComponentsFormatter = { let f = DateComponentsFormatter(); f.allowedUnits = [.day, .hour, .minute]; f.unitsStyle = .abbreviated; f.maximumUnitCount = 2; return f }()
     private var facts: [(String, String)] {
         var list: [(String, String)] = []
         if let chip = MacHardware.chip { list.append(("Chip", chip)) }
@@ -143,8 +153,7 @@ struct CStateAboutMacCard: View {
         list.append(("Processor", MacHardware.cores ?? "\(data.processorCount) cores"))
         if let graphics = MacHardware.graphicsCores { list.append(("Graphics", "\(graphics) cores")) }
         if let disk = data.storage { list.append(("Disk", MacFormat.disk(disk.totalBytes))) }
-        let format = DateComponentsFormatter(); format.allowedUnits = [.day, .hour, .minute]; format.unitsStyle = .abbreviated; format.maximumUnitCount = 2
-        if let time = format.string(from: data.uptime) { list.append(("Running for", time)) }
+        if let time = Self.span.string(from: data.uptime) { list.append(("Running for", time)) }
         return list
     }
 }

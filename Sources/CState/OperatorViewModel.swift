@@ -246,8 +246,8 @@ final class OperatorViewModel: ObservableObject {
     var boardLanes: [String] {
         switch boardGrouping {
         case .status:
-            return boardStateOrder.map(\.title)
-                .filter { lane in boardThreads.contains { boardLane(for: $0) == lane } }
+            let used = Set(boardThreads.map { boardLane(for: $0) })
+            return boardStateOrder.map(\.title).filter(used.contains)
         case .workflow:
             // Empty lanes stay, so a chat can be dropped on them.
             return workflowLanes
@@ -261,12 +261,13 @@ final class OperatorViewModel: ObservableObject {
     private var lanesForCodexSections: [String] {
         let threads = boardThreads
         let lanes = Array(Set(threads.map { boardLane(for: $0) }))
-        func place(_ lane: String) -> (Int, Int) {
-            if let codex = threads.first(where: { $0.source == .codex && $0.boardLane == lane }) {
-                return (0, codex.sectionPosition ?? Int.max)
-            }
-            return (1, threads.first(where: { $0.boardLane == lane })?.sectionOrder ?? Int.max)
+        // The first chat of each section says where it stands.
+        var codex: [String: Int] = [:], other: [String: Int] = [:]
+        for thread in threads {
+            if thread.source == .codex, codex[thread.boardLane] == nil { codex[thread.boardLane] = thread.sectionPosition ?? Int.max }
+            if other[thread.boardLane] == nil { other[thread.boardLane] = thread.sectionOrder ?? Int.max }
         }
+        func place(_ lane: String) -> (Int, Int) { codex[lane].map { (0, $0) } ?? (1, other[lane] ?? Int.max) }
         return lanes.sorted { leftLane, rightLane in
             if leftLane == "No section" { return false }
             if rightLane == "No section" { return true }

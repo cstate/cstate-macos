@@ -174,9 +174,23 @@ final class CStateLocalWorkspaceModel: ObservableObject {
     }
 
     func refreshDevice() {
-        device = deviceProvider()
+        let new = deviceProvider()
+        // The page asks every five seconds. It draws again only when it has something new to show.
+        if new.map(Shown.init) != device.map(Shown.init) { device = new }
         let help = AppDistribution.supportsFanControl ? coolingHelpProvider() : .appStore
         if help != coolingHelp { coolingHelp = help }
+    }
+}
+
+/// What the pages show of a reading. The load has its own tiles, and the time since the start shows no seconds.
+private struct Shown: Equatable {
+    let name: String, battery: Int?, isCharging: Bool, isAwake: Bool, awake: String, displayAsleep: Bool, heat: String, temperature: Int?
+    let fans: [CompanionFanStatus], sensors: [CompanionTemperatureSensor], disk: Int64?, minutes: Int
+    init(_ d: CStateDeviceSnapshot) {
+        name = d.machine.name; battery = d.machine.batteryPercent.map { Int($0.rounded()) }; isCharging = d.machine.isCharging
+        isAwake = d.machine.isKeepingAwake; awake = "\(d.machine.awakeModeRaw)"; displayAsleep = d.machine.displayAsleep
+        heat = "\(d.machine.thermalState)"; temperature = d.machine.temperatureCelsius.map { Int($0.rounded()) }
+        fans = d.fans; sensors = d.sensors; disk = d.storage.map { $0.availableBytes / 100_000_000 }; minutes = Int(d.uptime / 60)
     }
 }
 
@@ -222,6 +236,8 @@ private struct CStateThisMacView: View {
     @ObservedObject var model: CStateLocalWorkspaceModel
     /// Each copy of the page asks for its own readings, so one that leaves does not stop the other.
     @State private var reader = "thisMac " + UUID().uuidString
+    /// The window is on the screen.
+    @State private var isSeen = false
     // CompanionMacBridge follows the switch.
     @AppStorage(CompanionMacBridge.iCloudKey) private var iCloud = true
     @AppStorage(CompanionMacBridge.iCloudRemovalKey) private var removesFromICloud = false
@@ -264,13 +280,13 @@ private struct CStateThisMacView: View {
         .onChange(of: model.showsCooling) { if $0 { showCooling(scroll) } }
         .onAppear { if model.showsCooling { showCooling(scroll) } }
         }
-        .onAppear { CSMacStats.shared.want(2, for: reader) }
+        .csMacSeen { seen in isSeen = seen; CSMacStats.shared.want(seen ? 2 : nil, for: reader) }
         .onDisappear { CSMacStats.shared.want(nil, for: reader) }
-        .task {
-            model.refreshDevice()
-            while !Task.isCancelled {
-                do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
+        .onAppear { model.refreshDevice() }
+        .task(id: isSeen) {
+            while isSeen, !Task.isCancelled {
                 if NSApp.isActive { model.refreshDevice() }
+                do { try await Task.sleep(for: .seconds(5), tolerance: .seconds(1)) } catch { return }
             }
         }
     }

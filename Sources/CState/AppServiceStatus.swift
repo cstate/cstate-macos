@@ -11,7 +11,8 @@ final class AppServiceStatus: @unchecked Sendable {
     static let changed = Notification.Name("cstateServiceStatusChanged")
     static let mainApp = AppServiceStatus(.mainApp)
 
-    private static let maxAge: TimeInterval = 30
+    /// The menu and the windows ask for a new value themselves when they open.
+    private static let maxAge: TimeInterval = 300
     private let service: SMAppService
     private let queue: DispatchQueue
     private let lock = NSLock()

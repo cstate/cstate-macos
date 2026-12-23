@@ -31,7 +31,8 @@ struct NetworkWindowWatch: NSViewRepresentable {
 
 /// The speed of the whole Mac. A drag over it picks a time, and a click picks the spike under the pointer.
 struct NetworkTimeline: View {
-    let points: [NetworkModel.Point]
+    @ObservedObject var pace: NetworkPace
+    private var points: [NetworkPace.Point] { pace.points }
     /// Before this time cState counted the Mac, but not its apps.
     let since: Date?
     let range: ClosedRange<Date>?
@@ -105,7 +106,7 @@ struct NetworkTimeline: View {
         guard points.count > 1 else { return }
         let top = top, width = size.width - 4
         func at(_ time: Date, _ value: Double) -> CGPoint { CGPoint(x: x(time, width: width), y: size.height - 1 - (size.height - 8) * value / top) }
-        func line(_ value: (NetworkModel.Point) -> Double) -> Path { Path { $0.addLines(points.map { at($0.time, value($0)) }) } }
+        func line(_ value: (NetworkPace.Point) -> Double) -> Path { Path { $0.addLines(points.map { at($0.time, value($0)) }) } }
         let picked = range.map { CGRect(x: x($0.lowerBound, width: width), y: 0, width: max(x($0.upperBound, width: width) - x($0.lowerBound, width: width), 2), height: size.height) }
         if let picked { context.fill(Path(roundedRect: picked, cornerRadius: 4, style: .continuous), with: .color(CSMac.selected)) }
         func paint(_ context: GraphicsContext, _ strength: Double) {

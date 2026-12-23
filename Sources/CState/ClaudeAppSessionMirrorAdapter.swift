@@ -77,7 +77,8 @@ final class ClaudeAppSessionMirrorAdapter {
                 if let record = cached.value { parsed.append(record) }
                 continue
             }
-            if let record = Self.record(at: file.url) {
+            // A record can be megabytes of JSON, so its objects go before the next one.
+            if let record = autoreleasepool(invoking: { Self.record(at: file.url) }) {
                 keep[key] = Cached(stamp: file.stamp, value: record)
                 parsed.append(record)
             } else if let old = records[key]?.value {

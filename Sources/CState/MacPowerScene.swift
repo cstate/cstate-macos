@@ -23,21 +23,21 @@ struct MacPowerScene: NSViewRepresentable {
     @Binding var part: PowerPart
     /// Watts through each lane. A lane without a number runs at one slow speed, and zero stops it.
     let watts: [PowerPart: Double]
+    /// The charger gives all it can and the battery adds the rest.
+    var isShort = false
     /// Turns per minute of each fan. Empty when the Mac has none.
     let fans: [Double]
     var onTurn: () -> Void = {}
-    var onSeen: (Bool) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeNSView(context: Context) -> MacPowerSceneView { MacPowerSceneView() }
     func updateNSView(_ view: MacPowerSceneView, context: Context) {
         view.onPick = { part = $0 }
-        view.onSeen = onSeen; view.onTurn = onTurn
+        view.onTurn = onTurn
         view.moves = !reduceMotion
         view.selected = part
+        view.isShort = isShort
         view.lanes.set(watts, fans: fans)
-        // Fast blades need more pictures, or they seem to turn backwards.
-        view.preferredFramesPerSecond = (fans.max() ?? 0) > 3_000 ? 60 : 30
     }
 }
 
@@ -45,6 +45,8 @@ struct MacPowerScene: NSViewRepresentable {
 final class PowerLanes: NSObject, SCNSceneRendererDelegate {
     struct Lane {
         let part: PowerPart
+        /// Shows only while the battery helps the charger.
+        let helps: Bool
         let points: [SIMD3<Float>]
         let dots: [SCNNode]
         let length: Float
@@ -62,6 +64,7 @@ final class PowerLanes: NSObject, SCNSceneRendererDelegate {
     static let gap: Float = 0.2
     private let lock = NSLock()
     private var speeds: [PowerPart: Float] = [:]
+    private var isShort = false
     private var last: TimeInterval?
     var lanes: [Lane] = []
     var blades: [SCNNode] = []
@@ -69,11 +72,13 @@ final class PowerLanes: NSObject, SCNSceneRendererDelegate {
     private static let calm = 1_400.0
     private var goals: [Float] = [], turns: [Float] = [0, 0], angles: [Float] = [0, 0]
 
+    func set(isShort: Bool) { lock.lock(); self.isShort = isShort; lock.unlock() }
     func set(_ watts: [PowerPart: Double], fans: [Double]) {
         lock.lock()
         // 2,000 turns a minute shows as one turn a second. The eye can not follow the real speed.
+        // With seven blades and 30 pictures a second, more than two turns a second would seem to go backwards.
         let read = fans.isEmpty ? [Self.calm] : fans
-        goals = blades.indices.map { Float(max(read[min($0, read.count - 1)], 0) / 2_000) }
+        goals = blades.indices.map { Float(min(max(read[min($0, read.count - 1)], 0) / 2_000, 2)) }
         // 5 W is a slow walk and 60 W is a rush. A part without a meter gets the slow walk.
         for part in PowerPart.allCases {
             let value = watts[part]
@@ -83,7 +88,7 @@ final class PowerLanes: NSObject, SCNSceneRendererDelegate {
     }
     func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
         let step = Float(min(max(time - (last ?? time), 0), 0.1)); last = time
-        lock.lock(); let speeds = speeds, goals = goals; lock.unlock()
+        lock.lock(); let speeds = speeds, goals = goals, isShort = isShort; lock.unlock()
         for (n, goal) in goals.enumerated() where n < turns.count {
             // A fan needs about a second to reach a new speed.
             turns[n] += (goal - turns[n]) * min(step * 2.5, 1)
@@ -98,7 +103,8 @@ final class PowerLanes: NSObject, SCNSceneRendererDelegate {
             for (n, dot) in lanes[i].dots.enumerated() {
                 let at = lanes[i].offset + gap * Float(n)
                 dot.simdPosition = lanes[i].place(at < 0 ? at + lanes[i].length : at)
-                dot.isHidden = speed == 0
+                let hides = speed == 0 || lanes[i].helps && !isShort
+                if dot.isHidden != hides { dot.isHidden = hides }
             }
         }
     }
@@ -106,10 +112,23 @@ final class PowerLanes: NSObject, SCNSceneRendererDelegate {
 
 final class MacPowerSceneView: SCNView {
     var onPick: (PowerPart) -> Void = { _ in }
-    var onSeen: (Bool) -> Void = { _ in }
     let lanes = PowerLanes()
     var onTurn: () -> Void = {}
     var moves = true { didSet { if moves != oldValue { run() } } }
+    /// The cable is orange and thicker, because it is full. The battery sends three wide orange lanes to help.
+    var isShort = false {
+        didSet {
+            guard isShort != oldValue else { return }
+            lanes.set(isShort: isShort)
+            change(0.4) {
+                paint()
+                for wire in wires { wire.simdScale = isShort ? SIMD3(1.7, 1, 1.7) : SIMD3(1, 1, 1) }
+                for lane in lanes.lanes where lane.part == .battery { lane.dots.forEach { $0.simdScale = SIMD3(repeating: isShort ? 1.5 : 1) } }
+            }
+            // Without motion, one pass shows or hides the lanes.
+            if !moves { lanes.renderer(self, updateAtTime: 0) }
+        }
+    }
     var selected = PowerPart.chip { didSet { if selected != oldValue { pick() } } }
 
     private let turntable = SCNNode()
@@ -117,19 +136,20 @@ final class MacPowerSceneView: SCNView {
     private var bodies: [Body] = []
     private var hovered: PowerPart? { didSet { if hovered != oldValue { change(0.14) { paint() }; toolTip = hovered?.title; (hovered == nil ? NSCursor.openHand : .pointingHand).set() } } }
     private let lid = SCNNode(), dots = SCNNode()
+    private var wires: [SCNNode] = []
     private static let lean: CGFloat = -0.3
     private var yaw: CGFloat = -0.42, pitch: CGFloat = 0
     private var pressed: NSPoint?, dragged = false, opened = false
     /// How fast the pointer turns the laptop, for the glide after a drag.
     private var spin: CGFloat = 0, spinTime: TimeInterval = 0
-    private var watcher: NSObjectProtocol?
+    private lazy var sight = CSMacSight(self) { [weak self] _ in self?.run() }
 
     init() {
         super.init(frame: .zero, options: nil)
         let scene = SCNScene()
         self.scene = scene
         backgroundColor = .clear
-        antialiasingMode = .multisampling4X
+        antialiasingMode = .multisampling2X
         preferredFramesPerSecond = 30
         delegate = lanes
         setAccessibilityElement(false)
@@ -140,7 +160,6 @@ final class MacPowerSceneView: SCNView {
         lanes.renderer(self, updateAtTime: 0)
     }
     required init?(coder: NSCoder) { nil }
-    deinit { if let watcher { NotificationCenter.default.removeObserver(watcher) } }
 
     // MARK: Model
 
@@ -194,6 +213,7 @@ final class MacPowerSceneView: SCNView {
         let bend: Float = 1.94 // The screen middle, from the lean of the lid.
         lane(.charger, [[-2.33, 0.1, -0.05], [-1.95, 0.05, -0.05], [-1.62, 0.16, -0.32], [-0.84, 0.16, -0.36]], cable: true)
         lane(.battery, [[-0.46, 0.18, 0.5], [-0.46, 0.18, -0.36]])
+        for x: Float in [-0.92, 0.23] { lane(.battery, [[x, 0.18, 0.5], [x, 0.18, 0.02], [-0.46, 0.18, -0.36]], helps: true) }
         lane(.chip, [[-0.8, 0.18, -0.5], [-0.2, 0.18, -0.5]])
         lane(.storage, [[0.2, 0.18, -0.44], [0.6, 0.18, -0.44]])
         lane(.cooling, [[-0.2, 0.22, -0.8], [-1.18, 0.22, -0.7]])
@@ -209,18 +229,19 @@ final class MacPowerSceneView: SCNView {
     }
 
     /// A lane of dots, with a cable under it where the real one shows.
-    private func lane(_ part: PowerPart, _ points: [SIMD3<Float>], cable: Bool = false) {
+    private func lane(_ part: PowerPart, _ points: [SIMD3<Float>], cable: Bool = false, helps: Bool = false) {
         let length = zip(points, points.dropFirst()).map { simd_length($1 - $0) }.reduce(0, +)
         let ball = SCNSphere(radius: 0.03), paint = SCNMaterial(); paint.lightingModel = .constant
         ball.segmentCount = 10; ball.materials = [paint]
         let balls = (0..<max(Int((length / PowerLanes.gap).rounded()), 2)).map { _ in SCNNode(geometry: ball) }
         balls.forEach { $0.categoryBitMask = 2; dots.addChildNode($0) }
-        lanes.lanes.append(.init(part: part, points: points, dots: balls, length: length))
+        lanes.lanes.append(.init(part: part, helps: helps, points: points, dots: balls, length: length))
         guard cable else { return }
         for (a, b) in zip(points, points.dropFirst()).prefix(2) {
             let wire = SCNCylinder(radius: 0.022, height: CGFloat(simd_length(b - a)))
             add(wire, 0, 0, 0, .charger, 0xBDBBB5, 0x5C5C61, lifts: false)
             guard let node = bodies.last?.node else { continue }
+            wires.append(node)
             node.simdPosition = (a + b) / 2 - SIMD3(0, 0.03, 0)
             node.simdOrientation = simd_quatf(from: SIMD3(0, 1, 0), to: simd_normalize(b - a))
         }
@@ -236,10 +257,14 @@ final class MacPowerSceneView: SCNView {
         for body in bodies where body.paints {
             let base = color(isDark ? body.dark : body.light)
             let on = body.part != nil && body.part == selected, near = body.part != nil && body.part == hovered
-            body.node.geometry?.firstMaterial?.diffuse.contents = on ? orange : near ? base.blended(withFraction: 0.35, of: orange) ?? base : base
+            body.node.geometry?.firstMaterial?.diffuse.contents = on || isShort && wires.contains { $0 === body.node } ? orange : near ? base.blended(withFraction: 0.35, of: orange) ?? base : base
         }
         for body in bodies where !body.paints { body.node.geometry?.firstMaterial?.diffuse.contents = color(isDark ? body.dark : body.light) }
-        for lane in lanes.lanes { lane.dots.first?.geometry?.firstMaterial?.diffuse.contents = lane.part == selected ? orange : color(isDark ? 0xFFFFFF : 0x141515) }
+        for lane in lanes.lanes {
+            // The dots of a full cable keep their own color, or nobody sees them on the orange wire.
+            let on = isShort && lane.part == .charger ? false : lane.part == selected || isShort && lane.part == .battery
+            lane.dots.first?.geometry?.firstMaterial?.diffuse.contents = on ? orange : color(isDark ? 0xFFFFFF : 0x141515)
+        }
         needsDisplay = true
     }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); paint() }
@@ -286,19 +311,15 @@ final class MacPowerSceneView: SCNView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let watcher { NotificationCenter.default.removeObserver(watcher) }
-        watcher = window.map { window in
-            NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.run() } }
-        }
+        sight.follow()
         run()
     }
-    /// The dots move only while somebody can see them.
+    /// The dots move only while somebody can see them and cState is in front. Behind another app, the laptop stands still.
     private func run() {
-        let seen = window?.occlusionState.contains(.visible) ?? false
-        rendersContinuously = moves && seen
-        isPlaying = moves && seen
-        if seen { open() }
-        onSeen(seen)
+        let runs = moves && sight.isSeen
+        rendersContinuously = runs
+        isPlaying = runs
+        if window?.occlusionState.contains(.visible) == true { open() }
     }
 
     // MARK: Pointer

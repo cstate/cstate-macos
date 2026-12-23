@@ -20,7 +20,7 @@ struct CStateMacTiles: View {
         VStack(alignment: .leading, spacing: 8) {
             if let r = stats.reading {
                 CSTileFlow {
-                    ForEach(tiles.filter { shows($0, r) }, id: \.self) { one($0, r).layoutValue(key: CSTileFlow.IsHalf.self, value: size($0) == .half && !isEditing) }
+                    ForEach(shown(r), id: \.tile) { item in one(item.tile, item.face, r).layoutValue(key: CSTileFlow.IsHalf.self, value: size(item.tile) == .half && !isEditing) }
                 }
             } else { CSMacLoading("Reading this Mac…") }
             if let r = stats.reading, !alerts.now.isEmpty, !isEditing {
@@ -38,15 +38,21 @@ struct CStateMacTiles: View {
     }
 
     private func size(_ tile: CSPanelLayout.Tile) -> CSPanelLayout.TileSize { sizes[tile] ?? tile.standardSize }
-    private func shows(_ tile: CSPanelLayout.Tile, _ r: MacReading) -> Bool { isLine(tile) ? r.battery != nil || !isPanel : face(tile, r) != nil }
+    /// The tiles that this Mac has a reading for, each with its face. A face walks over two minutes of readings, so it is made once.
+    private func shown(_ r: MacReading) -> [(tile: CSPanelLayout.Tile, face: Face?)] {
+        tiles.compactMap { tile in
+            if isLine(tile) { return r.battery != nil || !isPanel ? (tile, nil) : nil }
+            return face(tile, r).map { (tile, $0) }
+        }
+    }
     /// A wide battery is a line with the way of the power. The editor needs that room for its buttons.
     private func isLine(_ tile: CSPanelLayout.Tile) -> Bool { tile == .battery && size(tile) != .half && !isEditing }
 
-    @ViewBuilder private func one(_ tile: CSPanelLayout.Tile, _ r: MacReading) -> some View {
+    @ViewBuilder private func one(_ tile: CSPanelLayout.Tile, _ face: Face?, _ r: MacReading) -> some View {
         if isLine(tile) {
             CStatePowerLine(reading: r, battery: r.battery, moves: style != .number, needsAttention: alerts.now.contains(.battery)) { MacPowerModel.shared.openPage() }
                 .contextMenu { Button("Open Power") { MacPowerModel.shared.openPage() }; items(tile) }
-        } else if let face = face(tile, r) { self.tile(face, tile) }
+        } else if let face { self.tile(face, tile) }
     }
 
     /// What a right click offers on every tile: its size and its place in the floating panel.
@@ -138,7 +144,7 @@ struct CStateMacTiles: View {
         case .storage:
             guard tracking.isOn(.storage) else { return off(.storage) }
             guard let free = r.storageFree, let part = r.storageFreePercent else { return nil }
-            let canGo = StorageModel.shared.phase == .ready ? StorageModel.shared.safeBytes : 0
+            let canGo = StorageModel.shared.canGoBytes
             return Face(title: tile.title, value: MacFormat.disk(free), note: "free", corner: "\(min(Int((100 - part).rounded()), 99))% full", part: 1 - part / 100, blocks: [1 - part / 100], help: [r.storageTotal.map { "of \(MacFormat.disk($0))" }, canGo > 0 ? "\(StorageFormat.size(canGo)) can go" : nil].compactMap { $0 }.joined(separator: "\n"),
                         alert: .storage, page: { StorageModel.shared.openPage() }, reading: .storage)
         case .cooling:
@@ -171,6 +177,14 @@ struct CSTileFlow: Layout {
     struct IsHalf: LayoutValueKey { static let defaultValue = true }
     var gap: CGFloat = 8
 
+    /// The frames by width. SwiftUI asks for the size a few times and then for the places, and it makes a new cache when a tile changes.
+    func makeCache(subviews: Subviews) -> [CGFloat: [CGRect]] { [:] }
+    private func frames(_ width: CGFloat, _ views: Subviews, _ cache: inout [CGFloat: [CGRect]]) -> [CGRect] {
+        if let known = cache[width] { return known }
+        let frames = frames(width, views)
+        cache[width] = frames
+        return frames
+    }
     private func frames(_ width: CGFloat, _ views: Subviews) -> [CGRect] {
         var frames: [CGRect] = [], y: CGFloat = 0, index = 0
         let half = (width - gap) / 2
@@ -190,12 +204,12 @@ struct CSTileFlow: Layout {
         }
         return frames
     }
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGFloat: [CGRect]]) -> CGSize {
         let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 292, height: 0)).width
-        return CGSize(width: width, height: frames(width, subviews).last?.maxY ?? 0)
+        return CGSize(width: width, height: frames(width, subviews, &cache).last?.maxY ?? 0)
     }
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (view, frame) in zip(subviews, frames(bounds.width, subviews)) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGFloat: [CGRect]]) {
+        for (view, frame) in zip(subviews, frames(bounds.width, subviews, &cache)) {
             view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
         }
     }
@@ -238,7 +252,7 @@ struct CSPanelTileEditor: View {
                 }
             }
         }
-        .onAppear { CSMacStats.shared.want(5, for: reader) }
+        .csMacSeen { CSMacStats.shared.want($0 ? 5 : nil, for: reader) }
         .onDisappear { CSMacStats.shared.want(nil, for: reader) }
     }
 

@@ -101,13 +101,22 @@ SIL Open Font License, Version 1.1. The full licence text ships in the app as
 Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors
 (https://github.com/googlefonts/atkinson-hyperlegible-next)
 
-## skills, nostics, tar and yaml
+## Packages of the cstate command
 
-The skills helper in `Contents/Resources/cstate-skills` bundles these npm packages without changes:
+The `cstate` command in `Contents/Resources/cstate-cli` brings about 170 npm packages in its `node_modules` folder. Only type
+files and source maps are left out. The licenses are MIT, ISC, BSD, Apache 2.0, Blue Oak 1.0.0, 0BSD and Python 2.0. The name,
+version and license of a package stand in its `package.json`, and its full licence text is in its own folder. `csv-stringify`
+has no licence file there: it is by Adaltas, MIT License, https://github.com/adaltas/node-csv.
+
+The skills part uses these packages:
 
 - `skills` 1.11.0 by Vercel, MIT License, https://github.com/vercel-labs/skills
 - `nostics` 1.4.0, MIT License
 - `tar` 8.1.10 by Isaac Z. Schlueter, Blue Oak Model License 1.0.0, https://github.com/isaacs/node-tar
 - `yaml` 2.9.1 by Eemeli Aro, ISC License, https://github.com/eemeli/yaml
 
-Each package's full licence text ships in its own folder.
+## IP to ASN Lite by DB-IP
+
+The Network page names the company of an internet address with `address-owners.bin`. It is made from the IP to ASN Lite database by DB-IP (December 2026), https://db-ip.com.
+Creative Commons Attribution 4.0 International License, https://creativecommons.org/licenses/by/4.0/.
+Changes: only the address ranges and the names of their owners are kept, long company names are shortened, gaps inside an IPv6 block with one owner are filled, and the address blocks that Cloudflare publishes are added.

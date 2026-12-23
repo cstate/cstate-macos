@@ -183,7 +183,8 @@ final class NetTop: @unchecked Sendable {
         process.standardInput = input; process.standardOutput = output; process.standardError = FileHandle.nullDevice
         guard (try? process.run()) != nil else { return nil }
         let limit = DispatchWorkItem { if process.isRunning { process.terminate() } }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5, execute: limit)
+        // This takes under a second, but 5 seconds and more on a very busy Mac.
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 20, execute: limit)
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit(); limit.cancel()
         guard process.terminationStatus == 0 else { return nil }
@@ -233,6 +234,10 @@ final class NetworkWatch: @unchecked Sendable {
     private var flows: [Pointer: Flow] = [:]
     private var counts: [Pointer: (UInt64, UInt64)] = [:]
     private var over: [Flow] = []
+    /// The sources whose process is known, and the ones that stay inside this Mac.
+    private var met = Set<Pointer>(), inside = Set<Pointer>()
+    /// The name of an interface by its number. To ask macOS costs more than all the rest here.
+    private var interfaces: [UInt32: String] = [:], interfacesAt = Date.distantPast
 
     init(queue: DispatchQueue, onProcess: @escaping (pid_t, String) -> Void) { self.queue = queue; self.onProcess = onProcess }
 
@@ -249,25 +254,33 @@ final class NetworkWatch: @unchecked Sendable {
     }
     func stop() {
         if let manager { Self.calls?.destroy(manager) }
-        manager = nil; flows = [:]; counts = [:]; over = []
+        manager = nil; flows = [:]; counts = [:]; over = []; met = []; inside = []; interfaces = [:]
     }
 
     private func describe(_ source: Pointer, _ about: NSDictionary) {
-        guard let pid = (about["processID"] as? NSNumber)?.int32Value else { return }
+        guard !inside.contains(source), let pid = (about["processID"] as? NSNumber)?.int32Value else { return }
         let name = about["processName"] as? String ?? ""
         // A tool such as curl can be gone before its connection has an address. Its parents are known only while it lives.
-        if flows[source] == nil { onProcess(pid, name) }
-        guard let remote = NetworkAddress.read(about["remoteAddress"] as? Data), ![.none, .thisMac].contains(remote.address.place) else { return }
+        if met.insert(source).inserted { onProcess(pid, name) }
+        guard let remote = NetworkAddress.read(about["remoteAddress"] as? Data), remote.address.place != .none else { return }
         // Traffic from this Mac to itself does not use the network.
-        var link = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
-        let interface = (about["interface"] as? NSNumber).flatMap { if_indextoname($0.uint32Value, &link) == nil ? nil : String(cString: link) } ?? ""
-        guard !interface.hasPrefix("lo") else { return }
+        let interface = (about["interface"] as? NSNumber).map { self.interface($0.uint32Value) } ?? ""
+        guard remote.address.place != .thisMac, !interface.hasPrefix("lo") else { inside.insert(source); return }
         let local = NetworkAddress.read(about["localAddress"] as? Data), isTCP = about["provider"] as? String == "TCP"
         let tuple = NetworkTuple(pid: pid, isTCP: isTCP, local: local?.address, localPort: local?.port ?? 0, remote: remote.address, port: remote.port)
         let delay = (about["rttAverage"] as? NSNumber)?.doubleValue ?? (about["rttAverage"] as? String).flatMap(Double.init)
         var sample = NetworkSample.Connection(tuple: tuple, interface: interface, state: NetworkState(Substring(about["TCPState"] as? String ?? "")), delay: delay.flatMap { $0 > 0 ? $0 : nil })
         sample.received = (about["rxBytes"] as? NSNumber)?.uint64Value ?? 0; sample.sent = (about["txBytes"] as? NSNumber)?.uint64Value ?? 0
         flows[source] = Flow(sample: sample, name: name)
+    }
+    private func interface(_ number: UInt32) -> String {
+        // A VPN that starts again can take an old number.
+        if Date().timeIntervalSince(interfacesAt) > 30 { interfaces = [:]; interfacesAt = Date() }
+        if let known = interfaces[number] { return known }
+        var link = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
+        let name = if_indextoname(number, &link) == nil ? "" : String(cString: link)
+        interfaces[number] = name
+        return name
     }
     private func full(_ source: Pointer, _ flow: Flow) -> Flow {
         var flow = flow
@@ -276,7 +289,7 @@ final class NetworkWatch: @unchecked Sendable {
     }
     private func end(_ source: Pointer) {
         if var flow = flows[source].map({ full(source, $0) }), over.count < 5_000 { flow.isOver = true; flow.sample.state = .closed; over.append(flow) }
-        flows[source] = nil; counts[source] = nil
+        flows[source] = nil; counts[source] = nil; met.remove(source); inside.remove(source)
     }
 
     /// The connections now, and the ones that ended since the last time. The answer comes on the queue.

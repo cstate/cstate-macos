@@ -216,7 +216,41 @@ struct ClaudeChatRecord {
 
 /// Reads the end of a Claude Code transcript. The files can be hundreds of megabytes, so it reads only as much as it needs.
 enum ClaudeTranscript {
-    static func page(in url: URL, limit: Int) -> AgentChatPage? {
+    /// What a chat has read of its transcript. An agent adds a few lines at each step, so the next look reads only those.
+    final class Tail: @unchecked Sendable {
+        private let lock = NSLock()
+        private var path = "", inode: UInt64 = 0, end: UInt64 = 0, limit = 0
+        private var entries: [AgentChatEntry] = []
+
+        func page(in url: URL, limit: Int) -> AgentChatPage? {
+            lock.lock(); defer { lock.unlock() }
+            let file = try? FileManager.default.attributesOfItem(atPath: url.path)
+            let number = (file?[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0, size = (file?[.size] as? NSNumber)?.uint64Value ?? 0
+            if path == url.path, inode == number, number != 0, limit == self.limit, size >= end, size - end < 4 << 20, let new = ClaudeTranscript.read(url, from: end, to: size) {
+                let whole = ClaudeTranscript.whole(new)
+                if whole > 0 { entries = ClaudeTranscript.parse(new.prefix(whole), skipFirst: false, after: entries); end += UInt64(whole) }
+                // The last line can still be on its way.
+                return AgentChatPage(newest: limit, of: whole < new.count ? ClaudeTranscript.parse(new.suffix(from: new.startIndex + whole), skipFirst: false, after: entries) : entries)
+            }
+            guard let found = ClaudeTranscript.newest(in: url, limit: limit) else { path = ""; entries = []; return nil }
+            // Only a page that came from one window can go on from its end.
+            (path, inode, end, self.limit, entries) = (found.isComplete ? url.path : "", number, found.end, limit, found.isComplete ? found.entries : [])
+            return found.page
+        }
+    }
+    private static func read(_ url: URL, from start: UInt64, to end: UInt64) -> Data? {
+        guard end > start else { return Data() }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard (try? handle.seek(toOffset: start)) != nil else { return nil }
+        return try? handle.read(upToCount: Int(end - start))
+    }
+    /// The number of bytes up to the end of the last whole line.
+    private static func whole(_ data: Data) -> Int { data.lastIndex(of: 0x0A).map { $0 - data.startIndex + 1 } ?? 0 }
+
+    static func page(in url: URL, limit: Int) -> AgentChatPage? { newest(in: url, limit: limit)?.page }
+    /// `entries` and `end` are all that was read, up to the last whole line. They are complete when the page is a part of them.
+    private static func newest(in url: URL, limit: Int) -> (page: AgentChatPage, entries: [AgentChatEntry], end: UInt64, isComplete: Bool)? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         guard let size = try? handle.seekToEnd() else { return nil }
@@ -224,18 +258,20 @@ enum ClaudeTranscript {
         for window: UInt64 in [512 << 10, 4 << 20, 24 << 20] {
             let start = size > window ? size - window : 0
             guard (try? handle.seek(toOffset: start)) != nil, let data = try? handle.read(upToCount: Int(size - start)) else { return nil }
+            let whole = whole(data), isWhole = whole == data.count
             found = parse(data, skipFirst: start > 0)
-            if start == 0 || found.lazy.filter({ $0.message != nil }).count > limit { return AgentChatPage(newest: limit, of: found) }
+            if start == 0 || found.lazy.filter({ $0.message != nil }).count > limit { return (AgentChatPage(newest: limit, of: found), found, start + UInt64(whole), isWhole) }
         }
         // The rest of a very long chat stays in its app.
-        return AgentChatPage(entries: found, hasEarlier: false)
+        return (AgentChatPage(entries: found, hasEarlier: false), [], 0, false)
     }
 
     private static let assistant = Data("\"type\":\"assistant\"".utf8), user = Data("\"type\":\"user\"".utf8), queued = Data("\"type\":\"queued_command\"".utf8)
     private static let result = Data("\"tool_use_id\"".utf8), failure = Data("\"is_error\":true".utf8)
 
-    static func parse(_ data: Data, skipFirst: Bool) -> [AgentChatEntry] {
-        var entries: [AgentChatEntry] = [], failed = Set<String>()
+    /// `before` are the entries of the lines above. The result of a step can come long after the step.
+    static func parse(_ data: Data, skipFirst: Bool, after before: [AgentChatEntry] = []) -> [AgentChatEntry] {
+        var entries = before, failed = Set<String>()
         var lines = data.split(separator: 0x0A, omittingEmptySubsequences: true)[...]
         // The window starts in the middle of a line.
         if skipFirst { lines = lines.dropFirst() }
@@ -368,10 +404,10 @@ struct AgentChatSource {
         guard thread.source == .claudeApp, let record = ClaudeChatRecord.read(thread.id) else { return nil }
         return ClaudeTranscriptFiles.url(ids: record.transcriptIDs, cwd: record.cwd)
     }
-    func read(limit: Int, transcript: URL?) -> AgentChatPage? {
+    func read(limit: Int, transcript: URL?, tail: ClaudeTranscript.Tail? = nil) -> AgentChatPage? {
         switch thread.source {
         case .codex: CodexThreadMirrorAdapter().chat(thread.id, limit: limit)
-        case .claudeApp: transcript.flatMap { ClaudeTranscript.page(in: $0, limit: limit) }
+        case .claudeApp: transcript.flatMap { tail?.page(in: $0, limit: limit) ?? ClaudeTranscript.page(in: $0, limit: limit) }
         }
     }
     /// The model and the mode of the next turn, in the words of the app.

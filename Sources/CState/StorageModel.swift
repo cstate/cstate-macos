@@ -21,7 +21,9 @@ final class StorageModel: ObservableObject {
     private(set) var before: StorageNode?
     private var hues: [ObjectIdentifier: [ObjectIdentifier: Int]] = [:]
     /// The picks, never one inside another.
-    @Published private(set) var picked: [StorageNode] = []
+    @Published private(set) var picked: [StorageNode] = [] { didSet { pickedIDs = Set(picked.map(\.id)) } }
+    /// The same as a set. The map asks for each thing that it draws.
+    private(set) var pickedIDs = Set<ObjectIdentifier>()
     /// Everything that a tool or an app makes again.
     @Published private(set) var comesBack = Set<ObjectIdentifier>()
     /// The same, and each folder that holds nearly nothing else. The map draws these in orange.
@@ -50,9 +52,38 @@ final class StorageModel: ObservableObject {
     /// Stops the scan and drops everything it found. The person turned the storage readings off.
     func forget() {
         scanner?.stop(); scanner = nil
-        scan = nil; scannedAt = nil; volume = nil; place = nil; before = nil; hues = [:]; picked = []; moved = []; problem = nil
+        volume = nil; moved = []; problem = nil; rested = 0
+        drop()
+    }
+    private func drop() {
+        scan = nil; scannedAt = nil; place = nil; before = nil; hues = [:]; picked = []
         set(StorageAdvice.Result())
         progress = .init(); phase = .idle
+    }
+
+    // MARK: Memory
+
+    /// The pages that a person can see now.
+    private var seen = Set<String>()
+    private var resting: Task<Void, Never>?
+    /// What could go in the scan that is no longer in memory.
+    private var rested: Int64 = 0
+    /// What can go, for the tile on This Mac. It stays after the scan leaves the memory.
+    var canGoBytes: Int64 { phase == .ready ? safeBytes : rested }
+    /// A scan of a whole disk takes a lot of memory. Ten minutes after the last look it goes, unless the person picked something.
+    func see(_ isSeen: Bool, _ page: String) {
+        if isSeen { seen.insert(page) } else { seen.remove(page) }
+        resting?.cancel(); resting = nil
+        guard seen.isEmpty, scan != nil || phase == .scanning else { return }
+        resting = Task { [weak self] in
+            // A scan that still runs gets another ten minutes.
+            while let self, !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(600), tolerance: .seconds(60)) } catch { return }
+                guard self.phase != .scanning, !self.isRemoving, self.picked.isEmpty, self.moved.isEmpty else { continue }
+                self.rested = self.safeBytes; self.drop()
+                return
+            }
+        }
     }
 
     func start(folder: URL? = nil) {
@@ -64,7 +95,7 @@ final class StorageModel: ObservableObject {
         Task {
             while self.scanner === scanner {
                 progress = scanner.progress
-                try? await Task.sleep(nanoseconds: 150_000_000)
+                try? await Task.sleep(nanoseconds: 400_000_000)
             }
         }
         Task {
@@ -74,7 +105,7 @@ final class StorageModel: ObservableObject {
             guard self.scanner === scanner else { return }
             self.scanner = nil
             guard let (scan, advice) = done else { phase = self.scan == nil ? .idle : .ready; return }
-            self.scan = scan; scannedAt = Date(); volume = scan.volume; picked = []; moved = []
+            self.scan = scan; scannedAt = Date(); volume = scan.volume; picked = []; moved = []; rested = 0
             place = scan.top; before = nil; hues = [:]
             set(advice)
             phase = .ready
@@ -146,7 +177,7 @@ final class StorageModel: ObservableObject {
 
     func isPicked(_ node: StorageNode) -> Bool {
         var now: StorageNode? = node
-        while let one = now { if picked.contains(where: { $0 === one }) { return true }; now = one.parent }
+        while let one = now { if pickedIDs.contains(one.id) { return true }; now = one.parent }
         return false
     }
     /// Picks things, or lets them go when all of them are picked.

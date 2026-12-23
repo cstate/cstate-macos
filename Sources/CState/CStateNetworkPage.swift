@@ -8,7 +8,6 @@ struct CStateNetworkPage: View {
     var parent = "This Mac"
     let back: () -> Void
     @ObservedObject private var model = NetworkModel.shared
-    @ObservedObject private var stats = CSMacStats.shared
     #if !APP_STORE
     @ObservedObject private var sites = SiteNames.shared
     #endif
@@ -42,9 +41,10 @@ struct CStateNetworkPage: View {
             }
         }
         .background { NetworkWindowWatch() }
+        .csMacSeen { CSMacStats.shared.want($0 ? 2 : nil, for: reader) }
         .csPageBack("Network", to: parent, action: back)
         .onAppear {
-            model.start(); CSMacStats.shared.want(2, for: reader); listen()
+            model.start(); listen()
             #if DEBUG
             // Such as --cs-network-app claude-code.
             let arguments = ProcessInfo.processInfo.arguments
@@ -94,12 +94,11 @@ struct CStateNetworkPage: View {
                     NetworkCount("↓ " + NetworkFormat.bytes(shown.links.reduce(0) { $0 + $1.received })).csFont(.largeTitle, .bold)
                     NetworkCount("↑ " + NetworkFormat.bytes(shown.links.reduce(0) { $0 + $1.sent })).csFont(.largeTitle, .bold).foregroundStyle(CSColor.secondary)
                 } else {
-                    NetworkCount("↓ " + MacFormat.rate(model.line.last?.down ?? 0)).csFont(.largeTitle, .bold)
-                    NetworkCount("↑ " + MacFormat.rate(model.line.last?.up ?? 0)).csFont(.largeTitle, .bold).foregroundStyle(CSColor.secondary)
+                    NetworkSpeed(pace: model.pace)
                 }
             }.lineLimit(1).minimumScaleFactor(0.7).padding(.top, 2).accessibilityElement(children: .combine)
             Text(status).csFont(.callout).foregroundStyle(CSColor.secondary).lineLimit(1).padding(.top, 2)
-            NetworkTimeline(points: model.line, since: model.snapshot?.since, range: model.range) { model.pick($0) }.frame(height: 124).padding(.top, 10)
+            NetworkTimeline(pace: model.pace, since: model.snapshot?.since, range: model.range) { model.pick($0) }.frame(height: 124).padding(.top, 10)
             HStack(spacing: 8) {
                 if model.range != nil { Button("Show all") { model.pick(nil) }.csButton(.primary) }
                 Button { model.setPaused(!model.isPaused) } label: { CSLabel(model.isPaused ? "Resume" : "Pause", icon: model.isPaused ? "play" : "pause") }
@@ -463,6 +462,15 @@ struct CStateNetworkPage: View {
 
 // MARK: Rows
 
+/// The speed now.
+private struct NetworkSpeed: View {
+    @ObservedObject var pace: NetworkPace
+    var body: some View {
+        NetworkCount("↓ " + MacFormat.rate(pace.points.last?.down ?? 0)).csFont(.largeTitle, .bold)
+        NetworkCount("↑ " + MacFormat.rate(pace.points.last?.up ?? 0)).csFont(.largeTitle, .bold).foregroundStyle(CSColor.secondary)
+    }
+}
+
 /// A number that changes at once. Rolling digits are drawn frame by frame, and on this page they would cost a third of a core.
 private struct NetworkCount: View {
     let text: String
@@ -477,7 +485,7 @@ struct NetworkAppIcon: View {
         Group {
             if let agent = app.agent { CSAgentMark(id: agent) }
             // An app icon has a clear edge, so it needs more room to look as large as a symbol.
-            else if let bundle = app.bundle { Image(nsImage: NSWorkspace.shared.icon(forFile: bundle)).resizable().scaledToFit().frame(width: 23, height: 23).padding(-2) }
+            else if let bundle = app.bundle { Image(nsImage: MacAppIcon.of(bundle)).resizable().scaledToFit().frame(width: 23, height: 23).padding(-2) }
             else { CSIcon(app.icon, size: 18).foregroundStyle(CSMac.icon) }
         }.csWidth(20).accessibilityHidden(true)
     }
@@ -494,7 +502,10 @@ private struct NetworkAppRow: View {
             if let app { NetworkAppIcon(app: app.id) } else { RoundedRectangle(cornerRadius: 5, style: .continuous).fill(CSMac.fill).frame(width: 18, height: 18).csWidth(20) }
             if let app { Text(app.id.name).csFont(.body, isPicked ? .semibold : .medium).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading) }
             else { GeometryReader { g in Capsule().fill(CSMac.fill).frame(width: g.size.width * wide, height: 8).frame(maxHeight: .infinity) } }
-            CSMacMeter(part: part, color: isPicked ? CSColor.action : .primary).frame(width: 150).opacity(app == nil ? 0.5 : 1)
+            // CSMacMeter moves with a spring, which would redraw all bars at each reading.
+            Capsule().fill(CSMac.fillPress).frame(width: 150, height: 5)
+                .overlay(alignment: .leading) { Capsule().fill(isPicked ? CSColor.action : .primary).frame(width: part > 0 ? max(150 * min(part, 1), 5) : 0, height: 5) }
+                .opacity(app == nil ? 0.5 : 1).accessibilityHidden(true)
             Group { if let app { NetworkCount(NetworkFormat.bytes(app.bytes)).csFont(.body, .semibold).lineLimit(1) } else { Color.clear } }.csWidth(64, alignment: .trailing)
         }
         .csHeight(34).contentShape(Rectangle())

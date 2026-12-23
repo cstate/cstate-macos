@@ -207,11 +207,17 @@ enum CompanionMacBridgeTests {
     private static func testChangedStatusPublishesWithoutHistory() async {
         let defaults = makeDefaults()
         let cloud = FakeCompanionCloudStore()
-        let bridge = makeBridge(cloud: cloud, defaults: defaults)
+        var latest = makeStatus()
+        let bridge = CompanionMacBridge(cloud: cloud, deviceID: "test-mac", statusProvider: { latest }, historyProvider: { makeHistory() }, commandHandler: { command in
+            CompanionRemoteResult(commandID: command.id, accepted: true, executed: true, completedAt: Date(), message: "Executed.")
+        }, defaults: defaults, statusHeartbeatInterval: 60 * 60)
 
         await bridge.synchronizeAndWait(force: true)
         await bridge.publishStatusChangeAndWait()
+        expect(cloud.statusPublishCount == 1, "does not send a status that did not change")
 
+        latest.manualSession = CompanionManualSessionStatus(startedAt: Date(), endsAt: nil)
+        await bridge.publishStatusChangeAndWait()
         expect(
             cloud.statusPublishCount == 2,
             "publishes changed local controls immediately"

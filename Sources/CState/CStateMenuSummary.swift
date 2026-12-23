@@ -76,8 +76,7 @@ struct CStateMenuSummary {
         guard let value=date(text) else{return text}
         return DateFormatter.localizedString(from:value,dateStyle:.short,timeStyle:.short)
     }
-    private static func date(_ text:String)->Date? {
-        let formatter=ISO8601DateFormatter();formatter.formatOptions=[.withInternetDateTime,.withFractionalSeconds]
-        return formatter.date(from:text) ?? ISO8601DateFormatter().date(from:text)
-    }
+    private static let fractional:ISO8601DateFormatter={let formatter=ISO8601DateFormatter();formatter.formatOptions=[.withInternetDateTime,.withFractionalSeconds];return formatter}()
+    private static let whole=ISO8601DateFormatter()
+    private static func date(_ text:String)->Date? {fractional.date(from:text) ?? whole.date(from:text)}
 }

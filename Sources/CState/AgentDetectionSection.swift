@@ -44,8 +44,8 @@ struct AgentDetectionSection: View {
         }
         .task {
             while !Task.isCancelled {
-                snapshot = read()
-                do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
+                if NSApp.isActive || snapshot.scannedAt == nil { snapshot = read() }
+                do { try await Task.sleep(for: .seconds(3), tolerance: .seconds(0.5)) } catch { return }
             }
         }
     }

@@ -3,7 +3,11 @@ import SwiftUI
 // The disk as the "c" of cState. The arc is what is in use, its opening is the free room, and orange is what can go.
 
 /// What the pointer is on. The map and the list beside it share it, and nothing else draws again when it moves.
-@MainActor final class StorageHover: ObservableObject { @Published var node: StorageNode? }
+@MainActor final class StorageHover: ObservableObject {
+    @Published private(set) var node: StorageNode?
+    /// The pointer moves far more often than it changes from one thing to the next.
+    func set(_ new: StorageNode?) { if new !== node { node = new } }
+}
 
 /// The part of the disk that the map shows. Positions run from 0 to 1 over the whole disk, so a zoom is a change of three numbers.
 struct StorageWindow: Equatable {
@@ -66,7 +70,7 @@ struct StorageMap: View {
                     .animation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.8), value: shown)
                     .contentShape(Circle())
                     .onContinuousHover { phase in
-                        if case .active(let point) = phase { hover.node = node(at: point, shape, opening) } else { hover.node = nil }
+                        if case .active(let point) = phase { hover.set(node(at: point, shape, opening)) } else { hover.set(nil) }
                     }
                     .onTapGesture { point in press(node(at: point, shape, opening), point, shape) }
                     .contextMenu { if let node = hover.node ?? last, node.isPlace { StorageMenu(model: model, node: node) } }
@@ -95,7 +99,7 @@ struct StorageMap: View {
     private func press(_ node: StorageNode?, _ point: CGPoint, _ shape: StorageRing.Shape) {
         guard let node else { return }
         if NSEvent.modifierFlags.contains(.command) || node.kind == .file { model.toggle([node]); return }
-        hover.node = nil
+        hover.set(nil)
         model.open(node)
     }
 
@@ -277,7 +281,6 @@ struct StorageLiveMap: View {
     let volume: StorageVolume?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var turns = false
 
     var body: some View {
         let used = Double(max(volume?.used ?? 1, 1)), part = min(Double(progress.bytes) / used, 1)
@@ -291,17 +294,16 @@ struct StorageLiveMap: View {
                     CArc(opening: opening, from: arc.from, to: arc.to).stroke(StorageHue.color(index < StorageHue.count ? index : nil, scheme), style: StrokeStyle(lineWidth: width)).frame(width: radius * 2, height: radius * 2)
                 }
                 VStack(spacing: 1) {
-                    CSMacCount("\(Int(part * 100))%").csFont(.title2, .bold)
+                    Text("\(Int(part * 100))%").monospacedDigit().csFont(.title2, .bold)
                     Text("read").csFont(.callout, .medium)
                 }
                 .foregroundStyle(CSColor.onAction).frame(width: shape.dot * 2, height: shape.dot * 2)
-                .background(CSColor.action, in: Circle()).scaleEffect(turns ? 1.03 : 1)
+                .background(CSColor.action, in: Circle())
             }
             .frame(width: size, height: size).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .aspectRatio(1, contentMode: .fit)
-        .animation(reduceMotion ? nil : .linear(duration: 0.2), value: progress.bytes)
-        .onAppear { if !reduceMotion { withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { turns = true } } }
+        .animation(reduceMotion ? nil : .linear(duration: 0.4), value: progress.bytes)
         .accessibilityElement(children: .ignore).accessibilityLabel("Reading the disk").accessibilityValue("\(Int(part * 100)) percent")
     }
     private func arcs(_ used: Double) -> [(from: Double, to: Double)] {
@@ -367,7 +369,7 @@ enum StorageName {
         // A scan of one folder has that folder at its top.
         if node.parent == nil, node.path != "/" { return (node.path as NSString).lastPathComponent }
         switch node.path {
-        case "/": return StorageVolume.read("/")?.name ?? "Macintosh HD"
+        case "/": return disk
         case NSHomeDirectory(): return "Home"
         case "/private": return "macOS data"
         case "/System": return "macOS"
@@ -379,6 +381,7 @@ enum StorageName {
         if let id = UUID(uuidString: node.name), node.parent?.name == "Devices", let name = simulator(node.path, id) { return name }
         return node.name.hasSuffix(".app") ? String(node.name.dropLast(4)) : node.name
     }
+    private static let disk = StorageVolume.read("/")?.name ?? "Macintosh HD"
     private static var simulators: [UUID: String] = [:]
     /// Xcode names the folder of a simulator with a number. The name is in a file inside.
     private static func simulator(_ path: String, _ id: UUID) -> String? {
