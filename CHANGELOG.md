@@ -31,6 +31,8 @@
 - Each threat opens a page with its steps: how long a step takes, what it stops, and which steps are done. cState marks a step done itself where it can check.
 - You can add a device by hand, close sites for a break, create a decoy, and accept a risk for up to 180 days.
 - A new server without data shows where to start in place of empty lists.
+- **This Mac** shows if FileVault, the firewall, macOS updates and the screen lock are right on this Mac. **Open settings** opens the page where you change one. Only you see it: nothing of it leaves the Mac.
+- The App Store version cannot read these four settings. It shows what each one should be and opens its page.
 - The tab needs a Monitor server with the Threats part of Security.
 
 ## Unreleased notification channels — 2026-12-23

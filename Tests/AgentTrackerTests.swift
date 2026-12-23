@@ -811,17 +811,23 @@ struct AgentTrackerTests {
             "keeps the idle icon uncoloured"
         )
         expect(
-            StatusBarAppearance(iconStyle: .adaptive, showsColoredStatusDots: true)
+            StatusBarAppearance(iconKind: .custom, iconStyle: .adaptive, showsColoredStatusDots: true)
                 .dotTitle(for: .agentsRunning).string == "●",
             "renders a dot when coloured status is enabled"
         )
         expect(
-            StatusBarAppearance(iconStyle: .adaptive, showsColoredStatusDots: false)
+            StatusBarAppearance(iconKind: .logoColor, iconStyle: .adaptive, showsColoredStatusDots: true)
+                .dotTitle(for: .agentsRunning).string.isEmpty,
+            "shows the status inside the cState mark and not beside it"
+        )
+        expect(
+            StatusBarAppearance(iconKind: .custom, iconStyle: .adaptive, showsColoredStatusDots: false)
                 .dotTitle(for: .agentsRunning).string.isEmpty,
             "removes the dot when coloured status is disabled"
         )
         expect(
             StatusBarAppearance(
+                iconKind: .custom,
                 iconStyle: .terminal,
                 iconScale: .prominent,
                 showsColoredStatusDots: true,

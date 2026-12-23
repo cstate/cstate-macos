@@ -30,6 +30,8 @@ The Network page also counts the bytes of each app and shows the companies on th
 
 **Show site names** is off until you turn it on. It exists only in the direct version, and only in copies that Apple allows to install the extension. You allow the extension in System Settings. It reads the site name at the start of each connection, keeps the names in memory for one hour, writes nothing down and stops no connection.
 
+The Threats tab of Security shows if FileVault, the firewall, macOS updates and the screen lock are set well on this Mac. The direct version asks macOS for these settings while the tab is open. It keeps the answers in memory and sends them nowhere. The Mac App Store version does not read them.
+
 You can turn off the network and storage readings. Right-click the **Network** or **Storage** tile, or open **Settings → Data**. cState then stops reading and drops what it has in memory.
 
 This disk information is displayed locally and is not added to iCloud companion summaries. It is not sent to MonitorBot either, unless you turn on **Send problems to Monitor**. An alert about a full disk then has the free and total space. The app's privacy manifest declares disk-space display as its purpose.
