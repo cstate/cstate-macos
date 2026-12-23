@@ -12,13 +12,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let attentionItem=NSMenuItem(title:"Checking status…",action:nil,keyEquivalent:"")
     private let attentionMenu=NSMenu(title:"Needs attention")
     private let macMenu=NSMenu(title:"This Mac")
-    private let networkMenu=NSMenu(title:"Network")
+    private let networkMenu=NSMenu(title:"Monitoring")
     private let personalMenu=NSMenu(title:"My status")
     private let aiMenu=NSMenu(title:"AI")
     private let promptsMenu=NSMenu(title:"Prompts")
     private var promptFlash:DispatchWorkItem?
     private var menuUpdateQueued=false,statusMenuNeedsUpdate=false,promptsMenuNeedsUpdate=false
-    private let networkItem=NSMenuItem(title:"Network",action:nil,keyEquivalent:"")
+    private let networkItem=NSMenuItem(title:"Monitoring",action:nil,keyEquivalent:"")
     private let personalItem=NSMenuItem(title:"My status",action:nil,keyEquivalent:"")
     private let postIncidentItem=NSMenuItem(title:"Post an incident…",action:#selector(composeFromMenu),keyEquivalent:"")
     #if DEBUG
@@ -70,12 +70,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let agentsHeaderItem = NSMenuItem(title: "Checking agents…", action: nil, keyEquivalent: "")
     private let agentsSeparator = NSMenuItem.separator()
     private let sleepDisplayItem = NSMenuItem(
-        title: "Sleep Display",
+        title: "Blackout Display",
         action: #selector(sleepDisplayNow),
         keyEquivalent: ""
     )
     private let sleepUntilAgentsFinishItem = NSMenuItem(
-        title: "Sleep Until Agents Finish",
+        title: "Blackout Until Agents Finish",
         action: nil,
         keyEquivalent: ""
     )
@@ -91,9 +91,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         keyEquivalent: ""
     )
 #endif
-    private let insightsItem = NSMenuItem(
-        title: "Insights…",
-        action: #selector(showInsights),
+    private let powerItem = NSMenuItem(
+        title: "Power…",
+        action: #selector(showPower),
+        keyEquivalent: ""
+    )
+    private let networkPageItem = NSMenuItem(
+        title: "Network…",
+        action: #selector(showNetwork),
         keyEquivalent: ""
     )
     private let settingsMenu = NSMenu(title: "Settings")
@@ -271,8 +276,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var expiryTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        CSMacMenus.follow()
 #if DEBUG
-        let shouldShowInsights = ProcessInfo.processInfo.arguments.contains("--show-insights")
+        let shouldShowPower = ProcessInfo.processInfo.arguments.contains("--show-power")
         #if CSTATE_UI_PREVIEW
         let shouldShowWindow = true
         #else
@@ -280,7 +286,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         // Preview windows should be self-contained: their unsigned debug build
         // cannot initialise the production iCloud container.
-        if shouldShowInsights || shouldShowWindow {
+        if shouldShowPower || shouldShowWindow {
             companionBridgeEnabled = false
         }
 #endif
@@ -317,6 +323,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         CSMacStats.shared.provider={[weak self] in self?.localDeviceSnapshot}
         MacPowerModel.shared.openPage={[weak self] in self?.showPower()}
         StorageModel.shared.openPage={[weak self] in self?.showStorage()}
+        NetworkModel.shared.openPage={[weak self] in self?.showNetwork()}
+        NetworkModel.shared.appStarted()
         CStateFloatingPanel.shared.start(menu:menu,model:{[unowned self] in self.localWorkspaceModel}){[weak self] pane in
             self?.showMonitorBot()
             DispatchQueue.main.async{NotificationCenter.default.post(name:CSMacCommands.go,object:pane.rawValue)}
@@ -332,7 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         networkAvailability.start()
         observeDisplayWake()
 #if DEBUG
-        if !shouldShowInsights && !shouldShowWindow {
+        if !shouldShowPower && !shouldShowWindow {
             companionBridge.onDiagnosticsChange = { [weak self] diagnostics in
                 self?.updateCompanionDiagnostics(diagnostics)
             }
@@ -377,15 +385,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshState()
         startRefreshTimer()
 #if DEBUG
-        companionBridgeEnabled = !shouldShowInsights && !shouldShowWindow
-        if !shouldShowInsights {
+        companionBridgeEnabled = !shouldShowPower && !shouldShowWindow
+        if !shouldShowPower {
             if !shouldShowWindow {
                 companionBridge.start()
             }
         }
-        if shouldShowInsights {
+        if shouldShowPower {
             DispatchQueue.main.async { [weak self] in
-                self?.showInsights()
+                self?.showPower()
             }
         }
         if shouldShowWindow {
@@ -427,6 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         powerAssertions.stop()
         insightsRecorder.stop()
+        NetworkModel.shared.appStops()
         networkAvailability.stop()
         if companionBridgeEnabled {
             companionBridge.stop()
@@ -503,11 +512,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 #if !APP_STORE
         shutdownMacWhenAgentsFinishItem.target = self
 #endif
-        insightsItem.target = self
-        insightsItem.image = NSImage(
-            systemSymbolName: "chart.xyaxis.line",
-            accessibilityDescription: "Energy and agent insights"
-        )
+        powerItem.target = self
+        powerItem.image = NSImage(systemSymbolName: "bolt", accessibilityDescription: "Power")
+        networkPageItem.target = self
+        networkPageItem.image = NSImage(systemSymbolName: "network", accessibilityDescription: "Network")
 
         automaticAgentAwakeItem.image = NSImage(
             systemSymbolName: "terminal.fill",
@@ -515,11 +523,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         sleepDisplayItem.image = NSImage(
             systemSymbolName: "display",
-            accessibilityDescription: "Sleep the display"
+            accessibilityDescription: "Blackout display"
         )
         sleepUntilAgentsFinishItem.image = NSImage(
             systemSymbolName: "moon.zzz",
-            accessibilityDescription: "Sleep until agents finish"
+            accessibilityDescription: "Blackout until agents finish"
         )
         sleepMacWhenAgentsFinishItem.image = NSImage(
             systemSymbolName: "moon.badge.clock",
@@ -611,7 +619,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         floatingPanelItem.target=self
         floatingPanelItem.action=#selector(toggleFloatingPanel)
         floatingPanelItem.image=NSImage(systemSymbolName:"pin",accessibilityDescription:"Floating panel")
-        floatingPanelItem.toolTip="A small panel that stays over every app: prompts, notes, inbox and this Mac. Settings has its options."
+        floatingPanelItem.toolTip="A small panel that stays over every app: prompts, inbox and this Mac. Settings has its options."
         menu.addItem(floatingPanelItem)
         postIncidentItem.target=self
         postIncidentItem.image=NSImage(systemSymbolName:"plus",accessibilityDescription:"Post an incident")
@@ -652,10 +660,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         macMenu.addItem(shutdownMacWhenAgentsFinishItem)
         #endif
         macMenu.addItem(.separator())
-        macMenu.addItem(insightsItem)
+        macMenu.addItem(powerItem)
+        macMenu.addItem(networkPageItem)
         macMenu.addItem(sendFileItem)
         networkItem.submenu=networkMenu
-        networkItem.image=NSImage(systemSymbolName:"network",accessibilityDescription:"Network")
+        networkItem.image=NSImage(systemSymbolName:"waveform.path.ecg",accessibilityDescription:"Monitoring")
         menu.addItem(networkItem)
         personalItem.submenu=personalMenu
         personalItem.image=NSImage(systemSymbolName:"person.crop.circle",accessibilityDescription:"My status")
@@ -855,7 +864,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         postIncidentItem.isHidden = !monitoringModel.permits("write")
         postIncidentItem.isEnabled = !monitoringModel.busy
 
-        networkItem.title="Network · "+networkAvailability.status.title
         networkMenu.addItem(menuNote("This Mac · "+networkAvailability.status.title))
         networkMenu.addItem(menuNote(summary.connectionTitle))
         networkMenu.addItem(.separator())
@@ -1508,7 +1516,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 #if !APP_STORE
                 try sleepDisplayForRemote(wakeWhenAgentsFinish: true)
 #else
-                throw RemoteEnergyError.unavailable("Display sleep is not available in the Mac App Store build.")
+                throw RemoteEnergyError.unavailable("Blackout is not available in the Mac App Store build.")
 #endif
             case .sleepMacWhenAgentsFinish:
                 try queueAgentFinishAction(.sleepMacWhenAgentsFinish)
@@ -1622,7 +1630,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func sleepDisplayForRemote(wakeWhenAgentsFinish: Bool = false) throws {
 #if APP_STORE
         _ = wakeWhenAgentsFinish
-        throw RemoteEnergyError.unavailable("Display sleep is not available in the Mac App Store build.")
+        throw RemoteEnergyError.unavailable("Blackout is not available in the Mac App Store build.")
 #else
         let previousWakeState = wakeDisplayWhenAgentsFinish
         let previousDisplaySleepOverride = displaySleepOverride
@@ -2145,7 +2153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             : "Wake the display after every Codex task ends"
 #else
         sleepDisplayItem.state = .off
-        sleepDisplayItem.toolTip = "Turn off the display without sleeping or logging out of the Mac"
+        sleepDisplayItem.toolTip = "Turn off the display. The Mac keeps running and stays logged in."
 
         if wakeDisplayWhenAgentsFinish {
             sleepUntilAgentsFinishItem.title = "Cancel Wake When Agents Finish"
@@ -2159,12 +2167,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
 
-        sleepUntilAgentsFinishItem.title = "Sleep Until Agents Finish"
+        sleepUntilAgentsFinishItem.title = "Blackout Until Agents Finish"
         sleepUntilAgentsFinishItem.state = .off
         sleepUntilAgentsFinishItem.isEnabled = !detectedAgents.isEmpty
         sleepUntilAgentsFinishItem.image = NSImage(
             systemSymbolName: "moon.zzz",
-            accessibilityDescription: "Sleep until agents finish"
+            accessibilityDescription: "Blackout until agents finish"
         )
         sleepUntilAgentsFinishItem.toolTip = detectedAgents.isEmpty
             ? "Available while a supported agent is running"
@@ -2209,6 +2217,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .idle, .syncing:
             title = "iCloud Companion · Checking…"
             symbol = "icloud"
+        case .off:
+            title = "iCloud Companion · Off"
+            symbol = "icloud.slash"
         case .unavailable:
             title = "iCloud Companion · Unavailable"
             symbol = "icloud.slash"
@@ -2436,25 +2447,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.runModal()
     }
 
-    @objc private func showInsights() {
+    @objc private func showPower() {
         openPane(.thisMac, returns: true)
-        localWorkspaceModel.showsPower = false
         localWorkspaceModel.showsStorage = false
-        localWorkspaceModel.insights = insightsModel
-    }
-
-    private func showPower() {
-        openPane(.thisMac, returns: true)
-        localWorkspaceModel.insights = nil
-        localWorkspaceModel.showsStorage = false
+        localWorkspaceModel.showsNetwork = false
         localWorkspaceModel.showsPower = true
     }
 
     private func showStorage() {
         openPane(.thisMac, returns: true)
-        localWorkspaceModel.insights = nil
         localWorkspaceModel.showsPower = false
+        localWorkspaceModel.showsNetwork = false
         localWorkspaceModel.showsStorage = true
+    }
+    @objc private func showNetwork() {
+        openPane(.thisMac, returns: true)
+        localWorkspaceModel.showsPower = false
+        localWorkspaceModel.showsStorage = false
+        localWorkspaceModel.showsNetwork = true
     }
 
     /// Opens the main window on one pane. With `returns`, the back button goes to the pane that was open, when the window was open.
@@ -2467,7 +2477,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// What this Mac holds: chats, files and readings. The main window and the floating panel share it, so a mark in one shows in the other.
     private lazy var localWorkspaceModel:CStateLocalWorkspaceModel={
         let model=CStateLocalWorkspaceModel(operatorModel:operatorViewModel(),deviceProvider:{[weak self] in self?.localDeviceSnapshot})
-        model.openInsights={[weak self] in self?.showInsights()}
+        model.history=insightsModel
         if companionBridgeEnabled {model.cloudMacs=CStateCloudMacs()}
         #if !APP_STORE
         model.coolingHelpProvider={[weak self] in self?.coolingHelp}
@@ -2627,7 +2637,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var localDeviceSnapshot:CStateDeviceSnapshot {
         let cooling=companionCoolingStatus()
-        return CStateDeviceSnapshot(machine:localMachineSnapshot,load:systemLoadSampler.sample(),fans:cooling?.fans ?? [],sensors:cooling?.sensors ?? [],storage:CStateStorageSnapshot.read(),sampledAt:Date(),processorCount:ProcessInfo.processInfo.processorCount,uptime:ProcessInfo.processInfo.systemUptime)
+        return CStateDeviceSnapshot(machine:localMachineSnapshot,load:systemLoadSampler.sample(),fans:cooling?.fans ?? [],sensors:cooling?.sensors ?? [],storage:CSMacTracking.shared.isOn(.storage) ? CStateStorageSnapshot.read():nil,sampledAt:Date(),processorCount:ProcessInfo.processInfo.processorCount,uptime:ProcessInfo.processInfo.systemUptime)
     }
 
     @objc private func showPreferences() {
@@ -2816,7 +2826,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func showCoolingInThisMac() {
-        localWorkspaceModel.insights = nil
+        localWorkspaceModel.showsPower = false
+        localWorkspaceModel.showsStorage = false
+        localWorkspaceModel.showsNetwork = false
         openPane(.thisMac)
         localWorkspaceModel.showsCooling = true
     }

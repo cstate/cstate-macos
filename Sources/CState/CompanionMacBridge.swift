@@ -1,9 +1,12 @@
 import CloudKit
+import Combine
 import Foundation
 import OSLog
 
 enum CompanionSyncState: String, Equatable {
     case idle
+    /// The person turned iCloud off for this Mac.
+    case off
     case syncing
     case unavailable
     case succeeded
@@ -89,6 +92,16 @@ final class CompanionMacBridge {
     private var relayActivityWork: String?
     static let relayInterval: TimeInterval = 4
 
+    /// The iCloud switch in This Mac. On by default. The link through cState Cloud does not follow it.
+    static let iCloudKey = "csMacICloudV1"
+    /// True after the switch went off, until the records of this Mac are gone from iCloud. A Mac without a network tries again later.
+    static let iCloudRemovalKey = "csMacICloudRemovalV1"
+    private var iCloudOn: Bool { defaults.object(forKey: Self.iCloudKey) as? Bool ?? true }
+    private var wasICloudOn = true
+    private var iCloudObserver: AnyCancellable?
+    private var removalTask: Task<Void, Never>?
+    private var lastRemovalAt: Date?
+
     private(set) var diagnostics = CompanionSyncDiagnostics() {
         didSet { onDiagnosticsChange?(diagnostics) }
     }
@@ -127,6 +140,8 @@ final class CompanionMacBridge {
         self.historyHeartbeatInterval = historyHeartbeatInterval ?? statusHeartbeatInterval * 5
         self.stalledSyncInterval = stalledSyncInterval
         self.commandLedger = Self.loadLedger(from: defaults)
+        wasICloudOn = iCloudOn
+        if !wasICloudOn { diagnostics.state = .off }
     }
 
     func start() {
@@ -153,7 +168,64 @@ final class CompanionMacBridge {
             Task { @MainActor in self?.relayTick() }
         }
         relayTimer?.tolerance = 1
+        iCloudObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.followICloudSwitch() } }
         synchronize(force: true)
+    }
+
+    // MARK: iCloud switch
+
+    private func followICloudSwitch() {
+        let on = iCloudOn
+        guard on != wasICloudOn else { return }
+        wasICloudOn = on
+        diagnostics.lastError = nil
+        diagnostics.lastWarning = nil
+        if on {
+            defaults.set(false, forKey: Self.iCloudRemovalKey)
+            diagnostics.state = .idle
+            // A removal that still runs could delete the new status, so the first report waits for it.
+            let removal = removalTask
+            removal?.cancel()
+            Task { @MainActor [weak self] in
+                await removal?.value
+                self?.synchronize(force: true)
+            }
+        } else {
+            defaults.set(true, forKey: Self.iCloudRemovalKey)
+            diagnostics.state = .off
+            lastRemovalAt = nil
+            removeFromICloud()
+        }
+    }
+
+    /// Takes the status, history and waiting commands of this Mac out of iCloud, once after the switch went off.
+    private func removeFromICloud(now: Date = Date()) {
+        guard !iCloudOn, defaults.bool(forKey: Self.iCloudRemovalKey), removalTask == nil,
+              now.timeIntervalSince(lastRemovalAt ?? .distantPast) >= 60 else { return }
+        lastRemovalAt = now
+        // A send that still runs could write the status again after the removal.
+        let running = [syncTask, commandTask, statusPublishTask].compactMap { $0 }
+        syncGeneration &+= 1
+        running.forEach { $0.cancel() }
+        syncTask = nil
+        removalTask = Task { @MainActor [weak self] in
+            for task in running { await task.value }
+            guard let self else { return }
+            defer { self.removalTask = nil }
+            do {
+                // The removal also deletes files that wait for this Mac, so they arrive first.
+                _ = try await self.processPendingContextTransfers()
+                try Task.checkCancellation()
+                try await self.cloud.deleteDeviceData(for: self.deviceIDValue)
+                guard !Task.isCancelled, !self.iCloudOn else { return }
+                self.defaults.set(false, forKey: Self.iCloudRemovalKey)
+            } catch {
+                guard !Task.isCancelled else { return }
+                Self.logger.error("The removal from iCloud failed: \(Self.redactedError(error), privacy: .public)")
+            }
+        }
     }
 
     func stop() {
@@ -172,6 +244,8 @@ final class CompanionMacBridge {
         relayTimer = nil
         relayTask?.cancel()
         relayTask = nil
+        iCloudObserver = nil
+        removalTask?.cancel()
     }
 
     // MARK: cState Cloud link
@@ -298,6 +372,7 @@ final class CompanionMacBridge {
     }
 
     func synchronize(force: Bool = false, now: Date = Date()) {
+        guard iCloudOn else { removeFromICloud(now: now); return }
         if syncTask != nil {
             guard let lastSyncStartedAt,
                   now.timeIntervalSince(lastSyncStartedAt)
@@ -341,6 +416,7 @@ final class CompanionMacBridge {
     }
 
     func pollCommands(now: Date = Date()) {
+        guard iCloudOn else { return }
         if commandTask != nil {
             guard let lastCommandPollStartedAt,
                   now.timeIntervalSince(lastCommandPollStartedAt)
@@ -391,7 +467,7 @@ final class CompanionMacBridge {
     /// history. This is used for actions such as cooling-profile changes where
     /// the companion needs confirmation promptly, not on the next heartbeat.
     func publishStatusChange() {
-        guard statusPublishTask == nil else { return }
+        guard iCloudOn, statusPublishTask == nil else { return }
         statusPublishTask = Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.statusPublishTask = nil }
@@ -662,6 +738,7 @@ final class CompanionMacBridge {
     }
 
     private func markUnavailable() {
+        guard iCloudOn else { return }
         diagnostics.state = .unavailable
         diagnostics.lastError = "iCloud is unavailable for this Mac."
         diagnostics.lastFailureAt = Date()
@@ -669,6 +746,7 @@ final class CompanionMacBridge {
     }
 
     private func markSuccess() {
+        guard iCloudOn else { return }
         diagnostics.state = .succeeded
         diagnostics.lastSuccessAt = Date()
         diagnostics.lastError = nil
@@ -676,6 +754,7 @@ final class CompanionMacBridge {
     }
 
     private func markFailure(_ message: String, error: Error?) {
+        guard iCloudOn else { return }
         diagnostics.state = .failed
         diagnostics.lastFailureAt = Date()
         diagnostics.lastError = error.map { operationMessage(message, error: $0) } ?? message

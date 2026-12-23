@@ -111,32 +111,48 @@ struct AgentTurnSettings: Equatable {
     /// These values go into the arguments of a program.
     static func isSafe(_ value: String) -> Bool { value.range(of: "^[A-Za-z0-9][A-Za-z0-9._:\\[\\]-]*$", options: .regularExpression) != nil }
 }
-/// What Claude may do without asking. The mode that skips every check is not here: nobody watches a turn from cState.
+/// What Claude may do without asking.
 enum AgentTurnMode: String, CaseIterable, Equatable {
-    case manual, acceptEdits, plan, auto
+    case manual, acceptEdits, plan, auto, bypass = "bypassPermissions"
     /// The mode of a chat, in the words of its record.
     init?(record: String?) {
-        switch record { case "default", "manual": self = .manual; case "acceptEdits", "bypassPermissions": self = .acceptEdits; case "plan": self = .plan; case "auto": self = .auto; default: return nil }
+        switch record { case "default", "manual": self = .manual; case "acceptEdits": self = .acceptEdits; case "plan": self = .plan; case "auto": self = .auto; case "bypassPermissions": self = .bypass; default: return nil }
     }
-    var title: String { switch self { case .manual: "Ask first"; case .acceptEdits: "Accept edits"; case .plan: "Plan"; case .auto: "Auto" } }
+    var title: String { switch self { case .manual: "Ask first"; case .acceptEdits: "Accept edits"; case .plan: "Plan"; case .auto: "Auto"; case .bypass: "Bypass" } }
     var note: String {
         switch self {
         case .manual: "Steps that need your approval are refused"
         case .acceptEdits: "Edits files. Other steps that need approval are refused"
         case .plan: "Reads and plans. Changes nothing"
         case .auto: "Claude checks each step itself"
+        case .bypass: "Runs every step. Nothing asks and nothing is refused"
         }
     }
 }
 struct AgentModelChoice: Equatable, Identifiable {
     let id: String
     let name: String
+    /// Empty when the model has no effort to choose.
     let efforts: [String]
+    /// The Claude app keeps these under "More models".
+    var isOlder = false
+
+    /// "claude-opus-5-5[1m]" is the model "claude-opus-5-5" with a larger window.
+    static func base(_ id: String) -> String { String(id.prefix { $0 != "[" }) }
+    /// The wanted effort, or the next lower one that the model has. It never goes up: a higher effort costs more.
+    func effort(_ wanted: String?) -> String? {
+        guard let wanted, !efforts.contains(wanted) else { return wanted }
+        let order = AgentChatFacts.efforts, limit = order.firstIndex(of: wanted) ?? order.count
+        return efforts.last { (order.firstIndex(of: $0) ?? 0) < limit } ?? efforts.first
+    }
 }
 /// What the next turn of a chat uses now and what a person can choose.
 struct AgentChatFacts: Equatable {
     var settings = AgentTurnSettings()
     var models: [AgentModelChoice] = []
+    /// Why Claude may not skip its checks in this chat. Nil when it may.
+    var bypassBlock: String?
+    func model(_ id: String?) -> AgentModelChoice? { id.flatMap { id in models.first { AgentModelChoice.base($0.id) == AgentModelChoice.base(id) } } }
     static let efforts = ["low", "medium", "high", "xhigh", "max"]
     static func effortName(_ id: String) -> String { id == "xhigh" ? "Extra high" : id.prefix(1).uppercased() + id.dropFirst() }
 }
@@ -148,6 +164,29 @@ struct ClaudeChatRecord {
     let permissionMode: String?
     let model: String?
     let effort: String?
+    /// The account of the chat, as the Claude app names its folder.
+    var account = ""
+    /// The chat was started from another device, such as an iPhone.
+    var isRemoteStart = false
+    /// The person chose to skip the checks in the Claude app itself.
+    var choseBypass = false
+
+    /// The mode of the next turn. A chat that may not skip the checks gets the mode below it.
+    var mode: AgentTurnMode? {
+        let mode = AgentTurnMode(record: permissionMode)
+        return mode == .bypass && bypassBlock != nil ? .acceptEdits : mode
+    }
+    /// Why this chat may not skip the checks, by the rules of the Claude app. Nil when it may.
+    var bypassBlock: String? {
+        func json(_ url: URL?) -> [String: Any]? { url.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } }
+        for (path, reason) in [("/Library/Application Support/ClaudeCode/managed-settings.json", "Your organization turned this off"), (ClaudeTranscriptFiles.home.path + "/.claude/settings.json", "Your Claude settings turn this off")] {
+            if (json(URL(fileURLWithPath: path))?["permissions"] as? [String: Any])?["disableBypassPermissionsMode"] as? String == "disable" { return reason }
+        }
+        let settings = json(Self.root()?.appendingPathComponent("claude_desktop_config.json"))?["preferences"] as? [String: Any]
+        guard (settings?["bypassPermissionsGateByAccount"] as? [String: Any])?[account] as? Bool == true else { return "Allow it in the settings of the Claude app first" }
+        if isRemoteStart, !choseBypass { return "Not for a chat that was started from another device" }
+        return nil
+    }
 
     /// The folder of the Claude app.
     static var root: () -> URL? = { ClaudeAppDirectoryAccess.shared.rootDirectory }
@@ -167,7 +206,8 @@ struct ClaudeChatRecord {
                     if let id = object[key] as? String, UUID(uuidString: id) != nil, !ids.contains(id) { ids.append(id) }
                 }
                 func text(_ key: String) -> String? { (object[key] as? String).flatMap { $0.isEmpty ? nil : $0 } }
-                return ClaudeChatRecord(transcriptIDs: ids, cwd: text("cwd") ?? text("originCwd") ?? "", permissionMode: text("permissionMode"), model: text("model"), effort: text("effort"))
+                return ClaudeChatRecord(transcriptIDs: ids, cwd: text("cwd") ?? text("originCwd") ?? "", permissionMode: text("permissionMode"), model: text("model"), effort: text("effort"),
+                                        account: account.lastPathComponent, isRemoteStart: object["remoteControlSpawn"] is [String: Any], choseBypass: object["bypassChosenInApp"] as? Bool == true)
             }
         }
         return nil
@@ -342,15 +382,33 @@ struct AgentChatSource {
             return AgentChatFacts(settings: settings, models: Self.with(settings.model, Self.codexModels()))
         case .claudeApp:
             guard let record = ClaudeChatRecord.read(thread.id) else { return AgentChatFacts() }
-            // The command knows these names and takes the newest model of each.
-            let latest = ["fable", "opus", "sonnet", "haiku"].map { AgentModelChoice(id: $0, name: "Latest " + AgentChatStep.words($0), efforts: AgentChatFacts.efforts) }
-            return AgentChatFacts(settings: AgentTurnSettings(model: record.model, effort: record.effort, mode: AgentTurnMode(record: record.permissionMode)), models: Self.with(record.model, latest))
+            return AgentChatFacts(settings: AgentTurnSettings(model: record.model, effort: record.effort, mode: record.mode), models: Self.with(record.model, Self.claudeModels()), bypassBlock: record.bypassBlock)
         }
     }
     /// The model of the chat comes first, also when the list does not have it.
     private static func with(_ model: String?, _ models: [AgentModelChoice]) -> [AgentModelChoice] {
-        guard let model, !models.contains(where: { $0.id == model }) else { return models }
+        guard let model, !models.contains(where: { AgentModelChoice.base($0.id) == AgentModelChoice.base(model) }) else { return models }
         return [AgentModelChoice(id: model, name: modelName(model), efforts: AgentChatFacts.efforts)] + models
+    }
+    /// The models that the Claude app offers in its own menu. Claude keeps the list in a file: "ccd" is the app and "cc" is the command.
+    static func claudeModels() -> [AgentModelChoice] {
+        let folder = ClaudeTranscriptFiles.home.appendingPathComponent(".claude/cache/model-catalog", isDirectory: true)
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        func date(_ url: URL) -> Date { (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast }
+        for end in ["-ccd.json", "-cc.json"] {
+            for file in files.filter({ $0.lastPathComponent.hasSuffix(end) }).sorted(by: { date($0) > date($1) }) {
+                guard let data = try? Data(contentsOf: file), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let config = (object["catalog"] as? [String: Any])?["config"] as? [String: Any] else { continue }
+                let models = (config["models"] as? [[String: Any]] ?? []).compactMap { model -> AgentModelChoice? in
+                    guard let id = model["id"] as? String, AgentTurnSettings.isSafe(id), model["disabled"] as? Bool != true else { return nil }
+                    let efforts = ((model["thinking"] as? [String: Any])?["effort_options"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
+                    return AgentModelChoice(id: id, name: model["name"] as? String ?? modelName(id), efforts: efforts, isOlder: model["section"] as? String != "main")
+                }
+                if !models.isEmpty { return models }
+            }
+        }
+        // Without the list: the command knows these names and takes the newest model of each.
+        return ["fable", "opus", "sonnet", "haiku"].map { AgentModelChoice(id: $0, name: "Latest " + AgentChatStep.words($0), efforts: AgentChatFacts.efforts) }
     }
     /// The models that Codex offers in its own menu. It keeps the list in a file.
     private static func codexModels() -> [AgentModelChoice] {
@@ -419,17 +477,21 @@ struct AgentChatSource {
             guard let codex = CStateAgentLauncher.executable("codex") else { throw AgentChatFailure.message("The codex command is not on this Mac.") }
             var arguments = ["exec", "resume", "--json", "--skip-git-repo-check"]
             if let model = choice.model, AgentTurnSettings.isSafe(model) { arguments += ["--model", model] }
-            if let effort = choice.effort, AgentTurnSettings.isSafe(effort) { arguments += ["-c", "model_reasoning_effort=\"\(effort)\""] }
+            // Not every model has every effort, so a new model can need a new effort too.
+            let facts = facts(), wanted = choice.effort ?? (choice.model == nil ? nil : facts.settings.effort)
+            if let effort = facts.model(choice.model ?? facts.settings.model).map({ $0.effort(wanted) }) ?? wanted, AgentTurnSettings.isSafe(effort) { arguments += ["-c", "model_reasoning_effort=\"\(effort)\""] }
             return AgentCommand(executable: codex, arguments: arguments + [thread.id, "-"], folder: try folder(thread.cwd))
         case .claudeApp:
             guard let claude = CStateAgentLauncher.executable("claude"), let record = ClaudeChatRecord.read(thread.id), let id = record.transcriptIDs.first else {
                 throw AgentChatFailure.message("cState did not find this chat.")
             }
             var arguments = ["-p", "--resume", id, "--output-format", "json"]
-            // The chat keeps its own mode. A mode that skips every check is not passed on: nobody watches this turn.
-            if let mode = choice.mode ?? AgentTurnMode(record: record.permissionMode) { arguments += ["--permission-mode", mode.rawValue] }
-            if let model = choice.model ?? record.model, AgentTurnSettings.isSafe(model) { arguments += ["--model", model] }
-            if let effort = choice.effort ?? record.effort, AgentChatFacts.efforts.contains(effort) { arguments += ["--effort", effort] }
+            // The settings can change after the person chose, so this asks again.
+            if choice.mode == .bypass, let block = record.bypassBlock { throw AgentChatFailure.message("Claude cannot skip its checks here. \(block).") }
+            if let mode = choice.mode ?? record.mode { arguments += ["--permission-mode", mode.rawValue] }
+            let model = choice.model ?? record.model, wanted = choice.effort ?? record.effort
+            if let model, AgentTurnSettings.isSafe(model) { arguments += ["--model", model] }
+            if let effort = AgentChatFacts(models: Self.claudeModels()).model(model).map({ $0.effort(wanted) }) ?? wanted, AgentChatFacts.efforts.contains(effort) { arguments += ["--effort", effort] }
             return AgentCommand(executable: claude, arguments: arguments, folder: try folder(record.cwd))
         }
     }

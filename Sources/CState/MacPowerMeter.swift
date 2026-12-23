@@ -173,9 +173,8 @@ struct AppPower: Identifiable, Equatable {
 
 /// Adds up the energy counters that macOS keeps for each process of this person. Only the queue of the model uses it.
 private final class AppPowerSampler: @unchecked Sendable {
-    private struct Owner { let id: String, name: String, bundle: String?, agent: String? }
     private var last: (time: Date, energy: [pid_t: UInt64])?
-    private var owners: [pid_t: Owner] = [:]
+    private let owners = AppOwners()
 
     func sample(_ now: Date = Date()) -> [AppPower] {
         var pids = [pid_t](repeating: 0, count: 16_384)
@@ -186,40 +185,17 @@ private final class AppPowerSampler: @unchecked Sendable {
             let result = withUnsafeMutablePointer(to: &usage) { $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V6, $0) } }
             if result == 0 { energy[pid] = usage.ri_energy_nj }
         }
-        defer { last = (now, energy); owners = owners.filter { energy[$0.key] != nil } }
+        defer { last = (now, energy); owners.keep { energy[$0] != nil } }
         guard let last, now.timeIntervalSince(last.time) > 0.5 else { return [] }
         let seconds = now.timeIntervalSince(last.time)
         var apps: [String: AppPower] = [:]
         for (pid, spent) in energy {
             // A process that started since the last sample, or took over an old number, has nothing to compare with.
-            guard let old = last.energy[pid], spent > old else { if last.energy[pid] == nil { owners[pid] = nil }; continue }
-            let owner = owners[pid] ?? Self.owner(pid)
-            owners[pid] = owner
+            guard let old = last.energy[pid], spent > old else { if last.energy[pid] == nil { owners.forget(pid) }; continue }
+            let owner = owners.owner(pid)
             apps[owner.id, default: AppPower(id: owner.id, name: owner.name, bundle: owner.bundle, agent: owner.agent, watts: 0)].watts += Double(spent - old) / 1e9 / seconds
         }
         return apps.values.sorted { $0.watts > $1.watts }
-    }
-
-    private static func owner(_ pid: pid_t) -> Owner {
-        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
-        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return Owner(id: "macos", name: "macOS", bundle: nil, agent: nil) }
-        return owner(path: String(cString: buffer))
-    }
-    private static let agents = ["claude": (id: "claude-code", name: "Claude Code"), "codex": (id: "codex", name: "Codex"), "opencode": (id: "opencode", name: "OpenCode"), "amp": (id: "amp", name: "Amp"), "goose": (id: "goose", name: "Goose")]
-    /// The helpers of an app count for the app around them, and the small services of macOS count as one.
-    private static func owner(path: String) -> Owner {
-        let name = (path as NSString).lastPathComponent
-        if path.contains("/CoreSimulator/") || path.contains(".simruntime/") { return Owner(id: "simulator", name: "iOS Simulator", bundle: nil, agent: nil) }
-        if let agent = agents[name] { return Owner(id: agent.id, name: agent.name, bundle: nil, agent: agent.id) }
-        if let end = path.range(of: ".app/") {
-            let bundle = String(path[..<end.lowerBound]) + ".app"
-            // Two copies of one app count as one.
-            let app = ((bundle as NSString).lastPathComponent as NSString).deletingPathExtension
-            return Owner(id: app, name: app, bundle: bundle, agent: nil)
-        }
-        if name.hasPrefix("com.apple.WebKit") { return Owner(id: "webkit", name: "Web pages in apps", bundle: nil, agent: nil) }
-        if ["/System/", "/usr/libexec/", "/usr/sbin/", "/sbin/"].contains(where: path.hasPrefix) { return Owner(id: "macos", name: "macOS", bundle: nil, agent: nil) }
-        return Owner(id: name, name: name, bundle: nil, agent: nil)
     }
 }
 

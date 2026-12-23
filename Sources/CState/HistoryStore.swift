@@ -218,6 +218,43 @@ final class HistoryStore {
         }
     }
 
+    // MARK: Network totals of each day
+
+    struct NetworkDay: Equatable { let day: String, app: String, name: String, received: Int64, sent: Int64 }
+
+    func addNetwork(day: String, _ apps: [(id: String, name: String, received: UInt64, sent: UInt64)], keepFrom first: String) throws {
+        try run("BEGIN IMMEDIATE;")
+        do {
+            for app in apps {
+                try run("""
+                INSERT INTO network_day (day, app, name, received, sent) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(day, app) DO UPDATE SET name = excluded.name, received = received + excluded.received, sent = sent + excluded.sent;
+                """) { statement in
+                    self.bindText(statement, index: 1, value: day)
+                    self.bindText(statement, index: 2, value: app.id)
+                    self.bindText(statement, index: 3, value: app.name)
+                    sqlite3_bind_int64(statement, 4, Int64(clamping: app.received))
+                    sqlite3_bind_int64(statement, 5, Int64(clamping: app.sent))
+                }
+            }
+            try run("DELETE FROM network_day WHERE day < ?;") { self.bindText($0, index: 1, value: first) }
+            try run("COMMIT;")
+        } catch {
+            try? run("ROLLBACK;")
+            throw error
+        }
+    }
+    func networkDays() throws -> [NetworkDay] {
+        try query("SELECT day, app, name, received, sent FROM network_day ORDER BY day;") {
+            NetworkDay(day: text($0, column: 0), app: text($0, column: 1), name: text($0, column: 2), received: sqlite3_column_int64($0, 3), sent: sqlite3_column_int64($0, 4))
+        }
+    }
+    /// Without an app, it deletes the totals of all.
+    func deleteNetwork(app: String? = nil) throws {
+        guard let app else { return try run("DELETE FROM network_day;") }
+        try run("DELETE FROM network_day WHERE app = ?;") { self.bindText($0, index: 1, value: app) }
+    }
+
     var storageBytes: Int64 {
         let paths = [databaseURL, URL(fileURLWithPath: databaseURL.path + "-wal"), URL(fileURLWithPath: databaseURL.path + "-shm")]
         var total: Int64 = 0
@@ -258,6 +295,16 @@ final class HistoryStore {
         );
         """)
         try run("CREATE INDEX IF NOT EXISTS agent_intervals_started_at ON agent_intervals(started_at);")
+        try run("""
+        CREATE TABLE IF NOT EXISTS network_day (
+            day TEXT NOT NULL,
+            app TEXT NOT NULL,
+            name TEXT NOT NULL,
+            received INTEGER NOT NULL,
+            sent INTEGER NOT NULL,
+            PRIMARY KEY (day, app)
+        );
+        """)
         let columns = try query("PRAGMA table_info(agent_intervals);") { text($0, column: 1) }
         if !columns.contains("last_observed_at") {
             try run("ALTER TABLE agent_intervals ADD COLUMN last_observed_at REAL;")

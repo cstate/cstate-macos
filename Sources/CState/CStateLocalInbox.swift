@@ -71,7 +71,7 @@ struct CStateLocalInbox: View {
                     .help("Open in \(thread.source.appName)").accessibilityLabel("Open \(thread.title) in \(thread.source.appName)")
             }
         case .file(let file):
-            InboxRow(item: item, title: file.filename, note: item.note, model: model) {
+            InboxRow(item: item, title: file.filename, note: item.note, model: model, remove: { removing = $0 }) {
                 CSIcon("tray", size: 20)
             } open: {
                 model.setRead(item); model.reveal(file)
@@ -84,12 +84,56 @@ struct CStateLocalInbox: View {
     }
 }
 
+/// The right-click menu of an Inbox item, in the Inbox and in the floating panel.
+struct InboxMenu: View {
+    let item: InboxItem
+    let model: CStateLocalWorkspaceModel
+    let viewModel: OperatorViewModel
+    /// Asks first, and then removes the file. The floating panel has no place for the question.
+    var remove: ((RemoteContextInboxItem) -> Void)? = nil
+    let read: (CodexThreadMirror) -> Void
+
+    var body: some View {
+        switch item.content {
+        case .chat(let thread):
+            Button(item.kind == .question ? "Read and Answer" : "Read Chat") { model.setRead(item); read(thread) }
+            Button("Open in \(thread.source.appName)") { model.setRead(item); viewModel.openInApp(thread) }
+            Divider()
+            Button("Copy Title") { CSClipboard.copy(thread.title) }
+        case .file(let file):
+            Button("Show in Finder") { model.setRead(item); model.reveal(file) }
+            Button("Copy to…") { model.setRead(item); model.place(file) }
+            Divider()
+            Button("Copy Name") { CSClipboard.copy(file.filename) }
+            ShareLink("Share…", item: file.fileURL)
+        }
+        Divider()
+        Button(item.isUnread ? "Mark as Read" : "Mark as Unread") { model.setRead(item, item.isUnread) }
+        if item.isActive {
+            Menu("Snooze") { ForEach(Self.snoozes(), id: \.title) { one in Button(one.title) { model.snooze(item, until: one.until) } } }
+            Button("Mark as Done") { model.setDone(item) }
+        } else {
+            Button("Move Back to Inbox") { if item.isDone { model.setDone(item, false) } else { model.snooze(item, until: nil) } }
+        }
+        if case .file(let file) = item.content, let remove { Divider(); Button("Remove…", role: .destructive) { remove(file) } }
+    }
+
+    /// The times that the clock button and the menus offer.
+    static func snoozes(now: Date = Date()) -> [(title: String, until: Date)] {
+        let calendar = Calendar.current
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: now).flatMap { calendar.date(bySettingHour: 9, minute: 0, second: 0, of: $0) }
+        let monday = calendar.nextDate(after: now, matching: DateComponents(hour: 9, weekday: 2), matchingPolicy: .nextTime)
+        return [("For 1 hour", now.addingTimeInterval(3_600))] + (tomorrow.map { [("Until tomorrow, 9:00", $0)] } ?? []) + (monday.map { [("Until Monday, 9:00", $0)] } ?? [])
+    }
+}
+
 /// One row: a dot while it is unread, what it is about, its age, then its actions.
 private struct InboxRow<Lead: View, Action: View>: View {
     let item: InboxItem
     let title: String
     let note: String
     let model: CStateLocalWorkspaceModel
+    var remove: ((RemoteContextInboxItem) -> Void)? = nil
     @ViewBuilder var lead: Lead
     let open: () -> Void
     @ViewBuilder var action: Action
@@ -119,10 +163,8 @@ private struct InboxRow<Lead: View, Action: View>: View {
                 Button { if item.isDone { model.setDone(item, false) } else { model.snooze(item, until: nil) } } label: { Text("Move back") }.csButton()
             }
         }
-        .contextMenu {
-            Button(item.isUnread ? "Mark as Read" : "Mark as Unread") { model.setRead(item, item.isUnread) }
-            if item.isActive { Button("Mark as Done") { model.setDone(item) } }
-        }
+        .contentShape(Rectangle())
+        .contextMenu { InboxMenu(item: item, model: model, viewModel: model.operatorModel, remove: remove) { _ in open() } }
     }
 
     private var age: String {
@@ -139,6 +181,7 @@ private struct InboxRow<Lead: View, Action: View>: View {
         menu.addItem(CSMenuItem("For 1 hour") { model.snooze(item, until: now.addingTimeInterval(3_600)) })
         if let tomorrow { menu.addItem(CSMenuItem("Until tomorrow, 9:00") { model.snooze(item, until: tomorrow) }) }
         if let monday { menu.addItem(CSMenuItem("Until Monday, 9:00") { model.snooze(item, until: monday) }) }
+        menu.csFit()
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.height + 4 : -4), in: view)
     }
 }
@@ -149,6 +192,8 @@ struct CStateMacControls: View {
     /// The floating panel has a tab title already.
     var titled = true
     var shown = CSPanelLayout.Control.allCases
+    /// Only the floating panel has it: a right click there can take a control out or open Customize.
+    var customize: (() -> Void)? = nil
     private var machine: OperatorMachineSnapshot { viewModel.snapshot.machine }
 
     var body: some View {
@@ -158,7 +203,13 @@ struct CStateMacControls: View {
                 let rows = shown.filter { $0 != .cooling || machine.availableCoolingProfiles.count > 1 }
                 ForEach(rows, id: \.self) { control in
                     if control != rows.first { CSMacLine() }
-                    row(control)
+                    row(control).contentShape(Rectangle()).contextMenu {
+                        if let customize {
+                            Button("Remove from Panel") { CSPanelStore.shared.layout.controls.removeAll { $0 == control } }
+                            Divider()
+                            Button("Customize…", action: customize)
+                        }
+                    }
                 }
             }
         }
@@ -176,8 +227,8 @@ struct CStateMacControls: View {
         case .displayAwake:
             CSMacSwitchRow(title: control.title, note: "Applies while this Mac is kept awake", isOn: machine.keepDisplayAwakePreference) { viewModel.perform(viewModel.actions.toggleKeepDisplayAwake) }
         case .sleepDisplay:
-            CSMacControlRow(title: control.title, note: "This Mac keeps running") {
-                Button { viewModel.perform(viewModel.actions.sleepDisplay) } label: { CSLabel("Sleep", icon: "moon") }.csButton().accessibilityLabel("Sleep the display")
+            CSMacControlRow(title: control.title, note: "The screen turns off. This Mac keeps running.") {
+                Button { viewModel.perform(viewModel.actions.sleepDisplay) } label: { CSLabel("Blackout", icon: "moon") }.csButton().accessibilityLabel("Blackout display")
             }
         case .cooling:
             CSMacControlRow(title: control.title, note: "How fast the fans react to heat") {

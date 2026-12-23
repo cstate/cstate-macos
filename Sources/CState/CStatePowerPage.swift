@@ -6,6 +6,8 @@ import SwiftUI
 struct CStatePowerPage: View {
     /// The page that the back button names.
     var parent = "This Mac"
+    /// The energy that this Mac used before.
+    var history: InsightsViewModel? = nil
     let back: () -> Void
     @ObservedObject private var model = MacPowerModel.shared
     @ObservedObject private var stats = CSMacStats.shared
@@ -23,10 +25,10 @@ struct CStatePowerPage: View {
                 CSMacColumns {
                     VStack(alignment: .leading, spacing: 0) { head(now); parts(r) }.frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .leading, spacing: 0) { uses(r) }.frame(maxWidth: .infinity, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 0) { shapes(r); circuit }.frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 0) { over; shapes(r); circuit }.frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
-                circuit.frame(maxWidth: CSMacColumns.maxColumn)
+                VStack(alignment: .leading, spacing: 0) { over; circuit }.frame(maxWidth: CSMacColumns.maxColumn)
             }
         }
         .csPageBack("Power", to: parent, action: back)
@@ -72,6 +74,9 @@ struct CStatePowerPage: View {
         return "Now dim the screen or unplug the charger"
     }
 
+    @ViewBuilder private var over: some View {
+        if let history { CSMacSection("Over time", first: true); EnergyHistory(model: history) }
+    }
     private var circuit: some View { PowerCircuit(real: model.calm?.cable ?? model.calm?.battery.map { PowerFlow(volts: $0.volts, amps: abs($0.amps)) }) }
 
     // MARK: Parts
@@ -196,7 +201,14 @@ struct CStatePowerPage: View {
                 CSMacMeter(part: part).frame(width: 180).opacity(app == nil ? 0.5 : 1)
                 Group { if let app { CSMacCount(CStatePowerPage.number(app.watts, "W")).csFont(.body, .semibold) } else { Color.clear } }.csWidth(56, alignment: .trailing)
             }
-            .csHeight(30).accessibilityElement(children: .combine).accessibilityHidden(app == nil)
+            .csHeight(30).contentShape(Rectangle())
+            .contextMenu {
+                if let app {
+                    if let bundle = app.bundle { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: bundle)]) } }
+                    Button("Copy") { CSClipboard.copy("\(app.name): \(CStatePowerPage.number(app.watts, "W"))") }
+                }
+            }
+            .accessibilityElement(children: .combine).accessibilityHidden(app == nil)
         }
     }
 
@@ -210,7 +222,7 @@ struct CStatePowerPage: View {
         if steps.count > 1 {
             // The scale holds the widest try too, so a try changes only the cable.
             let most = max(steps.map(\.flow.amps).max() ?? 0, 6), high = max(steps.map(\.flow.volts).max() ?? 0, r.cable?.volts ?? 0, 20)
-            CSMacSection("Volts × amps = watts", first: true)
+            CSMacSection("Volts × amps = watts", first: history == nil)
             HStack(alignment: .bottom, spacing: 16) { ForEach(steps, id: \.id) { PowerShape(name: $0.name, flow: $0.flow, about: $0.about, most: most, high: high) } }
             if let cable = r.cable { tries(cable, r.offers.count > 1 ? r.offers : [5, 9, 15, 20]) }
         }

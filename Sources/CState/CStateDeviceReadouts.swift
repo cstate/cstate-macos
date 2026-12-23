@@ -67,7 +67,8 @@ struct CStateDeviceValue: View {
             Spacer(minLength: 12)
             Text(value).cStateFont(.body).foregroundStyle(CStatePalette.secondary)
                 .multilineTextAlignment(.trailing).textSelection(.enabled)
-        }.padding(.vertical, 9).accessibilityElement(children: .combine)
+        }.padding(.vertical, 9).contentShape(Rectangle()).accessibilityElement(children: .combine)
+        .contextMenu { Button("Copy") { CSClipboard.copy("\(title): \(value)") } }
         Divider()
     }
 }

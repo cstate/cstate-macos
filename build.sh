@@ -15,6 +15,8 @@ helper_plist_name="com.uncascade.cstate.macos.fanhelper.plist"
 signing_identity="${CSTATE_SIGNING_IDENTITY:--}"
 allow_development_signing="${CSTATE_ALLOW_DEVELOPMENT_SIGNING:-0}"
 provisioning_profile="${CSTATE_PROVISIONING_PROFILE:-}"
+# The profile of the site name extension (com.uncascade.cstate.macos.sitenames). Without it, the app has no site names.
+site_names_profile="${CSTATE_SITE_NAMES_PROFILE:-}"
 module_cache_dir="${CLANG_MODULE_CACHE_PATH:-$build_dir/module-cache}"
 export CLANG_MODULE_CACHE_PATH="$module_cache_dir"
 
@@ -47,6 +49,8 @@ cp \
   "$helper_plist_dir/$helper_plist_name"
 cp "$script_dir/Config/PowerHelper/com.uncascade.cstate.macos.powerhelper.plist" "$helper_plist_dir/"
 cp "$script_dir/THIRD_PARTY_NOTICES.md" "$app_dir/Contents/Resources/"
+# The owners of internet addresses, for the Network page. build-address-owners.mjs makes it.
+cp "$script_dir/Assets/address-owners.bin" "$app_dir/Contents/Resources/"
 
 # The skills helper (plan 025): the pinned `skills` package runs with the person's own Node, so installs match
 # `npx skills`. Only the direct build gets it; the App Store build copies the command instead.
@@ -221,6 +225,44 @@ if [[ -n "$provisioning_profile" ]] && security cms -D -i "$provisioning_profile
   /usr/libexec/PlistBuddy -c "Add :com.apple.developer.associated-domains array" \
     -c "Add :com.apple.developer.associated-domains:0 string webcredentials:cloud.cstate.app" "$app_entitlements"
 fi
+# Site names on the Network page need a system extension. Apple must allow it for both App IDs, and macOS refuses to
+# launch an app with a right that its profile does not have. So it goes in only with both profiles.
+site_names_dir=""
+if [[ -n "$site_names_profile" ]]; then
+  app_rights="$(security cms -D -i "$provisioning_profile" 2>/dev/null || true)"
+  site_names_rights="$(security cms -D -i "$site_names_profile" 2>/dev/null || true)"
+  filter_right=""
+  for right in content-filter-provider-systemextension content-filter-provider; do
+    if [[ -z "$filter_right" && "$app_rights" == *"<string>$right</string>"* && "$site_names_rights" == *"<string>$right</string>"* ]]; then filter_right="$right"; fi
+  done
+  if [[ -z "$filter_right" || "$app_rights" != *com.apple.developer.system-extension.install* ]]; then
+    echo "CSTATE_SITE_NAMES_PROFILE is set, but the two profiles do not allow a network content filter in a system extension."
+    exit 1
+  fi
+  site_names_id=com.uncascade.cstate.macos.sitenames
+  site_names_dir="$app_dir/Contents/Library/SystemExtensions/$site_names_id.systemextension"
+  mkdir -p "$site_names_dir/Contents/MacOS"
+  for arch in arm64 x86_64; do
+    xcrun swiftc -O -module-name cStateSiteNames -target "$arch-apple-macos13.0" -lbsm \
+      "$script_dir/Sources/CStateSiteNames/"*.swift "$script_dir/Sources/CState/SiteNameProtocol.swift" \
+      -o "$arch_dir/cStateSiteNames-$arch"
+  done
+  xcrun lipo -create "$arch_dir/cStateSiteNames-arm64" "$arch_dir/cStateSiteNames-x86_64" -output "$site_names_dir/Contents/MacOS/$site_names_id"
+  cp "$script_dir/Config/Direct/SiteNames-Info.plist" "$site_names_dir/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $app_version" -c "Set :CFBundleVersion $app_build" "$site_names_dir/Contents/Info.plist"
+  cp "$site_names_profile" "$site_names_dir/Contents/embedded.provisionprofile"
+  site_names_entitlements="$arch_dir/SiteNames.entitlements"
+  cp "$script_dir/Config/Direct/SiteNames.entitlements" "$site_names_entitlements"
+  if [[ "$app_entitlements" != "$arch_dir/CState.entitlements" ]]; then
+    cp "$app_entitlements" "$arch_dir/CState.entitlements"
+    app_entitlements="$arch_dir/CState.entitlements"
+  fi
+  for file in "$app_entitlements" "$site_names_entitlements"; do
+    /usr/libexec/PlistBuddy -c "Add :com.apple.developer.networking.networkextension array" \
+      -c "Add :com.apple.developer.networking.networkextension:0 string $filter_right" "$file"
+  done
+  /usr/libexec/PlistBuddy -c "Add :com.apple.developer.system-extension.install bool true" "$app_entitlements"
+fi
 helper_sign_arguments=(
   --force
   --options runtime
@@ -256,6 +298,13 @@ if [[ "$signing_identity" != "-" ]]; then
   dock_tile_sign_arguments+=(--timestamp)
 fi
 codesign "${dock_tile_sign_arguments[@]}" "$dock_tile_dir"
+if [[ -n "$site_names_dir" ]]; then
+  site_names_sign_arguments=(--force --options runtime --identifier "$site_names_id" --entitlements "$site_names_entitlements" --sign "$signing_identity")
+  if [[ "$signing_identity" != "-" ]]; then
+    site_names_sign_arguments+=(--timestamp)
+  fi
+  codesign "${site_names_sign_arguments[@]}" "$site_names_dir"
+fi
 codesign "${app_sign_arguments[@]}" "$app_dir"
 
 if [[ "$signing_identity" != "-" ]]; then

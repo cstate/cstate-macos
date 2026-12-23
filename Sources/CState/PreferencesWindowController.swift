@@ -162,6 +162,7 @@ private final class PreferencesViewModel: ObservableObject {
 
 private struct PreferencesWindowView: View {
     @ObservedObject var viewModel: PreferencesViewModel
+    @ObservedObject private var tracking = CSMacTracking.shared
     @AppStorage(CSTextSize.key) private var interfaceTextSize=0
     @AppStorage(CSTypeface.key) private var typeface=CSTypeface.acari.rawValue
     @AppStorage(CSContrast.key) private var increaseContrast=false
@@ -481,6 +482,17 @@ private struct PreferencesWindowView: View {
 
     private var dataTab: some View {
         Form {
+            Section("Readings of this Mac") {
+                ForEach(CSMacTracking.Reading.allCases) { reading in
+                    Toggle(isOn: Binding(get: { tracking.isOn(reading) }, set: { tracking.set(reading, on: $0) })) {
+                        Text(reading.title)
+                        Text(reading.promise).cStateFont(.caption).foregroundStyle(CStatePalette.secondary)
+                    }
+                }
+                Text("When you turn one off, cState stops reading it and drops what it has. You can also right-click its tile in This Mac.")
+                    .cStateFont(.caption)
+                    .foregroundStyle(CStatePalette.secondary)
+            }
             Section("Local history") {
                 Toggle("Save energy and agent history on this Mac", isOn: binding(
                     get: { viewModel.snapshot.historyEnabled },

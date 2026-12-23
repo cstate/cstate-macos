@@ -14,13 +14,17 @@ cState processes only the local information needed to provide its features:
 - When you open a chat, the direct-download version reads the messages of that chat from the files of Codex or Claude Code on this Mac. cState keeps them in memory only and does not send them to cState.
 - When you send a message or choose **Summarize**, the direct-download version starts the `codex` or `claude` command on this Mac. The message, or the chat to summarize, then goes to the provider of that agent under your account with it. The agent works in the folder of the chat, with its permissions.
 - The AI board reads the chat list of the Claude desktop app: titles, folders, pins, sections, times and the app's short turn summaries. It never changes these files. The direct-download version reads them in place. The Mac App Store version reads them only after you select the Claude folder.
-- Version 2.2.0 can save estimated power readings and coarse agent activity intervals in a local SQLite database so Insights can show history after a restart. Saving is enabled by default, can be paused in **Insights** or **Settings**, and can be deleted from either place. The database is bounded and does not contain prompts, output, file names, command lines, usernames, or serial numbers.
+- Version 2.2.0 can save estimated power readings and coarse agent activity intervals in a local SQLite database so the Power and AI pages can show history after a restart. Saving is enabled by default, can be paused on the **Power** and **AI** pages or in **Settings**, and can be deleted from each place. The database is bounded and does not contain prompts, output, file names, command lines, usernames, or serial numbers.
 
 Local information is not sent to the developer, except what you choose to sync with a cState account. The optional companion shares the information described below through Apple’s private iCloud storage.
 
 The Devices → This Mac disk readout uses the local volume's name, total capacity and available capacity. It does not scan file contents.
 
 The Storage page starts a scan only when you click **Scan**. It reads the names, sizes and dates of files and folders, never what is in them. To count earlier agent chats for each code project, it reads the folder that each chat of Claude Code, Codex and OpenCode belongs to. The result stays in memory and goes away when you quit cState. When you choose **Ask**, cState starts your agent with a list of folder names, sizes and the places of those chats. The agent reads the chats and sends what it needs to its provider under your account with it.
+
+This Mac shows how fast the Mac sends and receives data. cState counts the bytes of the network connections of the Mac. It does not see apps, sites or content, and it saves nothing.
+
+You can turn off the network and storage readings. Right-click the **Network** or **Storage** tile, or open **Settings → Data**. cState then stops reading and drops what it has in memory.
 
 This disk information is displayed locally and is not added to iCloud companion summaries or sent to MonitorBot. The app's privacy manifest declares disk-space display as its purpose.
 

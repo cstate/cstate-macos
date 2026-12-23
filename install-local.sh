@@ -46,8 +46,9 @@ fi
 if /bin/launchctl print \
     system/com.uncascade.cstate.macos.fanhelper \
     >/dev/null 2>&1; then
-  echo "Remove the Cooling Helper from the current app before replacing it."
-  exit 1
+  # The helper is a root service that outlives the app. It gives the fans back to macOS when the app quits,
+  # and its loaded copy keeps running after the file is replaced.
+  echo "Note: the Cooling Helper stays installed. If this version changes it, restart the Mac to load the new one."
 fi
 
 if [[ "$mode" == "--check" ]]; then

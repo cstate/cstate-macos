@@ -13,6 +13,7 @@ struct CStateDevicesPane: View {
     @ObservedObject private var devices = CSDevicesModel.shared
     @ObservedObject private var cloud = CSCloud.shared
     @State private var signingIn = false
+    @State private var removing: CSLinkedPhone?
     @State private var showsCode = false
     @AppStorage(CStatePhoneWatch.enabledKey) private var batteryAlerts = false
     @State private var alertsRefused = false
@@ -47,6 +48,10 @@ struct CStateDevicesPane: View {
                         if let machine = model.device?.machine, let battery = machine.batteryPercent { CSMacBattery(percent: Int(battery.rounded()), charging: machine.isCharging) }
                     }
                 }.buttonStyle(CSMacRowStyle())
+                .contextMenu {
+                    Button("Open This Mac") { navigation.select(.thisMac) }
+                    Button("Copy Name") { CSClipboard.copy(model.device?.machine.name ?? Host.current().localizedName ?? "This Mac") }
+                }
             }
 
             if let store = model.cloudMacs {
@@ -55,6 +60,7 @@ struct CStateDevicesPane: View {
                 CSMacSection("Other Macs")
                 CSMacRows(data: otherMacs) { mac in
                     CSMacItem(title: mac.name, note: mac.note) { CSIcon("laptop").foregroundStyle(CSMac.icon) } trail: { CStateMacWorkspaces(device: mac.id, name: mac.name) }
+                    .contentShape(Rectangle()).contextMenu { Button("Copy Name") { CSClipboard.copy(mac.name) } }
                 }
             }
 
@@ -69,6 +75,7 @@ struct CStateDevicesPane: View {
                     }
                     .foregroundStyle(phone.isStale ? CSColor.secondary : Color.primary)
                 }.buttonStyle(CSMacRowStyle())
+                .contextMenu { CSMacPhoneMenu(phone: phone, remove: { removing = phone }) { devices.opened = phone.id } }
             }
             CSMacGrid { if !cloud.signedIn {
                 CSMacItem(title: devices.phones.isEmpty ? "See your iPhone and iPad here" : "Ping and send from this Mac",
@@ -91,6 +98,12 @@ struct CStateDevicesPane: View {
             if let note = devices.note { Text(note).csFont(.callout).foregroundStyle(CSColor.secondary).padding(.top, 12) }
             if !store.isSample, let team = store.place.team, team.entitled { CSTeamDevicesSection(team: team) }
             if !devices.phones.isEmpty { alerts.padding(.top, 14) }
+        }
+        .confirmationDialog("Remove \(removing?.name ?? "this device") from your account?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { phone in
+            Button("Remove", role: .destructive) { Task { await devices.remove(phone) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { phone in
+            Text("It shows again when cState on the \(phone.deviceWord) reports. To stop that, turn off \"Show this \(phone.deviceWord) on my other devices\" on the \(phone.deviceWord).")
         }
         // The person comes back from System Settings: ask again, so the switch goes on without a second click.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if alertsRefused { setAlerts(true) } }
@@ -203,6 +216,11 @@ private struct CStateOtherMacs: View {
                         Button { store.pendingRemoval = record } label: { CSIcon("trash", size: 16) }
                             .buttonStyle(CSMacIconButtonStyle()).help("Remove from iCloud").accessibilityLabel("Remove \(mac.name) from iCloud")
                     }
+                }
+                .contentShape(Rectangle())
+                .contextMenu {
+                    Button("Copy Name") { CSClipboard.copy(mac.name) }
+                    if let record = store.macs.first(where: { $0.deviceID == mac.id }) { Divider(); Button("Remove from iCloud…", role: .destructive) { store.pendingRemoval = record } }
                 }
             }
             if store.hasDuplicateRecords {
@@ -342,7 +360,7 @@ private struct CStatePhoneDetail: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 0) {
-                    CSMacSyncSection(device: phone.id, isPhone: true, iCloudNote: phone.viaICloud ? "On" : "Not used now", first: true)
+                    CSMacSyncSection(device: phone.id, word: phone.deviceWord, isPhone: true, iCloudState: phone.viaICloud ? "On" : "Not used now", first: true)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.padding(.top, 18)
 

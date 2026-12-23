@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 
 struct OperatorAIWorkspace: View {
     @ObservedObject var viewModel: OperatorViewModel
+    /// When the agents of this Mac worked.
+    var history: InsightsViewModel? = nil
     @AppStorage("csAITabV1") private var stored = "agents"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -22,7 +24,7 @@ struct OperatorAIWorkspace: View {
                 case "sessions": AISessions(viewModel: viewModel).transition(.opacity)
                 case "board": AIBoard(viewModel: viewModel).transition(.opacity)
                 case "automation": AIAutomation(viewModel: viewModel).transition(.opacity)
-                default: AIAgents(viewModel: viewModel) { stored = "sessions" }.transition(.opacity)
+                default: AIAgents(viewModel: viewModel, history: history) { stored = "sessions" }.transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -88,6 +90,7 @@ private struct AIRunningDot: View {
 
 private struct AIAgents: View {
     @ObservedObject var viewModel: OperatorViewModel
+    let history: InsightsViewModel?
     let showSessions: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var installed: Set<String> = AgentInstallScan.cached
@@ -159,6 +162,10 @@ private struct AIAgents: View {
                             }
                         }
                         .animation(reduceMotion ? nil : CSMac.ease(0.22), value: rows)
+                    }
+                    if let history {
+                        CSMacSection("Activity")
+                        AgentHistory(model: history)
                     }
                     if CStateAgentLauncher.canStart {
                         CSMacSection("Start an agent")
@@ -277,7 +284,8 @@ private struct AISessions: View {
             Text(lastActivityText(session)).csFont(.body).foregroundStyle(CSColor.secondary).monospacedDigit().csWidth(80, alignment: .trailing)
         }.csHeight(50).contentShape(Rectangle())
         // A session of a Codex chat opens that chat.
-        if let thread { Button { viewModel.selectedCodexThread = thread } label: { line }.buttonStyle(CSMacRowStyle()) } else { line }
+        if let thread { Button { viewModel.selectedCodexThread = thread } label: { line }.buttonStyle(CSMacRowStyle()).contextMenu { AIThreadMenu(thread: thread, viewModel: viewModel) } }
+        else { line.contextMenu { Button("Copy Name") { CSClipboard.copy(session.harnessName) } } }
     }
 }
 
@@ -515,6 +523,22 @@ private struct AIRailStyle: ButtonStyle {
     }
 }
 
+/// The right-click menu of a chat, on the board and in the sessions.
+private struct AIThreadMenu: View {
+    let thread: CodexThreadMirror
+    let viewModel: OperatorViewModel
+    var body: some View {
+        Button("Read Chat") { viewModel.selectedCodexThread = thread }
+        Button("Open in \(thread.source.appName)") { viewModel.openInApp(thread) }
+        Divider()
+        Button("Copy Title") { CSClipboard.copy(thread.title) }
+        if !thread.cwd.isEmpty {
+            Button("Copy Folder Path") { CSClipboard.copy(thread.cwd) }
+            if FileManager.default.fileExists(atPath: thread.cwd) { Button("Show Folder in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: thread.cwd, isDirectory: true)]) } }
+        }
+    }
+}
+
 /// A chat on the board.
 private struct AICard: View {
     let thread: CodexThreadMirror
@@ -554,7 +578,7 @@ private struct AICard: View {
         }
         .buttonStyle(AICardStyle(isOpen: isOpen)).accessibilityAddTraits(isOpen ? .isSelected : [])
         .contextMenu {
-            Button("Open in \(thread.source.appName)") { viewModel.openInApp(thread) }
+            AIThreadMenu(thread: thread, viewModel: viewModel)
             if viewModel.boardGrouping == .workflow {
                 Divider()
                 ForEach(viewModel.workflowLanes, id: \.self) { lane in Button("Move to \(lane)") { viewModel.moveToWorkflowLane(lane, thread: thread) } }
@@ -659,7 +683,7 @@ private struct AIAutomation: View {
     private var displayTitle: String { "Wake the display when agents finish" }
     private var displayNote: String { works ? "The display comes on when the work ends" : "Needs an agent that runs" }
     #else
-    private var displayTitle: String { "Display off until agents finish" }
+    private var displayTitle: String { "Blackout until agents finish" }
     private var displayNote: String { works ? "Goes dark now and comes on when the work ends" : "Needs an agent that runs" }
     #endif
 

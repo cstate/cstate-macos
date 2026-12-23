@@ -1,3 +1,4 @@
+import AppKit
 import Darwin
 import Foundation
 
@@ -281,11 +282,16 @@ enum StorageAccess {
         #if APP_STORE
         return false
         #else
-        // To try the file also puts cState in the list of System Settings.
-        let file = open(NSHomeDirectory() + "/Library/Application Support/com.apple.TCC/TCC.db", O_RDONLY | O_CLOEXEC)
+        // To try the file also puts cState in the list of System Settings. It must be a file that exists:
+        // macOS 27 has no TCC.db in the home folder, and a missing file asks macOS nothing.
+        let file = open("/Library/Application Support/com.apple.TCC/TCC.db", O_RDONLY | O_CLOEXEC)
         guard file >= 0 else { return false }
         close(file); return true
         #endif
     }
-    static let settings = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles")!
+    /// Tries the file first, so cState is in the list when System Settings opens.
+    static func openSettings() {
+        _ = isFull
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles")!)
+    }
 }

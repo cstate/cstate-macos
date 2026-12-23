@@ -3,7 +3,7 @@ import Combine
 import SwiftUI
 
 // The floating panel: a small window that stays over every app and every Space, also over a full-screen app.
-// It holds what a person reaches for many times a day: prompts and notes to copy, chats that wait and the state of this Mac.
+// It holds what a person reaches for many times a day: prompts to copy, chats that wait and the state of this Mac.
 // It collapses to a pill. The gear changes what it shows (CSPanelLayout). A right-click opens the menu of the menu bar icon.
 // The content is in CStateFloatingPanelViews.swift.
 
@@ -94,7 +94,7 @@ import SwiftUI
 
     /// Opens the main window where the panel is now.
     func openMain() {
-        switch shownTab { case .prompts, .notes: openPane(.prompts); case .inbox: openPane(.inbox); case .mac: openPane(.thisMac) }
+        switch shownTab { case .prompts: openPane(.prompts); case .inbox: openPane(.inbox); case .mac: openPane(.thisMac) }
     }
 
     func toggle() { if isOpen { close() } else { open() } }
@@ -111,7 +111,7 @@ import SwiftUI
 
     func close() {
         guard isOpen else { return }
-        CSNoteStore.shared.save()
+        CSPromptStore.shared.saveWriting()
         isOpen = false
         UserDefaults.standard.set(false, forKey: Self.openKey)
         isCustomizing = false
@@ -121,7 +121,7 @@ import SwiftUI
 
     func setCollapsed(_ value: Bool) {
         guard value != isCollapsed, let panel else { return }
-        if value { CSNoteStore.shared.save(); panel.makeFirstResponder(nil) }
+        if value { CSPromptStore.shared.saveWriting(); panel.makeFirstResponder(nil) }
         settleCorner()
         turning = true
         UserDefaults.standard.set(value, forKey: "csPanelCollapsedV1")
@@ -258,7 +258,7 @@ import SwiftUI
     private func onScreen(_ frame: CGRect) -> CGRect { Self.screen(of: frame).map { PanelSnap.inside(frame, $0.visibleFrame) } ?? frame }
     private func stayOnScreen() { if panel != nil, isOpen { move(to: onScreen(target), animated: false) } }
 
-    /// Takes the keyboard for a note without bringing cState to the front.
+    /// Takes the keyboard for a prompt without bringing cState to the front.
     final class Panel: NSPanel {
         var collapse: () -> Void = {}
         override var canBecomeKey: Bool { true }
@@ -277,7 +277,7 @@ import SwiftUI
 }
 
 extension CStateFloatingPanel: NSWindowDelegate {
-    func windowDidResignKey(_ notification: Notification) { CSNoteStore.shared.save(); fade() }
+    func windowDidResignKey(_ notification: Notification) { CSPromptStore.shared.saveWriting(); fade() }
     func windowDidBecomeKey(_ notification: Notification) { fade() }
 }
 

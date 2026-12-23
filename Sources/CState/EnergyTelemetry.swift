@@ -88,6 +88,8 @@ struct IOKitPowerTelemetryProvider: PowerTelemetryProviding {
             )
         }
 
+        // Current Macs give no battery current here, so the history stayed empty. The Power page reads the use of the whole Mac.
+        watts = PowerReading.read(date).total ?? watts
         return EnergyReading(
             recordedAt: date,
             watts: watts,

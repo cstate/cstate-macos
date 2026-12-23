@@ -113,7 +113,7 @@ struct CStateStoragePage: View {
                 if StorageModel.canRemove {
                     CSMacFlow {
                         if model.isFull { Button(action: scan) { CSLabel("Scan this Mac", icon: "magnifying-glass") }.csButton(.primary) } else {
-                            Button { NSWorkspace.shared.open(StorageAccess.settings) } label: { CSLabel("Allow Full Disk Access", icon: "gear-six") }.csButton(.primary)
+                            Button { StorageAccess.openSettings() } label: { CSLabel("Allow Full Disk Access", icon: "gear-six") }.csButton(.primary)
                             Button(action: scan) { CSLabel("Scan without it", icon: "magnifying-glass") }.csButton()
                         }
                     }
@@ -160,7 +160,7 @@ struct CStateStoragePage: View {
             if scan.isLimited {
                 HStack(spacing: 10) {
                     Text(model.isFull ? "cState can read the whole disk now. Scan again to see everything." : "Desktop, Documents, Downloads and app data are not in this scan.").csFont(.callout).foregroundStyle(CSColor.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                    if !model.isFull { Button { NSWorkspace.shared.open(StorageAccess.settings) } label: { Text("Allow Full Disk Access") }.csButton() }
+                    if !model.isFull { Button { StorageAccess.openSettings() } label: { Text("Allow Full Disk Access") }.csButton() }
                 }
             }
         }
@@ -353,7 +353,7 @@ private struct StorageTips: View {
         return HStack(spacing: 8) {
             CSMacItem(title: "Trash", note: !isClosed ? "It is empty" : model.isFull ? "Scan again to see its size" : "macOS hides its size until you allow Full Disk Access") { CSIcon("trash", size: 20).foregroundStyle(CSMac.icon) } trail: { EmptyView() }
             if isClosed {
-                if !model.isFull { Button("Allow") { NSWorkspace.shared.open(StorageAccess.settings) }.csButton().fixedSize().help("Allow Full Disk Access in System Settings") }
+                if !model.isFull { Button("Allow") { StorageAccess.openSettings() }.csButton().fixedSize().help("Allow Full Disk Access in System Settings") }
                 openTrash
             }
         }.padding(.leading, StorageModel.canRemove ? 32 : 0)

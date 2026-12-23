@@ -14,7 +14,7 @@ final class StorageModel: ObservableObject {
     @Published private(set) var progress = StorageScanner.Progress()
     @Published private(set) var scan: StorageScan?
     @Published private(set) var advice = StorageAdvice.Result()
-    @Published private(set) var volume = StorageVolume.read()
+    @Published private(set) var volume = StorageModel.disk()
     /// The folder that the map shows.
     @Published private(set) var place: StorageNode?
     /// The folder that the map showed before, so its colours can fade over to the next ones.
@@ -42,11 +42,21 @@ final class StorageModel: ObservableObject {
     func look() {
         let now = StorageAccess.isFull
         if now != isFull { isFull = now }
-        if phase != .scanning { volume = StorageVolume.read() }
+        if phase != .scanning { volume = Self.disk() }
+    }
+    /// The size of the disk, or nil while the person has the storage readings off.
+    private static func disk() -> StorageVolume? { CSMacTracking.shared.isOn(.storage) ? StorageVolume.read() : nil }
+
+    /// Stops the scan and drops everything it found. The person turned the storage readings off.
+    func forget() {
+        scanner?.stop(); scanner = nil
+        scan = nil; scannedAt = nil; volume = nil; place = nil; before = nil; hues = [:]; picked = []; moved = []; problem = nil
+        set(StorageAdvice.Result())
+        progress = .init(); phase = .idle
     }
 
     func start(folder: URL? = nil) {
-        guard phase != .scanning else { return }
+        guard phase != .scanning, CSMacTracking.shared.isOn(.storage) else { return }
         isFull = StorageAccess.isFull
         let scanner = StorageScanner(root: folder?.path ?? "/", isLimited: folder == nil && !isFull)
         self.scanner = scanner
@@ -176,7 +186,7 @@ final class StorageModel: ObservableObject {
             set(next)
             picked.removeAll { goneIDs.contains($0.id) }
             if !forGood { moved = result.moved }
-            volume = StorageVolume.read()
+            volume = Self.disk()
             problem = result.failures.first.map { "\($0.reason)" + (result.failures.count > 1 ? " \(result.failures.count - 1) more did not go." : "") }
             isRemoving = false
         }
@@ -200,7 +210,7 @@ final class StorageModel: ObservableObject {
         Task {
             let left = await Task.detached { items.filter { (try? FileManager.default.removeItem(at: $0.to)) == nil && FileManager.default.fileExists(atPath: $0.to.path) } }.value
             moved = []
-            isRemoving = false; volume = StorageVolume.read()
+            isRemoving = false; volume = Self.disk()
             if !left.isEmpty { problem = "macOS did not let cState delete some of it. Empty the Trash in Finder." }
         }
     }

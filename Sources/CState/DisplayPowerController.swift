@@ -14,13 +14,13 @@ enum DisplayPowerError: Error, LocalizedError {
         switch self {
 #if APP_STORE
         case .displaySleepUnavailable:
-            return "The Mac App Store build cannot put the display to sleep automatically."
+            return "The Mac App Store build cannot blackout the display."
 #else
         case .couldNotLaunch(let error):
-            return "macOS could not put the display to sleep. \(error.localizedDescription)"
+            return "macOS could not blackout the display. \(error.localizedDescription)"
         case .sleepCommandFailed(let status, let message):
             let detail = message.isEmpty ? "" : " \(message)"
-            return "macOS could not put the display to sleep (status \(status)).\(detail)"
+            return "macOS could not blackout the display (status \(status)).\(detail)"
 #endif
         case .wakeFailed(let code):
             return "macOS could not wake the display (error \(code))."

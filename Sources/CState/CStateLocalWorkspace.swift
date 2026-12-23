@@ -45,12 +45,14 @@ struct CStateCoolingHelp: Equatable {
 @MainActor
 final class CStateLocalWorkspaceModel: ObservableObject {
     let operatorModel: OperatorViewModel
-    /// The history page of This Mac. Nil shows the pane itself.
-    @Published var insights: InsightsViewModel?
+    /// The energy and the agent work that cState saved on this Mac.
+    var history: InsightsViewModel?
     /// The Power page of This Mac.
     @Published var showsPower = false
     /// The Storage page of This Mac.
     @Published var showsStorage = false
+    /// The Network page of This Mac.
+    @Published var showsNetwork = false
     private var thisMacViews = 0
     func thisMacAppeared() { thisMacViews += 1 }
     /// Closes the pages of This Mac when the person goes to another pane. A window that opens can build its views twice, so a short wait tells the two apart.
@@ -59,14 +61,13 @@ final class CStateLocalWorkspaceModel: ObservableObject {
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 300_000_000)
             guard let self, self.thisMacViews <= 0 else { return }
-            self.insights = nil; self.showsPower = false; self.showsStorage = false
+            self.showsPower = false; self.showsStorage = false; self.showsNetwork = false
         }
     }
     /// The menu asks This Mac to show its Cooling section.
     @Published var showsCooling = false
     @Published private(set) var coolingHelp: CStateCoolingHelp?
     /// The app sets these after it creates the model.
-    var openInsights: () -> Void = {}
     var coolingHelpProvider: () -> CStateCoolingHelp? = { nil }
     var coolingReport: () -> String? = { nil }
     var manageCoolingHelper: () -> Void = {}
@@ -84,6 +85,7 @@ final class CStateLocalWorkspaceModel: ObservableObject {
         self.deviceProvider = deviceProvider
         #if DEBUG
         showsStorage = ProcessInfo.processInfo.arguments.contains("--cs-storage")
+        showsNetwork = ProcessInfo.processInfo.arguments.contains("--cs-network")
         // Such as --cs-scan disk, or --cs-scan with the path of a folder.
         if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "--cs-scan"), ProcessInfo.processInfo.arguments.count > i + 1 {
             let place = ProcessInfo.processInfo.arguments[i + 1]
@@ -181,6 +183,7 @@ final class CStateLocalWorkspaceModel: ObservableObject {
 struct CStateLocalWorkspaceView: View {
     let navigation: CStateLocalNavigation
     @ObservedObject var model: CStateLocalWorkspaceModel
+    @ObservedObject private var tracking = CSMacTracking.shared
 
     private var parent: String { navigation.origin?.title ?? "This Mac" }
     /// Goes back to the pane the person came from. A page that opened from This Mac closes in its place.
@@ -189,17 +192,21 @@ struct CStateLocalWorkspaceView: View {
     var body: some View {
         switch navigation.destination {
         case .ai:
-            OperatorAIWorkspace(viewModel: model.operatorModel)
+            OperatorAIWorkspace(viewModel: model.operatorModel, history: model.history)
         case .devices:
             CStateDevicesPane(navigation: navigation, model: model)
         case .thisMac:
             Group {
-                if let insights = model.insights {
-                    InsightsPage(viewModel: insights, parent: parent) { leave { model.insights = nil } }
-                } else if model.showsPower {
-                    CStatePowerPage(parent: parent) { leave { model.showsPower = false } }
+                if model.showsPower {
+                    CStatePowerPage(parent: parent, history: model.history) { leave { model.showsPower = false } }
+                } else if model.showsStorage, !tracking.isOn(.storage) {
+                    CStateReadingsOff(reading: .storage, parent: parent) { leave { model.showsStorage = false } }
                 } else if model.showsStorage {
                     CStateStoragePage(parent: parent) { leave { model.showsStorage = false } }
+                } else if model.showsNetwork, !tracking.isOn(.network) {
+                    CStateReadingsOff(reading: .network, parent: parent) { leave { model.showsNetwork = false } }
+                } else if model.showsNetwork {
+                    CStateNetworkPage(parent: parent) { leave { model.showsNetwork = false } }
                 } else {
                     // This Mac opens from Devices, so that is the way back.
                     CStateThisMacView(model: model).csPageBack("This Mac", to: "Devices") { navigation.select(.devices) }
@@ -213,9 +220,11 @@ struct CStateLocalWorkspaceView: View {
 
 private struct CStateThisMacView: View {
     @ObservedObject var model: CStateLocalWorkspaceModel
-    @State private var copied = false
     /// Each copy of the page asks for its own readings, so one that leaves does not stop the other.
     @State private var reader = "thisMac " + UUID().uuidString
+    // CompanionMacBridge follows the switch.
+    @AppStorage(CompanionMacBridge.iCloudKey) private var iCloud = true
+    @AppStorage(CompanionMacBridge.iCloudRemovalKey) private var removesFromICloud = false
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -229,63 +238,19 @@ private struct CStateThisMacView: View {
                         }.frame(maxWidth: .infinity, alignment: .leading).modifier(CSMacStagger(index: 2))
                         VStack(alignment: .leading, spacing: 22) {
                             MonitorBotSection(title: "Activity") {
-                                CStateMacTiles(tiles: [.cpu, .memory, .swap, .storage, .network, .battery], style: .graph).padding(.top, 4)
-                            }
-                            VStack(spacing: 0) {
-                                page("Storage", storageNote(data.storage), "hard-drive") { model.showsStorage = true }
-                                CSMacLine()
-                                page("Power", "Volts, amps and watts now, and what uses them", "lightning") { model.showsPower = true }
-                                CSMacLine()
-                                page("Insights", "Energy use and agent activity over time", "chart-line-up") { model.openInsights() }
+                                CStateMacTiles(tiles: [.cpu, .memory, .swap, .storage, .network, .battery], style: .graph, sizes: [.network: .wide]).padding(.top, 4)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading).modifier(CSMacStagger(index: 4))
                         VStack(alignment: .leading, spacing: 22) {
-                            CSMacSyncSection(device: CompanionMachineFingerprint.deviceID(), first: true)
-                            MonitorBotSection(title: "Cooling") {
-                                if AppDistribution.supportsFanControl {
-                                    // A reading that this Mac does not give has no row. The helper row below says what is missing.
-                                    if let now = data.machine.temperatureCelsius { CStateDeviceValue(title: "Temperature", icon: "thermometer", value: "\(now.formatted(.number.precision(.fractionLength(1))))°C") }
-                                    ForEach(data.fans) { fan in
-                                        CStateDeviceValue(title: "Fan \(fan.id + 1)", icon: "fan", value: "\(fan.actualRPM.formatted(.number.precision(.fractionLength(0)))) RPM")
-                                    }
-                                    if let state = data.machine.coolingState { CStateDeviceValue(title: "Cooling", icon: "wind", value: state) }
-                                }
-                                if let help = model.coolingHelp {
-                                    CStateDeviceValue(title: "Cooling helper", icon: "wrench", value: help.helper)
-                                    if let problem = help.problem {
-                                        Text([problem, help.advice].compactMap { $0 }.joined(separator: " ")).csFont(.callout).foregroundStyle(CSColor.secondary).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
-                                    }
-                                    if let action = help.action {
-                                        Button { model.act(on: action) } label: { CSLabel(action.title, icon: action.icon) }
-                                            .csButton(action == .learnMore ? .quiet : .primary).padding(.bottom, 4).frame(maxWidth: .infinity, alignment: .leading)
-                                    }
-                                }
-                                if !data.sensors.isEmpty {
-                                    DisclosureGroup("Sensors") {
-                                        ForEach(data.sensors) { sensor in
-                                            CStateDeviceValue(title: "\(sensor.group.title) · \(sensor.key)", icon: "thermometer", value: "\(sensor.celsius.formatted(.number.precision(.fractionLength(1))))°C")
-                                        }
-                                    }.cStateFont(.body).padding(.vertical, 6)
-                                }
-                                if model.coolingHelp != nil, AppDistribution.supportsFanControl {
-                                    Button {
-                                        guard let report = model.coolingReport() else { return }
-                                        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(report, forType: .string)
-                                        copied = true
-                                    } label: { CSLabel(copied ? "Copied" : "Copy cooling report", icon: copied ? "check" : "copy") }
-                                    .csButton().padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading).help("Copy the fan and sensor details for support")
-                                }
+                            CSMacSyncSection(device: CompanionMachineFingerprint.deviceID(), iCloud: $iCloud, isRemoving: !iCloud && removesFromICloud, first: true)
+                            VStack(alignment: .leading, spacing: 0) {
+                                CSMacSection("Cooling", first: true)
+                                CStateCoolingCard(data: data, help: model.coolingHelp, act: model.act, report: model.coolingReport)
                             }.id("cooling")
-                            DisclosureGroup("About this Mac") {
-                                CStateDeviceValue(title: "macOS", icon: "desktop", value: operatingSystemVersion)
-                                CStateDeviceValue(title: "Processors", icon: "cpu", value: "\(data.processorCount) cores")
-                                CStateDeviceValue(title: "Thermal state", icon: "thermometer", value: data.machine.thermalState.capitalized)
-                                CStateDeviceValue(title: "Uptime", icon: "clock", value: uptime(data.uptime))
-                            }.cStateFont(.body)
-                            HStack(spacing: 5) {
-                                CStatePhosphorIcon(name: "arrows-clockwise", size: 14)
-                                Text("Updated \(data.sampledAt, style: .relative) ago").cStateFont(.caption)
-                            }.foregroundStyle(CStatePalette.secondary)
+                            VStack(alignment: .leading, spacing: 0) {
+                                CSMacSection("About this Mac", first: true)
+                                CStateAboutMacCard(data: data)
+                            }
                         }.frame(maxWidth: .infinity, alignment: .leading).modifier(CSMacStagger(index: 6))
                     }
                 } else {
@@ -336,19 +301,8 @@ private struct CStateThisMacView: View {
         .padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 8)
         .background(CSMac.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
-    private func page(_ title: String, _ note: String, _ icon: String, open: @escaping () -> Void) -> some View {
-        Button(action: open) { CSMacItem(title, note: note, chevron: true) { CSIcon(icon, size: 20).foregroundStyle(CSMac.icon) } }.buttonStyle(CSMacRowStyle())
-    }
-    private func storageNote(_ storage: CStateStorageSnapshot?) -> String {
-        let model = StorageModel.shared
-        return model.phase == .ready && model.safeBytes > 0 ? "\(StorageFormat.size(model.safeBytes)) can go" : storage.map { "\(StorageFormat.size($0.availableBytes)) free. See what fills the rest" } ?? "What fills the disk, and what can go"
-    }
     private var operatingSystemVersion: String {
         let v = ProcessInfo.processInfo.operatingSystemVersion
         return "\(v.majorVersion).\(v.minorVersion)\(v.patchVersion == 0 ? "" : ".\(v.patchVersion)")"
-    }
-    private func uptime(_ seconds: TimeInterval) -> String {
-        let format = DateComponentsFormatter(); format.allowedUnits = [.day, .hour, .minute]; format.unitsStyle = .abbreviated; format.maximumUnitCount = 2
-        return format.string(from: seconds) ?? "—"
     }
 }

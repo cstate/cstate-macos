@@ -30,7 +30,7 @@ See `PROVENANCE.json` for source revision and included working-tree file hashes.
 
 ## Monitoring in cState
 
-cState is the Mac menu-bar app: one main window holds the Inbox, Monitoring, AI (agents, sessions, board, skills), Devices and This Mac, with Insights and cooling details inside This Mac. Settings and the Floating Panel have their own windows, and an open chat or form can move to one. An optional private iCloud link connects the iPhone app. MonitorBot remains the separate Node CLI/service for servers and monitoring jobs; connecting to it does not install or start a daemon inside cState.
+cState is the Mac menu-bar app: one main window holds the Inbox, Monitoring, AI (agents, sessions, board, skills), Devices and This Mac, with storage, power and cooling inside This Mac. Settings and the Floating Panel have their own windows, and an open chat or form can move to one. An optional private iCloud link connects the iPhone app. MonitorBot remains the separate Node CLI/service for servers and monitoring jobs; connecting to it does not install or start a daemon inside cState.
 
 Choose **Open cState…** in the menu bar or **Window → Open cState**. `--monitoring` opens that workspace after normal app startup; the older `--monitorbot` argument remains an alias. Public static pages need no API token. Scoped MonitorBot connections enable history, incident/record updates, paging and on-call controls. Their tokens use local, device-only Keychain; metadata stays in UserDefaults and is not copied to CloudKit.
 
@@ -83,7 +83,7 @@ Phosphor Regular icons identify the sidebar, workspace toolbar and device rows. 
 
 Cooling data depends on the direct build, its signed cooling helper and hardware support. The helper is sandboxed (`Config/FanHelper/CStateFanHelper.entitlements`): macOS remembers for each bundle ID that a sandboxed build ran, and then refuses an unsandboxed helper with "Operation not permitted". New file, IOKit or process access in the helper needs an entitlement. The App Store target says that it cannot control the fans; the helper-free preview shows unavailable readings explicitly; they do not fabricate RPMs, temperatures or power estimates.
 
-This Mac has three pages: Storage, Power and Insights. Storage measures the disk with `getattrlistbulk` (`StorageScanner`), finds what can go (`StorageAdvice`), and removes only what the person picked, after a last check (`StorageGuard`). Without Full Disk Access the scan leaves out the folders that macOS protects, the Trash included, so no permission dialog opens. The App Store version can measure a folder that the person picks and cannot delete.
+This Mac has two pages: Storage and Power. Power also shows the saved energy history, and AI shows the saved agent activity. A right click on the Network or Storage tile, or **Settings → Data**, turns that reading off. Storage measures the disk with `getattrlistbulk` (`StorageScanner`), finds what can go (`StorageAdvice`), and removes only what the person picked, after a last check (`StorageGuard`). Without Full Disk Access the scan leaves out the folders that macOS protects, the Trash included, so no permission dialog opens. The App Store version can measure a folder that the person picks and cannot delete.
 
 `AgentPreference` holds the order of the agents and the agent for each kind of work. Every place that starts an agent asks `CStateAgentLauncher.installed(for:)`.
 

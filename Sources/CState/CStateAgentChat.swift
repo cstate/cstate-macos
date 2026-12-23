@@ -43,7 +43,10 @@ import SwiftUI
 
     var source: AgentChatSource { AgentChatSource(thread: thread) }
     /// The settings of the next turn.
-    var settings: AgentTurnSettings { AgentTurnSettings(model: choice.model ?? facts.settings.model, effort: choice.effort ?? facts.settings.effort, mode: choice.mode ?? facts.settings.mode) }
+    var settings: AgentTurnSettings {
+        let model = choice.model ?? facts.settings.model, effort = choice.effort ?? facts.settings.effort
+        return AgentTurnSettings(model: model, effort: facts.model(model).map { $0.effort(effort) } ?? effort, mode: choice.mode ?? facts.settings.mode)
+    }
     var messages: [CodexThreadMessage] { entries.compactMap(\.message) }
     /// The question that ends the chat, when it has no answer yet.
     private var question: AgentChatStep? {
@@ -196,6 +199,7 @@ struct AgentChatHeader: View {
     /// The window has room for the name of the main action.
     let isWindow: Bool
     @State private var showsSummary = false
+    @CSScale private var scale
 
     private var thread: CodexThreadMirror { chat.thread }
     private var state: (text: String, color: Color)? {
@@ -271,7 +275,7 @@ struct AgentChatHeader: View {
                 if let date = chat.summaryDate { Text("\(thread.source.appName), \(date.formatted(date: .omitted, time: .shortened))").csFont(.footnote).foregroundStyle(CSColor.secondary) }
             }
             if let text = chat.summary ?? (turn.isEmpty ? nil : turn) {
-                ScrollView { AgentText(text: text, folder: thread.cwd) }.frame(maxHeight: 320).fixedSize(horizontal: false, vertical: true)
+                ScrollView { AgentText(text: text, folder: thread.cwd) }.frame(maxHeight: 320 * scale).fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("\(thread.source.appName) can sum up this chat in a few lines.").csFont(.body).foregroundStyle(CSColor.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -284,7 +288,7 @@ struct AgentChatHeader: View {
                 .padding(.top, 2)
             }
         }
-        .padding(16).frame(width: 360, alignment: .leading)
+        .padding(16).frame(width: 360 * scale, alignment: .leading)
     }
 }
 
@@ -293,7 +297,9 @@ struct AgentChatHeader: View {
 struct AgentChatView: View {
     @ObservedObject var chat: AgentChat
     @ObservedObject var viewModel: OperatorViewModel
+    /// The column of the chat. It grows with the text, so a line keeps its number of words.
     fileprivate static let width: CGFloat = 680
+    @CSScale private var scale
 
     private var thread: CodexThreadMirror { chat.thread }
 
@@ -343,7 +349,7 @@ struct AgentChatView: View {
             }
         }
         .padding(.horizontal, CSMac.margin).padding(.bottom, 14)
-        .frame(maxWidth: Self.width + CSMac.margin * 2).frame(maxWidth: .infinity)
+        .frame(maxWidth: Self.width * scale + CSMac.margin * 2).frame(maxWidth: .infinity)
     }
 
     /// The answers the agent offers. A click writes one in the field, so the person can add to it before it goes out.
@@ -410,17 +416,20 @@ private struct AgentSendButton: View {
 private struct AgentPillStyle: ButtonStyle {
     var radius: CGFloat = 8
     var isFilled = false
-    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, radius: radius, isFilled: isFilled) }
+    /// The list of the control is open.
+    var isOpen = false
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, radius: radius, isFilled: isFilled, isOpen: isOpen) }
     private struct Face: View {
         let configuration: Configuration
         let radius: CGFloat
         let isFilled: Bool
+        let isOpen: Bool
         @State private var hover = false
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         var body: some View {
             configuration.label
-                .background(configuration.isPressed ? CSMac.fillPress : hover ? CSMac.fillHover : isFilled ? CSMac.fill : .clear, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-                .contentShape(Rectangle()).scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+                .background(configuration.isPressed || isOpen ? CSMac.fillPress : hover ? CSMac.fillHover : isFilled ? CSMac.fill : .clear, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .contentShape(Rectangle()).contentShape(.focusEffect, RoundedRectangle(cornerRadius: radius, style: .continuous)).scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
                 .onHover { hover = $0 }.animation(.easeOut(duration: 0.12), value: hover)
         }
     }
@@ -434,116 +443,259 @@ enum AgentTint {
     static let teal = CSMac.dynamic(0x0B7587, 0x5CC8DA), pink = CSMac.dynamic(0xC0306B, 0xF59ABF), gold = CSMac.dynamic(0x8A6100, 0xF2C94C), slate = CSMac.dynamic(0x5B5F66, 0xB6BBC2)
 }
 extension AgentTurnMode {
-    var icon: String { switch self { case .manual: "hand-waving"; case .acceptEdits: "pencil-simple"; case .plan: "list-bullets"; case .auto: "lightning" } }
-    var tint: Color { switch self { case .manual: AgentTint.blue; case .acceptEdits: AgentTint.purple; case .plan: AgentTint.teal; case .auto: AgentTint.gold } }
+    var icon: String { switch self { case .manual: "hand-waving"; case .acceptEdits: "pencil-simple"; case .plan: "list-bullets"; case .auto: "lightning"; case .bypass: "shield-warning" } }
+    var tint: Color { switch self { case .manual: AgentTint.blue; case .acceptEdits: AgentTint.purple; case .plan: AgentTint.teal; case .auto: AgentTint.gold; case .bypass: CSTone.red.text } }
 }
 
-/// Where the next turn runs, what it may do, and with which model. Each one is a menu.
+/// Five bars. The filled ones show the effort, so each effort has its own icon and its own color.
+struct AgentEffortMark: View {
+    let effort: String
+    @CSScale private var scale
+    static func level(_ effort: String) -> Int { switch effort { case "none", "minimal": 0; case "low": 1; case "medium": 2; case "high": 3; case "xhigh": 4; default: 5 } }
+    static func tint(_ effort: String) -> Color {
+        switch level(effort) { case 0: AgentTint.slate; case 1: AgentTint.teal; case 2: AgentTint.blue; case 3: AgentTint.indigo; case 4: AgentTint.purple; default: AgentTint.pink }
+    }
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 1.25 * scale) {
+            ForEach(1..<6, id: \.self) { bar in
+                Capsule().fill(Self.tint(effort).opacity(bar <= Self.level(effort) ? 1 : 0.28)).frame(width: 2 * scale, height: (3 + 2 * CGFloat(bar)) * scale)
+            }
+        }
+        .frame(width: 15 * scale, height: 15 * scale).animation(.easeOut(duration: 0.16), value: effort).accessibilityHidden(true)
+    }
+}
+
+/// The picture of a value in the composer and in its list.
+private enum AgentGlyph {
+    case icon(String, Color), agent(String), effort(String)
+    @ViewBuilder @MainActor var view: some View {
+        switch self {
+        case .icon(let name, let tint): CSIcon(name, size: 15).foregroundStyle(tint)
+        case .agent(let id): CSAgentMark(id: id, size: 14)
+        case .effort(let effort): AgentEffortMark(effort: effort)
+        }
+    }
+}
+
+/// One line of a list in the composer.
+private struct AgentChoice: Identifiable {
+    let id: String
+    let title: String
+    var note: String?
+    var glyph: AgentGlyph?
+    var isOn = false
+    /// It shows, but nobody can choose it. The note says why.
+    var isBlocked = false
+    /// The grey title over this line and the ones after it.
+    var header: String?
+    let run: () -> Void
+}
+
+/// Where the next turn runs, what it may do, and with which model. Each one is a list.
 private struct AgentTurnMenus: View {
     @ObservedObject var chat: AgentChat
     let folder: String
 
+    private enum Part { case folder, mode, model, effort }
     /// cState runs the turn itself only when no app has the chat open. The app sets these values in all other cases.
     private var canChoose: Bool { chat.route == .run && chat.sending == .no }
     private var app: String { chat.thread.source.appName }
+    private var agent: String { chat.thread.source.agentID }
     private var settings: AgentTurnSettings { chat.settings }
-    private var model: AgentModelChoice? { chat.facts.models.first { $0.id == settings.model } }
+    private var model: AgentModelChoice? { chat.facts.model(settings.model) }
 
     var body: some View {
-        // In a narrow panel the words go first and the icons stay.
+        // In a narrow panel the words go first and the icons stay. The model and the effort keep their words the longest.
         ViewThatFits(in: .horizontal) {
-            row(names: 4)
-            row(names: 3)
-            row(names: 2)
-            row(names: 1)
-            row(names: 0)
+            row([.folder, .mode, .model, .effort])
+            row([.mode, .model, .effort])
+            row([.model, .effort])
+            row([.effort])
+            row([])
         }
     }
-    private func row(names: Int) -> some View {
+    private func row(_ words: Set<Part>) -> some View {
         HStack(spacing: 0) {
-            AgentMenu(title: folder, icon: "folder", tint: AgentTint.blue, showsTitle: names > 2, help: (chat.thread.cwd as NSString).abbreviatingWithTildeInPath, items: folderItems)
-            if let mode = settings.mode { AgentMenu(title: mode.title, icon: mode.icon, tint: mode.tint, showsTitle: names > 1, help: help(mode.note), items: canChoose ? modeItems : nil) }
-            if let id = settings.model { AgentMenu(title: model?.name ?? AgentChatSource.modelName(id), icon: nil, tint: CSAgentMark.color(of: chat.thread.source.agentID) ?? CSMac.icon, agent: chat.thread.source.agentID, showsTitle: names > 0, help: help("Model"), items: canChoose ? modelItems : nil) }
-            if let effort = settings.effort { AgentMenu(title: AgentChatFacts.effortName(effort), icon: "brain", tint: AgentTint.pink, showsTitle: names > 3, help: help("Effort: " + AgentChatFacts.effortName(effort)), items: canChoose ? effortItems : nil) }
+            AgentMenu(name: "Folder", title: folder, glyph: .icon("folder", AgentTint.blue), showsTitle: words.contains(.folder), help: (chat.thread.cwd as NSString).abbreviatingWithTildeInPath, choices: folders)
+            if let mode = settings.mode {
+                AgentMenu(name: "What \(app) may do", title: mode.title, glyph: .icon(mode.icon, mode.tint), showsTitle: words.contains(.mode), help: help(mode.note), choices: canChoose ? modes : nil)
+            }
+            if let id = settings.model {
+                AgentMenu(name: "Model", title: model?.name ?? AgentChatSource.modelName(id), glyph: .agent(agent), showsTitle: words.contains(.model), help: help("Model"), choices: canChoose ? models : nil)
+            }
+            if let effort = settings.effort {
+                AgentMenu(name: "Effort", title: AgentChatFacts.effortName(effort), glyph: .effort(effort), showsTitle: words.contains(.effort), help: help("Effort: " + AgentChatFacts.effortName(effort)), choices: canChoose ? efforts : nil)
+            }
         }
         .fixedSize()
     }
     private func help(_ text: String) -> String { canChoose ? text + ". For messages you send from here." : chat.sending == .no ? "\(text). Change it in \(app)." : text }
 
-    private func item(_ title: String, icon: String? = nil, tint: Color = CSMac.icon, note: String? = nil, isOn: Bool = false, _ run: @escaping () -> Void) -> NSMenuItem {
-        let item = CSMenuItem(title, run: run)
-        item.state = isOn ? .on : .off
-        if let icon { item.image = Self.image(icon, tint) }
-        if let note { if #available(macOS 14.4, *) { item.subtitle = note } else { item.toolTip = note } }
-        return item
-    }
-    private static func image(_ name: String, _ tint: Color) -> NSImage? {
-        guard let icon = NSImage(named: "Phosphor-" + name) else { return nil }
-        return NSImage(size: NSSize(width: 16, height: 16), flipped: false) { area in
-            icon.draw(in: area); NSColor(tint).set(); area.fill(using: .sourceAtop); return true
-        }
-    }
-    private func folderItems() -> [NSMenuItem] {
+    private func folders() -> [AgentChoice] {
         let path = chat.thread.cwd, url = URL(fileURLWithPath: path, isDirectory: true)
-        guard FileManager.default.fileExists(atPath: path) else { return [CSMenuItem.header("This folder is not on this Mac")] }
+        guard FileManager.default.fileExists(atPath: path) else {
+            return [AgentChoice(id: "none", title: (path as NSString).lastPathComponent, note: "This folder is not on this Mac", glyph: .icon("folder", CSColor.secondary), isBlocked: true) {}]
+        }
         return [
-            CSMenuItem.header((path as NSString).abbreviatingWithTildeInPath),
-            item("Show in Finder", icon: "folder-open", tint: AgentTint.blue) { NSWorkspace.shared.activateFileViewerSelecting([url]) },
-            item("Open in Terminal", icon: "terminal-window", tint: AgentTint.indigo) {
+            AgentChoice(id: "finder", title: "Show in Finder", glyph: .icon("folder-open", AgentTint.blue), header: (path as NSString).abbreviatingWithTildeInPath) { NSWorkspace.shared.activateFileViewerSelecting([url]) },
+            AgentChoice(id: "terminal", title: "Open in Terminal", glyph: .icon("terminal-window", AgentTint.indigo)) {
                 guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else { return }
                 NSWorkspace.shared.open([url], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration())
             },
-            item("Copy path", icon: "copy") { CSClipboard.copy(path) },
+            AgentChoice(id: "copy", title: "Copy path", glyph: .icon("copy", CSMac.icon)) { CSClipboard.copy(path) },
         ]
     }
-    private func modeItems() -> [NSMenuItem] {
-        [CSMenuItem.header("What \(app) may do")] + AgentTurnMode.allCases.map { mode in item(mode.title, icon: mode.icon, tint: mode.tint, note: mode.note, isOn: settings.mode == mode) { chat.choice.mode = mode } }
-    }
-    private func modelItems() -> [NSMenuItem] {
-        [CSMenuItem.header("Model")] + chat.facts.models.map { model in
-            item(model.name, note: model.id == chat.facts.settings.model ? "The model of this chat" : nil, isOn: settings.model == model.id) {
-                chat.choice.model = model.id
-                // Not every model has every effort.
-                if let effort = settings.effort, !model.efforts.contains(effort) { chat.choice.effort = model.efforts.last }
-            }
+    private func modes() -> [AgentChoice] {
+        AgentTurnMode.allCases.enumerated().map { index, mode in
+            let block = mode == .bypass ? chat.facts.bypassBlock : nil
+            return AgentChoice(id: mode.rawValue, title: mode == .bypass ? "Bypass permissions" : mode.title, note: block ?? mode.note, glyph: .icon(mode.icon, mode.tint),
+                               isOn: settings.mode == mode, isBlocked: block != nil, header: index == 0 ? "What \(app) may do" : nil) { chat.choice.mode = mode }
         }
     }
-    private func effortItems() -> [NSMenuItem] {
-        [CSMenuItem.header("Effort")] + (model?.efforts ?? AgentChatFacts.efforts).map { effort in item(AgentChatFacts.effortName(effort), isOn: settings.effort == effort) { chat.choice.effort = effort } }
+    private func models() -> [AgentChoice] {
+        let all = chat.facts.models, own = chat.facts.model(chat.facts.settings.model)?.id, list = all.filter { !$0.isOlder } + all.filter(\.isOlder)
+        let older = list.first(where: \.isOlder)?.id
+        return list.map { item in
+            AgentChoice(id: item.id, title: item.name, note: item.id == own ? "The model of this chat" : nil, isOn: item.id == model?.id,
+                        header: item.id == older ? "Older models" : item.id == list.first?.id ? "Model" : nil) { chat.choice.model = item.id }
+        }
+    }
+    private func efforts() -> [AgentChoice] {
+        (model?.efforts ?? AgentChatFacts.efforts).enumerated().map { index, effort in
+            AgentChoice(id: effort, title: AgentChatFacts.effortName(effort), glyph: .effort(effort), isOn: settings.effort == effort, header: index == 0 ? "Effort" : nil) { chat.choice.effort = effort }
+        }
     }
 }
 
-/// One value of the composer: a colored icon and its name. With `items` it is a menu and shows a caret.
+/// One value of the composer: a colored icon and its name. With `choices` it opens a list and shows a caret.
 private struct AgentMenu: View {
+    /// What the value is, for VoiceOver.
+    let name: String
     let title: String
-    let icon: String?
-    let tint: Color
-    var agent: String?
+    let glyph: AgentGlyph
     let showsTitle: Bool
     let help: String
-    let items: (() -> [NSMenuItem])?
-    @StateObject private var anchor = CSAnchor()
+    let choices: (() -> [AgentChoice])?
+    @State private var isOpen = false
     var body: some View {
-        if let items {
-            Button { open(items()) } label: { face(isMenu: true) }.buttonStyle(AgentPillStyle()).background(CSAnchorView(anchor: anchor)).help(help).accessibilityLabel(title).accessibilityHint(help)
-        } else { face(isMenu: false).help(help).accessibilityElement(children: .ignore).accessibilityLabel(title) }
+        if let choices {
+            Button { isOpen.toggle() } label: { face(isMenu: true) }.buttonStyle(AgentPillStyle(isOpen: isOpen)).help(help)
+                .accessibilityLabel(name).accessibilityValue(title).accessibilityHint(help)
+                // The list opens over the control, because the composer stands at the end of the window.
+                .popover(isPresented: $isOpen, arrowEdge: .top) { AgentPicker(choices: choices()) { isOpen = false } }
+        } else { face(isMenu: false).help(help).accessibilityElement(children: .ignore).accessibilityLabel(name).accessibilityValue(title) }
     }
     private func face(isMenu: Bool) -> some View {
         HStack(spacing: 5) {
-            if let agent { CSAgentMark(id: agent, size: 14) } else if let icon { CSIcon(icon, size: 15).foregroundStyle(tint) }
+            glyph.view
             if showsTitle { Text(title).foregroundStyle(isMenu ? Color.primary : CSColor.secondary) }
             if isMenu { CSIcon("caret-down", .bold, size: 8).foregroundStyle(CSColor.secondary) }
         }
         .csFont(.callout).lineLimit(1).padding(.horizontal, 7).csHeight(28)
     }
-    /// The menu opens over the control, because the composer stands at the end of the window.
-    private func open(_ items: [NSMenuItem]) {
-        guard let view = anchor.view else { return }
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        items.forEach(menu.addItem)
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? -menu.size.height - 6 : view.bounds.height + menu.size.height + 6), in: view)
+}
+
+/// Gives the keys to the list that opened last. A list that closes slowly must not take the keys of the next one.
+@MainActor private final class AgentPickerKeys {
+    static let shared = AgentPickerKeys()
+    private var owner: UUID?
+    private var handler: ((NSEvent) -> Bool)?
+    private var monitor: Any?
+    func take(_ id: UUID, _ handler: @escaping (NSEvent) -> Bool) {
+        owner = id; self.handler = handler
+        if monitor == nil { monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in self?.handler?(event) == true ? nil : event } }
     }
+    func release(_ id: UUID) {
+        guard owner == id else { return }
+        owner = nil; handler = nil
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+}
+
+/// The list of one value. A system menu has its own text size and hides its icons on macOS 27, so this is a view of cState.
+private struct AgentPicker: View {
+    let choices: [AgentChoice]
+    let close: () -> Void
+    /// The line under the pointer or the arrow keys.
+    @State private var current: String?
+    @State private var id = UUID()
+    /// Where the pointer stood at the last key. A list that scrolls under a still pointer must not take the line back.
+    @State private var still: NSPoint?
+    /// The letters of a name, typed one after the other.
+    @State private var typed = (text: "", at: Date.distantPast)
+    @CSScale private var scale
+
+    var body: some View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(choices) { choice in
+                        if let header = choice.header {
+                            Text(header).csFont(.footnote, .medium).foregroundStyle(CSColor.secondary).lineLimit(1).truncationMode(.middle)
+                                .padding(.horizontal, 8).padding(.top, choice.id == choices.first?.id ? 3 : 10).padding(.bottom, 3).accessibilityAddTraits(.isHeader)
+                        }
+                        row(choice).id(choice.id)
+                    }
+                }
+                .padding(6)
+            }
+            .frame(width: (choices.contains { $0.note != nil && $0.glyph != nil } ? 310 : 230) * scale).frame(maxHeight: 480 * min(max(scale, 1), 1.25)).fixedSize(horizontal: false, vertical: true)
+            .onAppear {
+                current = choices.first(where: \.isOn)?.id
+                if let current { scroll.scrollTo(current, anchor: .center) }
+                AgentPickerKeys.shared.take(id) { press($0, scroll) }
+            }
+            .onDisappear { AgentPickerKeys.shared.release(id) }
+        }
+    }
+    private func row(_ choice: AgentChoice) -> some View {
+        Button { pick(choice) } label: {
+            HStack(spacing: 9) {
+                if let glyph = choice.glyph { glyph.view.csWidth(18).opacity(choice.isBlocked ? 0.5 : 1) }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(choice.title).csFont(.body, choice.isOn ? .medium : .regular).foregroundStyle(choice.isBlocked ? CSColor.secondary : .primary)
+                    if let note = choice.note { Text(note).csFont(.footnote).foregroundStyle(CSColor.secondary).fixedSize(horizontal: false, vertical: true) }
+                }
+                Spacer(minLength: 4)
+                if choice.isOn { CSIcon("check", .bold, size: 13) } else if choice.isBlocked { CSIcon("lock-simple", size: 13).foregroundStyle(CSColor.secondary) }
+            }
+            .multilineTextAlignment(.leading).padding(.horizontal, 8).padding(.vertical, 6 * scale)
+            .background(current == choice.id && !choice.isBlocked ? CSMac.fillHover : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous)).contentShape(Rectangle())
+        }
+        .buttonStyle(Bare()).disabled(choice.isBlocked).onHover { inside in
+            guard inside, NSEvent.mouseLocation != still else { return }
+            still = nil; current = choice.id
+        }
+        .accessibilityAddTraits(choice.isOn ? .isSelected : [])
+    }
+    /// The plain style fades a blocked line so much that nobody can read the reason.
+    private struct Bare: ButtonStyle { func makeBody(configuration: Configuration) -> some View { configuration.label } }
+    private func pick(_ choice: AgentChoice) { guard !choice.isBlocked else { return }; close(); choice.run() }
+    /// The keys of a menu: the arrows, Home and End, Return, Space, Escape, and the first letters of a name.
+    private func press(_ event: NSEvent, _ scroll: ScrollViewProxy) -> Bool {
+        guard event.modifierFlags.isDisjoint(with: [.command, .control, .option]) else { return false }
+        let open = choices.filter { !$0.isBlocked }, index = open.firstIndex { $0.id == current }
+        func go(_ next: Int) {
+            guard open.indices.contains(next) else { return }
+            still = NSEvent.mouseLocation; current = open[next].id; scroll.scrollTo(open[next].id)
+        }
+        switch event.keyCode {
+        case 125: go(min(open.count - 1, (index ?? -1) + 1))
+        case 126: go(max(0, (index ?? open.count) - 1))
+        case 115: go(0)
+        case 119: go(open.count - 1)
+        case 36, 76: if let index { pick(open[index]) }
+        case 49 where !isTyping: if let index { pick(open[index]) }
+        case 53: close()
+        default:
+            guard let letters = event.characters, let first = letters.unicodeScalars.first, CharacterSet.alphanumerics.union(.punctuationCharacters).union(.whitespaces).contains(first) else { return false }
+            typed = (isTyping ? typed.text + letters : letters, Date())
+            if let match = open.firstIndex(where: { $0.title.lowercased().hasPrefix(typed.text.lowercased()) }) { go(match) }
+        }
+        return true
+    }
+    private var isTyping: Bool { Date().timeIntervalSince(typed.at) < 1 }
 }
 
 // MARK: Transcript
@@ -611,6 +763,7 @@ private struct AgentTranscript: View, Equatable {
     /// The transcript shows once it stands at its end, so it does not jump there in sight.
     @State private var placed = false
     @State private var loadsEarlier = false
+    @CSScale private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func == (a: Self, b: Self) -> Bool {
@@ -644,7 +797,7 @@ private struct AgentTranscript: View, Equatable {
                     }
                     .animation(CSMac.ease(0.22), value: pending?.createdAt)
                     .padding(.horizontal, CSMac.margin).padding(.top, 12)
-                    .frame(maxWidth: AgentChatView.width + CSMac.margin * 2, alignment: .leading).frame(maxWidth: .infinity)
+                    .frame(maxWidth: AgentChatView.width * scale + CSMac.margin * 2, alignment: .leading).frame(maxWidth: .infinity)
                     .background(GeometryReader { content in
                         Color.clear.preference(key: AgentChatEndKey.self, value: content.frame(in: .named("chat")).maxY - area.size.height < 48)
                     })
@@ -711,7 +864,7 @@ private struct AgentTranscript: View, Equatable {
     private func endButton(_ scroll: ScrollViewProxy) -> some View {
         let shown = placed && !atEnd
         return Button { withAnimation(reduceMotion ? nil : CSMac.ease(0.3)) { scroll.scrollTo("end", anchor: .bottom) } } label: {
-            CSIcon("arrow-up", .bold, size: 14).rotationEffect(.degrees(180)).foregroundStyle(CSMac.icon).frame(width: 32, height: 32)
+            CSIcon("arrow-up", .bold, size: 14).rotationEffect(.degrees(180)).foregroundStyle(CSMac.icon).csWidth(32).csHeight(32)
                 .background(CSMac.fillHover, in: Circle()).contentShape(Circle().inset(by: -4))
         }
         .buttonStyle(CSPressStyle(scale: 0.94)).help("Go to the last message").accessibilityLabel("Go to the last message")
@@ -754,6 +907,7 @@ private struct AgentPersonMessage: View {
     var date: Date = .distantPast
     @State private var isOpen = false
     @State private var hover = false
+    @CSScale private var scale
     private var isLong: Bool { text.count > 900 || text.lazy.filter { $0 == "\n" }.count > 12 }
 
     var body: some View {
@@ -765,7 +919,7 @@ private struct AgentPersonMessage: View {
                 if !text.isEmpty {
                     let short = isLong && !isOpen
                     AgentProse(markdown: .plain(text), hugs: true)
-                        .frame(maxHeight: short ? 190 : nil, alignment: .top).clipped()
+                        .frame(maxHeight: short ? 190 * scale : nil, alignment: .top).clipped()
                         .mask { if short { LinearGradient(stops: [.init(color: .black, location: 0.7), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) } else { Rectangle() } }
                 }
                 if isLong {
@@ -774,6 +928,7 @@ private struct AgentPersonMessage: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 9)
             .background(CSMac.fill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contextMenu { if !text.isEmpty { Button("Copy Message") { CSClipboard.copy(text) } } }
             .padding(.leading, 56)
             AgentMessageTools(text: text, date: date, isShown: hover, isTrailing: true)
         }
@@ -797,6 +952,7 @@ private struct AgentAnswer: View, Equatable {
             if hasTools { AgentMessageTools(text: message.text, date: message.createdAt, isShown: hover || isLast, isTrailing: false) }
         }
         .contentShape(Rectangle()).onHover { hover = $0 }
+        .contextMenu { Button("Copy Message") { CSClipboard.copy(message.text) } }
         .accessibilityElement(children: .contain)
     }
 }
@@ -926,6 +1082,7 @@ private struct AgentStepRow: View {
     let folder: String
     @State private var isOpen = false
     @State private var hover = false
+    @CSScale private var scale
     private var opens: Bool { step.diff?.isEmpty == false || step.kind != .tool && step.detail.map { $0 != step.title && !$0.isEmpty } ?? false }
     /// The file of the step, when it is still there.
     private var file: URL? {
@@ -961,7 +1118,7 @@ private struct AgentStepRow: View {
                     if let diff = step.diff, !diff.isEmpty { AgentDiff(text: diff, path: step.detail ?? step.title, file: file) }
                     else if let detail = step.detail { AgentCode(text: detail, language: step.kind == .command ? "bash" : nil, showsLanguage: false) }
                 }
-                .padding(.leading, 34).padding(.bottom, 8)
+                .padding(.leading, 12 + 22 * scale).padding(.bottom, 8)
             }
         }
     }

@@ -11,8 +11,8 @@ struct FloatingPanelView: View {
     @ObservedObject private var alerts = CSMacAlerts.shared
     @CSScale private var scale
 
-    /// Half the height of the pill, so the corners stay the same while the panel opens.
-    private let radius: CGFloat = 18
+    /// The pill has round ends at every text size, so it is a true circle when it shows only the logo.
+    private var shape: RoundedRectangle { panel.isCollapsed ? RoundedRectangle(cornerRadius: FloatingPill.height * scale / 2, style: .circular) : RoundedRectangle(cornerRadius: 18, style: .continuous) }
     private var layout: CSPanelLayout { store.layout }
     /// An open panel hangs from its top edge, so the header never slides inside it.
     private var alignment: Alignment { panel.isCollapsed ? panel.corner.alignment : panel.corner.right ? .topTrailing : .topLeading }
@@ -25,7 +25,7 @@ struct FloatingPanelView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
         .background(panel.isCollapsed ? CSColor.ink : CSMac.page)
-        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .clipShape(shape)
         .ignoresSafeArea()
         .onHover { panel.hover($0) }
         .onAppear { model.reloadInbox() }
@@ -48,7 +48,6 @@ struct FloatingPanelView: View {
                     switch panel.shownTab {
                     case .prompts: FloatingPrompts(panel: panel, layout: layout)
                     case .inbox: FloatingInbox(panel: panel, model: model, viewModel: viewModel)
-                    case .notes: FloatingNotes(panel: panel, layout: layout)
                     case .mac: FloatingMac(panel: panel, viewModel: viewModel, layout: layout)
                     }
                 }
@@ -102,12 +101,16 @@ private struct Measured: ViewModifier {
 // MARK: Pill
 
 /// The collapsed panel. A click opens it, a drag moves it and a right-click opens the cState menu.
+/// It is black and white while nothing needs you. The dot inside the c turns orange when something does.
 private struct FloatingPill: View {
+    static let height: CGFloat = 36
     let panel: CStateFloatingPanel
     let layout: CSPanelLayout
     let count: Int
     @ObservedObject private var stats = CSMacStats.shared
     @ObservedObject private var alerts = CSMacAlerts.shared
+    @CSScale private var scale
+    @State private var hover = false
     private var text: String? {
         switch layout.pillShows {
         case .needsYou: count == 0 ? nil : layout.inboxShow == .unread ? "\(count) unread" : count == 1 ? "1 needs you" : "\(count) need you"
@@ -118,31 +121,31 @@ private struct FloatingPill: View {
     }
     var body: some View {
         let alert = layout.pillDot ? alerts.now.first?.title : nil
-        HStack(spacing: 8) {
-            CSMacMark(size: 18, color: .white)
+        let waiting = count == 0 ? nil : count == 1 ? "1 item in the inbox" : "\(count) items in the inbox"
+        HStack(spacing: 8 * scale) {
+            CSMacMark(size: 18, isLit: layout.pillDot && (count > 0 || alert != nil))
             if let text { Text(text).csFont(.body, .semibold).monospacedDigit().foregroundStyle(.white).lineLimit(1).contentTransition(.numericText()) }
-            if alert != nil { CSMacAttentionDot() }
         }
-        .padding(.leading, 10).padding(.trailing, text != nil || alert != nil ? 14 : 10).csHeight(36).fixedSize()
+        .padding(.leading, text == nil ? 0 : 10 * scale).padding(.trailing, text == nil ? 0 : 14 * scale)
+        .csMinWidth(Self.height).csHeight(Self.height).fixedSize()
+        .background(.white.opacity(hover ? 0.14 : 0)).animation(.easeOut(duration: 0.12), value: hover)
         .overlay { PanelHandle(panel: panel) { panel.setCollapsed(false) } }
-        .help([alert, "Click to open the panel"].compactMap { $0 }.joined(separator: "\n"))
-        .accessibilityElement(children: .ignore).accessibilityLabel("cState panel").accessibilityValue([text ?? "Nothing needs you", alert].compactMap { $0 }.joined(separator: ", "))
+        .onHover { hover = $0 }
+        .help([text == nil ? waiting : nil, alert, "Click to open the panel"].compactMap { $0 }.joined(separator: "\n"))
+        .accessibilityElement(children: .ignore).accessibilityLabel("cState panel").accessibilityValue([text ?? waiting ?? (alert == nil ? "Nothing needs you" : nil), alert].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(.isButton).accessibilityAction { panel.setCollapsed(false) }
     }
 }
 
-/// The mark in the color of its place. The dot stays orange, as the brand asks.
+/// The white mark of the pill. Only a lit dot has a color.
 private struct CSMacMark: View {
     let size: CGFloat
-    let color: Color
+    let isLit: Bool
     @CSScale private var scale
     var body: some View {
-        Canvas { context, area in
-            let transform = CSLogoGeometry.transform(into: CGRect(origin: .zero, size: area))
-            context.fill(Path(CSLogoGeometry.c).applying(transform), with: .color(color))
-            context.fill(Path(CSLogoGeometry.dot).applying(transform), with: .color(Color(cgColor: CSAppIconArt.orange)))
-        }
-        .frame(width: size * scale * CSLogoGeometry.aspect, height: size * scale).accessibilityHidden(true)
+        ZStack { CSLogoC().fill(.white); CSLogoDot().fill(isLit ? CSColor.orange : .white) }
+            .animation(.easeOut(duration: 0.2), value: isLit)
+            .frame(width: size * scale * CSLogoGeometry.aspect, height: size * scale).accessibilityHidden(true)
     }
 }
 
@@ -187,10 +190,14 @@ private struct FloatingPrompts: View {
     let panel: CStateFloatingPanel
     let layout: CSPanelLayout
     @ObservedObject private var prompts = CSPromptStore.shared
-    @ObservedObject private var notes = CSNoteStore.shared
     @State private var query = ""
 
     private var shown: [CSPrompt] {
+        let list = ordered
+        guard let fresh = list.first(where: { $0.id == prompts.freshID }) else { return list }
+        return [fresh] + list.filter { $0.id != fresh.id }
+    }
+    private var ordered: [CSPrompt] {
         switch layout.promptOrder {
         case .favoritesFirst: prompts.ranked
         case .favoritesOnly: prompts.ranked.filter(prompts.isFavorite)
@@ -198,114 +205,98 @@ private struct FloatingPrompts: View {
         case .mostUsed: prompts.ranked.enumerated().sorted { (prompts.count($0.element), -$0.offset) > (prompts.count($1.element), -$1.offset) }.map(\.element)
         }
     }
-    private var hasNotes: Bool { layout.notesInPrompts && !layout.tabs.contains(.notes) }
 
     var body: some View {
-        if hasNotes, let note = notes.opened { FloatingNote(panel: panel, note: note).modifier(CSMacReveal(id: note.id, rises: false)) } else { list }
+        if let prompt = prompts.opened { FloatingPrompt(panel: panel, prompt: prompt).modifier(CSMacReveal(id: prompt.id, rises: false)) } else { list }
     }
 
     private var list: some View {
         let all = shown, found = query.isEmpty ? all : all.filter { $0.matches(query) }
         return VStack(alignment: .leading, spacing: 0) {
-            if prompts.all.isEmpty {
-                CSMacEmpty(icon: "chat-text", title: "No prompts yet", text: "Add the text you paste often. One click here then copies it.") {
-                    Button { panel.openPane(.prompts); prompts.wantsNew = true } label: { CSLabel("New prompt", icon: "plus") }.csButton(.primary)
+            if prompts.ranked.isEmpty {
+                CSMacEmpty(icon: "chat-text", title: "No prompts yet", text: "Keep any text you need often. One click here then copies it.") {
+                    Button { prompts.startNew() } label: { CSLabel("New prompt", icon: "plus") }.csButton(.primary)
                 }
             } else {
                 if all.count > layout.promptsPerPage { CSMacSearchField(text: $query, prompt: "Search \(all.count) prompts", fills: true).padding(.bottom, 4) }
-                if all.isEmpty { Text("No favorites yet. Star a prompt to see it here.").csFont(.body).foregroundStyle(CSColor.secondary).fixedSize(horizontal: false, vertical: true).padding(.vertical, 8) }
+                if all.isEmpty { Text("No favorites yet. Right-click a prompt to add it.").csFont(.body).foregroundStyle(CSColor.secondary).fixedSize(horizontal: false, vertical: true).padding(.vertical, 8) }
                 else if found.isEmpty { Text("No prompt has these words.").csFont(.body).foregroundStyle(CSColor.secondary).padding(.vertical, 8) }
                 else {
                     CSMacPages(items: found, size: layout.promptsPerPage, name: "prompts", rowHeight: 32) { prompt in
-                        CSMacCopyRow(title: prompt.title, help: "Click to copy:\n" + prompt.text.prefix(300), starred: prompts.isFavorite(prompt)) { prompts.copy(prompt) }
+                        CSMacCopyRow(title: prompt.title, help: "Click to copy. Right-click for more.\n" + prompt.text.prefix(300), starred: prompts.isFavorite(prompt)) { prompts.copy(prompt) }
+                            .contextMenu { menu(prompt) }
                     }
                 }
-                CSMacWideButton(title: "Open Prompts") { panel.openPane(.prompts) }.padding(.top, 8)
+                HStack(spacing: 8) {
+                    CSMacWideButton(title: "Open all") { panel.openPane(.prompts) }.help("Open Prompts in the cState window")
+                    CSMacWideButton(title: "New", icon: "plus") { prompts.startNew() }.help("Write a new prompt here").accessibilityLabel("New prompt")
+                }.padding(.top, 8)
             }
-            if hasNotes { CSMacSection("Notes"); FloatingNoteList(panel: panel, size: 4) }
-        }
-    }
-}
-
-// MARK: Notes
-
-private struct FloatingNotes: View {
-    let panel: CStateFloatingPanel
-    let layout: CSPanelLayout
-    @ObservedObject private var notes = CSNoteStore.shared
-    var body: some View {
-        if let note = notes.opened { FloatingNote(panel: panel, note: note).modifier(CSMacReveal(id: note.id, rises: false)) } else { FloatingNoteList(panel: panel, size: layout.promptsPerPage) }
-    }
-}
-
-private struct FloatingNoteList: View {
-    let panel: CStateFloatingPanel
-    let size: Int
-    @ObservedObject private var store = CSNoteStore.shared
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            CSMacPages(items: store.notes.filter { !$0.isBlank }, size: size, name: "notes", rowHeight: 32, keys: false) { note in
-                CSMacCopyRow(title: note.title, help: "Click to open:\n" + note.text.prefix(300), open: { store.open(note) }) { FloatingNote.copy(note) }
-            }
-            if store.deleted != nil {
-                HStack { Text("Note deleted").csFont(.body).foregroundStyle(CSColor.secondary); Spacer(); Button("Undo") { store.undo() }.csButton() }.padding(.top, 8)
-            } else {
-                CSMacWideButton(title: "New note", icon: "plus") { store.add() }.padding(.top, store.notes.isEmpty ? 0 : 8)
+            if let last = prompts.deleted {
+                HStack(spacing: 8) {
+                    Text("Deleted \(last.prompt.title)").csFont(.body).foregroundStyle(CSColor.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Undo") { prompts.undoDelete() }.csButton()
+                }.padding(.top, 8)
             }
         }
     }
+
+    @ViewBuilder private func menu(_ prompt: CSPrompt) -> some View {
+        CSPromptMenuItems(prompt: prompt) { if prompt.isTeam { window(prompt, edits: true) } else { prompts.open(prompt) } }
+        Button("Open in cState") { window(prompt, edits: false) }
+        // To delete a team prompt asks first, and that question is in the window.
+        if !prompt.isTeam { Divider(); Button("Delete", role: .destructive) { prompts.remove(prompt) } }
+    }
+    private func window(_ prompt: CSPrompt, edits: Bool) { panel.openPane(.prompts); prompts.wants = (prompt.id, edits) }
 }
 
-/// One open note: its text, and buttons that say what they do.
-private struct FloatingNote: View {
+/// One open prompt: its title, its text, and buttons that say what they do. It saves while the person types.
+private struct FloatingPrompt: View {
     let panel: CStateFloatingPanel
-    let note: CSNote
-    @ObservedObject private var store = CSNoteStore.shared
+    let prompt: CSPrompt
     @ObservedObject private var prompts = CSPromptStore.shared
     @StateObject private var copied = CSMacFlash()
-    @State private var message: (text: String, failed: Bool)?
+    @State private var title = ""
     @FocusState private var writing: Bool
     @CSScale private var scale
 
     var body: some View {
+        let isBlank = prompt.preview.isEmpty
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Button { store.close() } label: { HStack(spacing: 4) { CSIcon("caret-left", .bold, size: 12); Text("Back") } }.csButton()
+                Button { prompts.close() } label: { HStack(spacing: 4) { CSIcon("caret-left", .bold, size: 12); Text("Back") } }.csButton()
                 Spacer()
-                CSMacMoreButton(label: "More for this note") {
-                    [CSMenuItem("Save as prompt") { keep() }, CSMenuItem("Delete note") { store.delete(note) }]
+                if !isBlank {
+                    CSMacMoreButton(label: "More for this prompt") {
+                        [CSMenuItem(prompts.isFavorite(prompt) ? "Remove from Favorites" : "Add to Favorites") { prompts.toggleFavorite(prompt) },
+                         CSMenuItem("Open in cState") { let id = prompt.id; prompts.close(); panel.openPane(.prompts); prompts.wants = (id, false) },
+                         .separator(), CSMenuItem("Delete") { prompts.remove(prompt) }]
+                    }
                 }
             }
+            TextField("Title", text: $title, prompt: Text(isBlank ? "Title" : CSPromptRules.title(of: prompt.body)))
+                .textFieldStyle(.plain).csFont(.body, .semibold).padding(.horizontal, 12)
+                .onChange(of: title) { prompts.write(title: $0) }
+                .help("Without a title, the first line of the text is the title")
             ZStack(alignment: .topLeading) {
-                TextEditor(text: Binding(get: { note.text }, set: { store.write($0) }))
-                    .csFont(.body).scrollContentBackground(.hidden).focused($writing).accessibilityLabel("Note")
-                if note.text.isEmpty {
-                    Text("Write a note…").csFont(.body).foregroundStyle(CSColor.secondary).padding(.leading, 5).allowsHitTesting(false).accessibilityHidden(true)
+                TextEditor(text: Binding(get: { prompt.body }, set: { prompts.write(text: $0) }))
+                    .csFont(.body).scrollContentBackground(.hidden).focused($writing).accessibilityLabel("Text")
+                if prompt.body.isEmpty {
+                    Text("Write or paste a text…").csFont(.body).foregroundStyle(CSColor.secondary).padding(.leading, 5).allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
             .padding(.horizontal, 7).padding(.vertical, 10).frame(height: 180 * scale)
             .background(CSMac.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            if prompt.body.count > CSPromptRules.maxBody { Text("This text is too long to sync. It stays on this Mac.").csFont(.callout).foregroundStyle(CSColor.secondary) }
             HStack(spacing: 8) {
-                CSMacWideButton(title: copied.on ? "Copied" : "Copy", icon: copied.on ? "check" : "copy") { Self.copy(note); copied.fire("Copied the note") }.disabled(note.isBlank)
-                CSMacWideButton(title: "Done") { store.close() }
+                CSMacWideButton(title: copied.on ? "Copied" : "Copy", icon: copied.on ? "check" : "copy") { prompts.copy(prompt); copied.fire("Copied \(prompt.title)") }.disabled(isBlank)
+                CSMacWideButton(title: "Done") { prompts.close() }
             }
-            if let message { Text(message.text).csFont(.callout).foregroundStyle(message.failed ? CSTone.red.text : CSColor.secondary).fixedSize(horizontal: false, vertical: true) }
         }
-        .modifier(CStateBackSwipeSurface(back: { store.close() }))
-        .onAppear { if note.text.isEmpty { panel.takeKeyboard(); DispatchQueue.main.async { writing = true } } }
-    }
-
-    static func copy(_ note: CSNote) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(CSPromptRules.clean(note.text), forType: .string)
-    }
-    /// The first line becomes the title of the prompt.
-    private func keep() {
-        guard !note.isBlank else { return }
-        let text = CSPromptRules.clean(note.text)
-        Task {
-            do { try await prompts.save(nil, title: String(note.title.prefix(60)), body: text, labels: [], toTeam: false); message = ("Saved as a prompt", false) }
-            catch { message = ((error as? LocalizedError)?.errorDescription ?? "The prompt was not saved.", true) }
+        .modifier(CStateBackSwipeSurface(back: { prompts.close() }))
+        .onAppear {
+            title = CSPromptStore.followsText(prompt) ? "" : prompt.title
+            if prompt.body.isEmpty { panel.takeKeyboard(); DispatchQueue.main.async { writing = true } }
         }
     }
 }
@@ -350,6 +341,8 @@ private struct FloatingInbox: View {
             .buttonStyle(CSMacRowStyle()).help(title(item) + "\n" + item.note).accessibilityLabel("\(item.isUnread ? "Unread. " : "")\(title(item)). \(item.note)")
             Button { model.setDone(item) } label: { CSIcon("check", size: 16) }.buttonStyle(CSMacIconButtonStyle()).help("Mark as done").accessibilityLabel("Mark \(title(item)) as done")
         }
+        .contentShape(Rectangle())
+        .contextMenu { InboxMenu(item: item, model: model, viewModel: viewModel) { panel.openPane(.inbox); viewModel.selectedCodexThread = $0 } }
     }
     @ViewBuilder private func lead(_ item: InboxItem) -> some View {
         switch item.content {
@@ -374,8 +367,8 @@ private struct FloatingMac: View {
     let layout: CSPanelLayout
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            CStateMacTiles(tiles: layout.tiles, style: layout.drawnStyle) { panel.openPane(.thisMac) }
-            if !layout.controls.isEmpty { CStateMacControls(viewModel: viewModel, titled: false, shown: layout.controls) }
+            CStateMacTiles(tiles: layout.tiles, style: layout.drawnStyle, sizes: layout.tileSizes, customize: { panel.isCustomizing = true }) { panel.openPane(.thisMac) }
+            if !layout.controls.isEmpty { CStateMacControls(viewModel: viewModel, titled: false, shown: layout.controls, customize: { panel.isCustomizing = true }) }
         }
     }
 }
@@ -386,7 +379,6 @@ private struct FloatingMac: View {
 struct CSPanelCustomize: View {
     var openMenu: (() -> Void)? = nil
     @ObservedObject private var store = CSPanelStore.shared
-    @ObservedObject private var stats = CSMacStats.shared
 
     /// The choices of a menu, with a check at the current one.
     static func items<T: CaseIterable & Equatable>(_ now: T, _ title: KeyPath<T, String>, set: @escaping (T) -> Void) -> [NSMenuItem] {
@@ -402,30 +394,16 @@ struct CSPanelCustomize: View {
     private func flag(_ title: String, _ path: WritableKeyPath<CSPanelLayout, Bool>, note: String? = nil) -> some View {
         CSMacSwitchRow(title: title, note: note, isOn: store.layout[keyPath: path]) { store.layout[keyPath: path].toggle() }
     }
-    /// The tiles this Mac has a reading for.
-    private var tiles: [CSPanelLayout.Tile] {
-        guard let r = stats.reading else { return CSPanelLayout.Tile.allCases }
-        return CSPanelLayout.Tile.allCases.filter { tile in
-            switch tile {
-            case .temperature: r.temperature != nil
-            case .fans: r.fanRPM != nil
-            case .battery: r.battery != nil
-            default: true
-            }
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             CSMacSection("Tabs", first: openMenu != nil)
             CSMacReorderList(all: CSPanelLayout.Tab.allCases, on: $store.layout.tabs, keepsOne: true) { $0.title }
 
-            CSMacSection("Prompts and notes")
+            CSMacSection("Prompts")
             pick("Show", \.promptOrder, \.title)
             CSMacControlRow(title: "Rows on a page") {
                 CSMacSegmented(options: CSPanelLayout.pageSizes.map { ($0, "\($0)") }, selection: $store.layout.promptsPerPage, label: "Rows on a page")
             }
-            if !store.layout.tabs.contains(.notes) { flag("Notes under the prompts", \.notesInPrompts) }
 
             CSMacSection("Inbox")
             pick("Show", \.inboxShow, \.title)
@@ -433,8 +411,7 @@ struct CSPanelCustomize: View {
 
             CSMacSection("Mac tiles")
             pick("Style", \.tileStyle, \.title)
-            // A tile that this Mac cannot read keeps its place in the saved list.
-            CSMacReorderList(all: tiles, on: Binding(get: { store.layout.tiles.filter(tiles.contains) }, set: { new in store.layout.tiles = new + store.layout.tiles.filter { !tiles.contains($0) } })) { $0.title }
+            CSPanelTileEditor().padding(.top, 6)
 
             CSMacSection("Mac controls")
             CSMacReorderList(all: CSPanelLayout.Control.allCases, on: $store.layout.controls) { $0.title }
@@ -448,7 +425,7 @@ struct CSPanelCustomize: View {
 
             CSMacSection("Pill")
             pick("Show", \.pillShows, \.title)
-            flag("Orange dot", \.pillDot, note: "When this Mac needs attention")
+            flag("Orange dot", \.pillDot, note: "When something needs you or this Mac needs attention")
 
             CSMacSection("Panel")
             CSMacControlRow(title: "Width") { CSMacSegmented(options: CSPanelLayout.Width.allCases.map { ($0, $0.title) }, selection: $store.layout.width, label: "Width") }

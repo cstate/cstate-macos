@@ -1,5 +1,51 @@
 # Changelog
 
+## Unreleased right-click menus, prompts and tiles — 2026-12-23
+
+- You can right-click almost everything: rows, cards and tiles in the main window, the sidebar and the Floating Panel. The menu has the actions of that item, such as open, copy, edit, share and delete.
+- Notes are now prompts. Your saved notes move to Prompts with their text. They stay on this Mac until you press **Sync**.
+- The Floating Panel has **Open all** and **New** side by side. You can write, edit and delete a prompt in the panel, and **Undo** brings a deleted one back.
+- **Customize** shows the tiles of the Floating Panel. You can move, resize, add and remove CPU, memory, swap, storage, battery, network and cooling. Temperature and fans are one tile, **Cooling**.
+- **Sleep the display** is now **Blackout display**, and its button is **Blackout**. It does the same: the screen turns off and this Mac keeps running.
+- The temperature no longer drops to about 3 °C when a processor core sleeps.
+
+## Unreleased chat settings — 2026-12-23
+
+- The model list of a Claude chat shows every model that the Claude app offers, with the older ones in their own group. Before, it had four names.
+- You can choose **Bypass permissions** for a Claude chat. It is locked, with the reason, when your organization or your Claude settings turn it off, when the Claude app does not allow it yet, and in a chat that was started from another device.
+- A chat that already bypasses permissions in the Claude app shows that and keeps it. Before, cState showed and used **Accept edits**.
+- Each effort has its own icon and color, and its name stays visible in a narrow panel. The folder name goes first.
+- When you choose a model without your effort, cState takes the next lower effort. Before, it took the highest one.
+- The lists of the chat, and the other pop-up menus in the window, follow the text size of cState.
+- The lists work with the arrow keys, Home, End, Return and Escape, and you can type the first letters of a name.
+
+## Unreleased iCloud switch and floating pill — 2026-12-23
+
+- You can turn off **iCloud** for this Mac: **Devices → This Mac → Sync with your devices**. cState then removes the status, history and waiting commands of this Mac from your iCloud. Without a network it tries again later.
+- That section now says what it does: it shows this Mac on your own devices. **Share with teammates** is a separate choice.
+- The collapsed floating panel is a true circle at every text size. It is black and white, and its dot turns orange when something needs you.
+
+## Unreleased This Mac cleanup — 2026-12-23
+
+- **Insights** is gone as a page. The energy history is on the **Power** page, and the agent activity is on the **AI** page.
+- The Storage and Power rows under the tiles of This Mac are gone. The tile and the battery line open those pages. A Mac without a battery has a power line too.
+- The energy history now records watts on current Macs. Before, cState saved it without a number, so the chart stayed empty. It fills from this version on.
+- **Cooling** is one card: temperature, fans, fan control and sensors. The temperature and the fan speed no longer need the cooling helper.
+- **About this Mac** shows the chip, memory, processor, graphics, disk and running time.
+- You can turn off the network and storage readings: right-click the tile, or open **Settings → Data**. cState then stops reading and drops what it has.
+
+## Unreleased Full Disk Access fix — 2026-12-23
+
+- cState now shows in the Full Disk Access list of System Settings on macOS 27, and Storage sees when you allow it. Before, it looked for a file that macOS 27 no longer has.
+
+## Unreleased Browse safety — 2026-12-23
+
+- Browse no longer shows the **Trending** list. Fake skills with malware took its first places on skills.sh.
+- Browse installs skills from **official makers**. A skill of another maker must be **only text and stay offline**: no scripts, no links, no downloads. The page says why a skill does not pass.
+- cState checks the files of such a skill at one commit and installs that commit. `npx skills update` does not change it later.
+- These installs need the direct version of cState, Node.js 22.20 or later, and git. You can still read every skill and its audits.
+- The skills in the kits of cState install as before.
+
 ## Unreleased agent chat — 2026-12-22
 
 - The agent chat window has a new design: one reading column, your messages on the right, and a round send button that turns into stop.

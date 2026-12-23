@@ -19,6 +19,8 @@ struct MacReading: Equatable {
     var storageFree: Int64?, storageTotal: Int64?, storageName: String?
     var temperature: Double?
     var fanRPM: Double?, fanMaximum: Double?
+    /// Turns per minute of each fan. Empty on a Mac without fans.
+    var fanSpeeds: [Double] = []
     var battery: Double?, isCharging = false
     var isPluggedIn = false
     /// What this Mac uses now, what the charger gives and what the charger can give.
@@ -100,6 +102,37 @@ struct MacAttention {
     }
 }
 
+/// The readings of this Mac that a person can turn off. cState does not take a reading that is off, and it drops what it had.
+@MainActor final class CSMacTracking: ObservableObject {
+    static let shared = CSMacTracking()
+    enum Reading: String, CaseIterable, Identifiable {
+        case network, storage
+        var id: String { rawValue }
+        var title: String { switch self { case .network: "Network"; case .storage: "Storage" } }
+        var icon: String { switch self { case .network: "globe"; case .storage: "hard-drive" } }
+        /// What cState reads while it is on.
+        var promise: String {
+            switch self {
+            case .network: "cState counts the bytes that this Mac sends and receives. While the Network page is open, it also counts them for each app and company. It never sees content, and it saves nothing unless you keep daily totals."
+            case .storage: "cState reads the size of the disk. It reads the names, sizes and dates of files only when you click Scan, never what is in them."
+            }
+        }
+    }
+    @Published private(set) var off: Set<Reading>
+    private static let key = "csReadingsOffV1"
+    private init() { off = Set((UserDefaults.standard.stringArray(forKey: Self.key) ?? []).compactMap(Reading.init)) }
+    func isOn(_ reading: Reading) -> Bool { !off.contains(reading) }
+    func set(_ reading: Reading, on: Bool) {
+        guard on != isOn(reading) else { return }
+        if on { off.remove(reading) } else { off.insert(reading) }
+        UserDefaults.standard.set(off.map(\.rawValue).sorted(), forKey: Self.key)
+        if reading == .network { NetworkModel.shared.trackingChanged(isOn: on) }
+        guard !on else { return }
+        CSMacStats.shared.forget(reading)
+        if reading == .storage { StorageModel.shared.forget() }
+    }
+}
+
 /// What needs the person now, without what they have seen. It changes rarely, so the whole panel can follow it.
 @MainActor final class CSMacAlerts: ObservableObject {
     static let shared = CSMacAlerts()
@@ -149,6 +182,8 @@ struct MacAttention {
         }
     }
 
+    private var warm: (time: Date, value: Double)?
+
     func sample(_ now: Date = Date()) {
         if let last = reading?.time, (0..<1.5).contains(now.timeIntervalSince(last)) { return }
         if slow == nil || now.timeIntervalSince(slow!.time) >= 10, let device = provider() { slow = (now, device) }
@@ -159,9 +194,11 @@ struct MacAttention {
         r.fanRPM = device?.fans.map(\.actualRPM).max(); r.fanMaximum = device?.fans.compactMap(\.maximumRPM).max()
         r.battery = machine?.batteryPercent.map { Double($0) }; r.isCharging = machine.map { $0.isCharging } ?? false
         r.isHot = [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
-        network(&r)
+        if CSMacTracking.shared.isOn(.network) { network(&r) }
         memory(&r)
         Self.power(&r)
+        // All cores can be asleep at once. The last real reading stands for half a minute.
+        if let now = r.temperature { warm = (r.time, now) } else if let warm, r.time.timeIntervalSince(warm.time) < 30 { r.temperature = warm.value }
         history = history.filter { now.timeIntervalSince($0.time) <= 125 && $0.time < now } + [r]
         attention.update(r)
         settle()
@@ -179,9 +216,18 @@ struct MacAttention {
         if let free = reading.storageFreePercent, let old = seenDisk, free <= old - 2 { seen.remove(.storage) }
         if reading.storageFreePercent != nil, !seen.contains(.storage), seenDisk != nil { seenDisk = nil; UserDefaults.standard.removeObject(forKey: Self.seenKey) }
         let off = CSPanelStore.shared.layout.alertsOff
-        let new = MacAlert.allCases.filter { attention.active.contains($0) && !seen.contains($0) && !off.contains($0) }
+        let new = MacAlert.allCases.filter { attention.active.contains($0) && !seen.contains($0) && !off.contains($0) && ($0 != .storage || CSMacTracking.shared.isOn(.storage)) }
         if new != alerts { CSMacAlerts.shared.now = new }
         if CSMacAttention.shared.thisMac != !new.isEmpty { CSMacAttention.shared.thisMac = !new.isEmpty }
+    }
+
+    /// Drops what the last two minutes hold about a reading that the person turned off.
+    fileprivate func forget(_ reading: CSMacTracking.Reading) {
+        switch reading {
+        case .network: bytes = nil; history = history.map { var r = $0; r.down = nil; r.up = nil; return r }
+        case .storage: slow = nil; history = history.map { var r = $0; r.storageFree = nil; r.storageTotal = nil; r.storageName = nil; return r }
+        }
+        settle()
     }
 
     private var swapped: (time: Date, bytes: UInt64)?
@@ -206,6 +252,10 @@ struct MacAttention {
     private static func power(_ r: inout MacReading) {
         let power = PowerReading.read(r.time)
         r.isPluggedIn = power.isPluggedIn; r.charger = power.charger
+        // The cooling helper reads more sensors, so its numbers win.
+        r.temperature = r.temperature ?? power.warmest
+        r.fanSpeeds = power.fanSpeeds; r.fanRPM = r.fanRPM ?? power.fans
+        if r.fanMaximum == nil, !power.fanSpeeds.isEmpty { r.fanMaximum = MacPowerSensors.shared.read("F0Mx") }
         r.watts = power.total; r.wattsIn = power.cable?.watts; r.wattsFromBattery = power.fromBattery
     }
 

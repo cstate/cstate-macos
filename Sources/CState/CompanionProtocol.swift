@@ -56,7 +56,7 @@ enum CompanionRemoteAction: String, Codable, CaseIterable {
         case .sleepMac:
             return "Sleep Mac"
         case .sleepDisplay:
-            return "Sleep Display"
+            return "Blackout Display"
         case .wakeDisplay:
             return "Wake Display"
         case .wakeMac:
@@ -68,7 +68,7 @@ enum CompanionRemoteAction: String, Codable, CaseIterable {
         case .shutdownMac:
             return "Shut Down Mac"
         case .sleepDisplayUntilAgentsFinish:
-            return "Sleep Display Until Agents Finish"
+            return "Blackout Until Agents Finish"
         case .sleepMacWhenAgentsFinish:
             return "Sleep Mac When Agents Finish"
         case .shutdownMacWhenAgentsFinish:
