@@ -426,9 +426,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if CommandLine.arguments.contains("--show-window") {DispatchQueue.main.async { [weak self] in self?.showMonitorBot() }}
 #endif
         CStatePhoneWatch.shared.start(iCloud: companionBridgeEnabled)
+        // The Control Center controls of the widget extension ask the app through the app group.
+        CStateMacWidgetFeed.start(keepAwake: { [weak self] on in
+            guard let self else { return }
+            if on { _ = self.startKeepingAwake(durationSeconds: nil) } else { self.stopKeepingAwake() }
+            if self.companionBridgeEnabled { self.companionBridge.publishStatusChange() }
+        }, blackout: { [weak self] in try? self?.sleepDisplayForRemote() })
         CStateChargerWatch.shared.start()
         CSMacPageAlerts.shared.start()
+        // Pages, asks and Security news from cState Cloud. Without the push right in the build, macOS answers with an error and nothing changes.
+        NSApp.registerForRemoteNotifications()
         if CommandLine.arguments.contains("--monitoring") || CommandLine.arguments.contains("--monitorbot") {DispatchQueue.main.async { [weak self] in self?.showMonitorBot() }}
+    }
+
+    func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        CSCloud.shared.setPushToken(deviceToken)
+    }
+
+    func application(_ application: NSApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        NSLog("cState push registration failed: %@", error.localizedDescription)
+    }
+
+    /// The alert itself is already on screen. This keeps the local alerts from showing the same page or ask again.
+    func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
+        CSPageAlerts.markSeen(userInfo)
+        if let kind = userInfo["kind"] as? String, kind == "alert" || kind == "alert.closed", let store = CSStore.shared {
+            Task { await CSAlertStore.shared.refresh(store) }
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -1304,6 +1328,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         CSMacPageAlerts.own = { [weak self] response in
             let info = response.notification.request.content.userInfo
+            // A Security push from cState Cloud opens the finding, or the Security brief.
+            let category = response.notification.request.content.categoryIdentifier
+            if category == "CS_SECURITY" || (info["event"] as? String)?.hasPrefix("security.") == true {
+                let finding = (info["findingId"] as? String).flatMap { $0.range(of: "^[a-z0-9][a-z0-9-]{0,80}$", options: .regularExpression) != nil ? $0 : nil }
+                self?.showMonitorBot()
+                CSMacSecurityBrief.shared.open(finding: finding)
+                return true
+            }
             guard let kind = (info["agentNotice"] as? String).flatMap(AgentNotice.Kind.init(rawValue:)) else { return false }
             self?.showMonitorBot()
             DispatchQueue.main.async { self?.localWorkspaceModel.open(noticeOf: kind, chat: (info["chat"] as? String).flatMap { $0.isEmpty ? nil : $0 }) }
@@ -1411,6 +1443,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         capabilities.canSetSafetyPreferences = AppDistribution.supportsLidClosedAwake
         capabilities.canReceiveContextTransfers = capabilities.supportsCloudKit
         capabilities.canUseOperator = true
+        // This Mac can send a wake packet for another Mac on its network.
+        capabilities.canWakeMac = true
         let thermalState: String = switch ProcessInfo.processInfo.thermalState {
         case .nominal:
             "nominal"
@@ -1484,6 +1518,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         status.chargerIsTooWeak = CStateChargerWatch.shared.isDraining
         status.usage = UsageCenter.shared.companion(sharesProjects: defaults.bool(forKey: CStatePreferenceKey.remoteWorkSharingEnabled) && defaults.bool(forKey: CStatePreferenceKey.remoteWorkProjectNamesEnabled))
+        status.wake = CStateWake.info()
+        CStateMacWidgetFeed.update(thisMac: status)
         return status
     }
 
@@ -1586,6 +1622,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var capabilities = RemoteEnergyController.capabilities
         capabilities.canSetSafetyPreferences = AppDistribution.supportsLidClosedAwake
         capabilities.canUseOperator = true
+        capabilities.canWakeMac = true
         let validation = CompanionCommandPolicy.validate(
             command,
             targetDeviceID: companionBridge.deviceID,
@@ -1623,9 +1660,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 displaySleepOverride = false
                 reconcileAndUpdatePresentation()
             case .wakeMac:
-                throw RemoteEnergyError.unavailable(
-                    "A fully sleeping Mac cannot poll CloudKit. Enable Wake on Network Access in macOS for a future wake service."
-                )
+                // The command comes to an awake Mac, which wakes another Mac on its network.
+                guard let hardware = command.parameters["hardwareAddress"], let broadcast = command.parameters["broadcast"] else {
+                    throw RemoteEnergyError.unavailable("A sleeping Mac cannot read commands. Ask an awake Mac on the same network to wake it.")
+                }
+                try CStateWake.send(hardwareAddress: hardware, broadcast: broadcast)
             case .lockMac:
 #if !APP_STORE
                 try RemoteEnergyController.lockMac()
@@ -2085,6 +2124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updatePresentation() {
+        CStateMacWidgetFeed.publish(keepAwake: manualAwakeSession != nil)
         updateStatusButton()
         guard menuIsOpen else { return }
         let presentation = awakePresentation

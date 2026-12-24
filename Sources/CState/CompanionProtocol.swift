@@ -756,6 +756,8 @@ struct CompanionMacStatus: Codable, Equatable, Identifiable {
     var chargerIsTooWeak: Bool? = nil
     /// Limits, credits and cost of the agents. Nil when the Mac does not count them, or has an older cState.
     var usage: CompanionUsageSummary? = nil
+    /// What another Mac on the same network needs to wake this one. Nil from a Mac with an older cState.
+    var wake: CompanionWakeInfo? = nil
 
     init(
         deviceID: String,
@@ -1063,6 +1065,31 @@ enum CompanionCommandValidationError: Error, Equatable {
     case expired
     case unsupportedAction
     case replay
+}
+
+/// The network port of a Mac, for a Wake-on-LAN packet from another Mac on the same network.
+struct CompanionWakeInfo: Codable, Equatable {
+    /// "aa:bb:cc:dd:ee:ff".
+    let hardwareAddress: String
+    /// The IPv4 broadcast address of its network, such as "192.168.1.255".
+    let broadcast: String
+    /// Its IPv4 network, such as "192.168.1.0/24". Two Macs with the same value share a network.
+    let network: String
+    /// "Wake for network access" in macOS. Nil when the Mac could not read it.
+    let enabled: Bool?
+}
+
+extension CompanionMacStatus {
+    /// An awake Mac on the same network that can wake this one, when this one sleeps. `macs` is every Mac the device knows.
+    func waker(in macs: [CompanionMacStatus]) -> CompanionMacStatus? {
+        guard isStale, let wake, wake.enabled != false else { return nil }
+        return macs.first { $0.deviceID != deviceID && !$0.isStale && $0.capabilities.canWakeMac && $0.wake?.network == wake.network }
+    }
+    /// The parameters of the wake command that goes to the waker.
+    var wakeParameters: [String: String] {
+        guard let wake else { return [:] }
+        return ["targetDeviceID": deviceID, "hardwareAddress": wake.hardwareAddress, "broadcast": wake.broadcast]
+    }
 }
 
 struct CompanionCommandPolicy {

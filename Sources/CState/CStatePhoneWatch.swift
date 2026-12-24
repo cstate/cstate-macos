@@ -22,6 +22,7 @@ import UserNotifications
                     self?.check(CSDevicesModel.shared.phones)
                     self?.check(CSDevicesModel.shared.otherMacs)
                 }
+                CStateMacWidgetFeed.write()
                 try? await Task.sleep(nanoseconds: 300_000_000_000)
             }
         }

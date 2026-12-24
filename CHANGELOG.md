@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased other Macs, wake, widgets and on call — 2026-12-24
+
+- **Other Macs** have their own page: heat, power, fans, battery, every command and the history. They show in the sidebar too, and in the Inbox when their battery is low.
+- **Wake a sleeping Mac.** When Wake for network access is on, this Mac sends it a wake packet on your network. A Mac on another network is woken by an awake Mac on that network. An iPhone uses such a Mac too.
+- **Monitors** show uptime and answer time for the last hour, day or week. Failed checks show in red.
+- **Approve or deny with a note.** Right-click a question from an agent, or use the note button. The note goes to the agent.
+- **Incidents** filter by type, severity, component and pinned, and sort newest or oldest first.
+- **On call** is editable: schedules, people, escalation steps and one-off shifts. You can decline or withdraw a cover, and page whoever is on call. It needs a cState Monitor with these features.
+- **Workspace tools** in Settings: import monitors from another tool, save and restore a backup, subscribers, metrics, upstream services, component sync, the audit log, the maintenance calendar and plan limits. Each tool shows only with the right access.
+- **Export** of all monitors under the Monitors table, and **Duplicate** on a monitor page. A copy starts paused.
+- **Preview** in a new post shows the page as the server will write it.
+- **Widgets** for your Macs, the batteries of your devices, and AI usage. On macOS 26, **Keep awake** and **Blackout** are also in Control Center.
+- **Shortcuts** can keep another Mac awake, end that, turn its display off or on, lock it, sleep it, change its cooling, wake it, and read its status.
+- **Notifications from cState Cloud.** A Mac signed in to cState Cloud gets pages, approvals and Security news as push notifications, also while the main window is closed. The same page or question never shows twice. This needs a build that is signed with the push right.
+
+## Unreleased account tools — 2026-12-24
+
+- **Settings → Where you are signed in** lists the browsers and apps of your account. Sign out one of them, or sign out everywhere else.
+- **Settings → Join a workspace**: paste the link from an invitation email. You see the workspace and your role, then you join.
+- Only the invited address can join. With another address, the app says so before you try.
+- The owner of a workspace can **rename**, **transfer** and **delete** it in the workspace sheet. To delete, you type the name of the workspace.
+- Signing out everywhere else, a transfer and a delete need a recent sign-in. The app asks you to sign in again, then does the change.
+
 ## Unreleased your data — 2026-12-24
 
 - **Settings → Your data** is new. Without an account it works too, with the data of this Mac.
@@ -13,6 +36,14 @@
 - Fixed: the invitation text said that a link works for 7 days. It works for 14 days.
 - The privacy file, the App Store privacy details and the texts in Settings name cState Cloud next to iCloud. Feedback opens the help page of cstate.app.
 - Fixed: Command 0 had two uses. It sets the text size back to normal, and the tenth page of the sidebar has no shortcut.
+
+## Unreleased dropdowns that search and follow the text size — 2026-12-24
+
+- A dropdown with more than 12 choices opens with a search field. The arrow keys, Return and Escape work. The skill list of **Share a skill** also has a filter for the agent and shows what each skill does.
+- Dropdowns, date fields, steppers, switches, check boxes and buttons in Settings and in every form follow the text size of cState. Before, they kept the small system size.
+- Fixed: with large text, the words in some form fields sat above their label.
+- With large text or in a narrow panel, a control goes under its label. The Settings window grows with the text, so its tabs are not cut off.
+- Fixed: when you moved a start date past the end date, the form showed a new end date and kept the old one.
 
 ## Unreleased answers from the iPhone — 2026-12-24
 

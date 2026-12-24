@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 struct CStatePreferencesSnapshot: Equatable {
@@ -96,11 +97,25 @@ final class CStatePreferencesWindowController: NSWindowController {
         let window = NSWindow(contentViewController: host)
         window.title = "Settings · cState"
         window.styleMask = [.titled, .closable, .miniaturizable]
-        window.setContentSize(NSSize(width: 640, height: 630))
-        window.minSize = NSSize(width: 560, height: 530)
         window.isReleasedWhenClosed = false
         super.init(window: window)
         shouldCascadeWindows = true
+        fit()
+        textSize = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).map { _ in CSTextSize.step }
+            .prepend(CSTextSize.step).removeDuplicates().dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in MainActor.assumeIsolated { self?.fit() } }
+    }
+
+    private var textSize: AnyCancellable?
+    /// A person cannot resize this window, so it grows with the text. Its top stays in place and it stays on the screen.
+    private func fit() {
+        guard let window else { return }
+        let room = (window.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 720)
+        let factor = max(1, CSTextSize.factor(CSTextSize.step))
+        let old = window.frame
+        var frame = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 640 * factor, height: 630 * min(factor, 1.3)))
+        frame.size = NSSize(width: min(frame.width, room.width), height: min(frame.height, room.height))
+        frame.origin = NSPoint(x: min(max(old.midX - frame.width / 2, room.minX), room.maxX - frame.width), y: max(old.maxY - frame.height, room.minY))
+        window.setFrame(frame, display: window.isVisible)
     }
 
     required init?(coder: NSCoder) {
@@ -109,6 +124,7 @@ final class CStatePreferencesWindowController: NSWindowController {
 
     func show() {
         viewModel.reload()
+        fit()
         window?.center()
         showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -179,7 +195,10 @@ private struct PreferencesWindowView: View {
     /// The app's own tab bar: the system one keeps its small text at every text size.
     var body: some View {
         VStack(spacing: 0) {
-            CSMacSegmented(options: Self.tabs, selection: $tab, label: "Settings")
+            ViewThatFits(in: .horizontal) {
+                CSMacSegmented(options: Self.tabs, selection: $tab, label: "Settings")
+                CSMacSelect(title: "Settings", items: Self.tabs.map { CSMacPickItem(value: $0.id, title: $0.title) }, selection: $tab)
+            }
                 .padding(.top, 14).padding(.bottom, 6).padding(.horizontal, 20)
             Group {
                 switch tab {
@@ -314,7 +333,7 @@ private struct PreferencesWindowView: View {
     private var generalTab: some View {
         Form {
             Section {
-                LabeledContent("Welcome") {
+                CSMacFormRow("Welcome") {
                     Button("Show the welcome again") { CSWelcomeState.ask() }.csButton()
                 }
             } footer: {

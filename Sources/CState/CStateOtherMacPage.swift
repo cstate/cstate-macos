@@ -110,6 +110,7 @@ struct CStateOtherMacPage: View {
     var body: some View {
         CSMacPage(maxWidth: CSMacColumns.maxPage) {
             header
+            if mac.isStale { wake }
             if let note = remote.notes[mac.deviceID] { Text(note).csFont(.callout).foregroundStyle(CSColor.secondary).padding(.top, 8) }
             CSMacColumns {
                 VStack(alignment: .leading, spacing: 0) { figures }.frame(maxWidth: .infinity, alignment: .leading)
@@ -133,6 +134,38 @@ struct CStateOtherMacPage: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(viaAccount ? "It leaves your account. It shows again when cState on that Mac reports." : "This removes its status, history and waiting commands from your private iCloud. It shows again when cState on that Mac reports.")
+        }
+    }
+
+    /// A sleeping Mac cannot read a command. This Mac wakes it when both share a network; otherwise another awake Mac there does.
+    @ViewBuilder private var wake: some View {
+        let here = CStateWake.info()
+        if let target = mac.wake, target.enabled != false {
+            let local = here?.network == target.network
+            let waker = local ? nil : mac.waker(in: CSDevicesModel.shared.otherMacs)
+            if local || waker != nil {
+                HStack(spacing: 10) {
+                    Button { wakeNow(local: local, waker: waker) } label: { CSLabel("Wake", icon: "power") }.csButton(.primary).disabled(remote.busy.contains(mac.deviceID))
+                    Text(local ? "This Mac sends a wake packet on your network." : "\(waker!.displayName) wakes it over its network.").csFont(.callout).foregroundStyle(CSColor.secondary)
+                }.padding(.bottom, 8)
+            }
+        } else if mac.wake?.enabled == false {
+            Text("To wake it from here, turn on Wake for network access in its System Settings, Battery or Energy.").csFont(.callout).foregroundStyle(CSColor.secondary).padding(.bottom, 8)
+        }
+    }
+
+    private func wakeNow(local: Bool, waker: CompanionMacStatus?) {
+        guard let target = mac.wake else { return }
+        if local {
+            do {
+                try CStateWake.send(hardwareAddress: target.hardwareAddress, broadcast: target.broadcast)
+                remote.notes[mac.deviceID] = "Wake packet sent. \(mac.displayName) reports again once it is awake."
+            } catch { remote.notes[mac.deviceID] = error.localizedDescription }
+        } else if let waker {
+            remote.notes[mac.deviceID] = "\(waker.displayName) was asked to wake it. The answer shows on its page."
+            remote.send(.wakeMac, to: waker, viaAccount: CSDevicesModel.shared.otherMacs.contains { $0.deviceID == waker.deviceID }, parameters: mac.wakeParameters) {
+                await CSDevicesModel.shared.refresh()
+            }
         }
     }
 
@@ -340,8 +373,8 @@ private struct CStateLidLimitsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Lid-closed limits of \(name)").csFont(.title3, .bold)
-            Stepper("Stop at \(floor) % battery", value: $floor, in: 1...50)
-            Toggle("Only while plugged in", isOn: $pluggedIn)
+            CSStepper("Stop at \(floor) % battery", value: $floor, in: 1...50)
+            Toggle("Only while plugged in", isOn: $pluggedIn).csCheckbox()
             Text(safety.lidClosedAllowedNow ? "The Mac can stay awake with its lid closed now." : safety.lidClosedBlockReason ?? "The Mac sleeps now when its lid closes.")
                 .csFont(.callout).foregroundStyle(CSColor.secondary)
             HStack {
@@ -355,7 +388,7 @@ private struct CStateLidLimitsSheet: View {
                 .disabled(floor == safety.lidClosedMinimumBatteryPercent && pluggedIn == safety.lidClosedRequiresExternalPower)
             }
         }
-        .padding(20).frame(width: 400)
+        .padding(20).csWidth(400)
     }
 }
 

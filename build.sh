@@ -177,15 +177,36 @@ widget_dir="$app_dir/Contents/PlugIns/cState Widgets.appex"
 mkdir -p "$widget_dir/Contents/MacOS"
 for arch in arm64 x86_64; do
   xcrun swiftc \
-    -O -parse-as-library -application-extension \
+    -O -whole-module-optimization -parse-as-library -application-extension \
     -target "$arch-apple-macos14.0" \
     -module-name cStateWidgets \
+    -emit-const-values-path "$arch_dir/cStateWidgets-$arch.swiftconstvalues" \
+    -Xfrontend -const-gather-protocols-file -Xfrontend "$intent_protocols" \
     -Xlinker -e -Xlinker _NSExtensionMain \
     "$script_dir/Sources/CStateWidgets/"*.swift \
     "$script_dir/Sources/CStateUI/CSSummary.swift" \
+    "$script_dir/Sources/CStateUI/CSDeviceWidgetData.swift" \
     -o "$arch_dir/cStateWidgets-$arch"
 done
 xcrun lipo -create "$arch_dir/cStateWidgets-arm64" "$arch_dir/cStateWidgets-x86_64" -output "$widget_dir/Contents/MacOS/cState Widgets"
+# The Control Center controls run App Intents in the extension, so it carries its own App Intents metadata.
+print -rl -- "$script_dir/Sources/CStateWidgets/"*.swift "$script_dir/Sources/CStateUI/CSSummary.swift" "$script_dir/Sources/CStateUI/CSDeviceWidgetData.swift" > "$arch_dir/widget-intent-sources"
+print -r -- "$arch_dir/cStateWidgets-arm64.swiftconstvalues" > "$arch_dir/widget-intent-values"
+mkdir -p "$widget_dir/Contents/Resources"
+xcrun appintentsmetadataprocessor \
+  --output "$widget_dir/Contents/Resources" \
+  --toolchain-dir "$(dirname "$(dirname "$(dirname "$(xcrun --find swiftc)")")")" \
+  --module-name cStateWidgets \
+  --sdk-root "$(xcrun --sdk macosx --show-sdk-path)" \
+  --xcode-version "$(xcodebuild -version | awk '/Build version/ { print $3 }')" \
+  --platform-family macOS \
+  --deployment-target 14.0 \
+  --target-triple arm64-apple-macos14.0 \
+  --bundle-identifier com.uncascade.cstate.macos.widgets \
+  --binary-file "$arch_dir/cStateWidgets-arm64" \
+  --source-file-list "$arch_dir/widget-intent-sources" \
+  --swift-const-vals-list "$arch_dir/widget-intent-values" \
+  --compile-time-extraction --deployment-aware-processing --no-app-shortcuts-localization --force --quiet-warnings
 # The widgets draw the font the person chose, so they carry the font files too.
 mkdir -p "$widget_dir/Contents/Resources"
 cp "$script_dir/Sources/CStateUI/Fonts/"*.ttf "$widget_dir/Contents/Resources/"
@@ -238,11 +259,22 @@ xattr -r -d 'com.apple.fileprovider.fpfs#P' "$app_dir" 2>/dev/null || true
 # profile does not allow it, so it is added only when the profile has it.
 # Without it the app hides its passkey buttons.
 app_entitlements="$script_dir/Config/Direct/CState.entitlements"
-if [[ -n "$provisioning_profile" ]] && security cms -D -i "$provisioning_profile" 2>/dev/null | grep -q "com.apple.developer.associated-domains"; then
+profile_rights=""
+if [[ -n "$provisioning_profile" ]]; then profile_rights="$(security cms -D -i "$provisioning_profile" 2>/dev/null || true)"; fi
+if [[ "$profile_rights" == *com.apple.developer.associated-domains* || "$profile_rights" == *com.apple.developer.aps-environment* ]]; then
   cp "$app_entitlements" "$arch_dir/CState.entitlements"
   app_entitlements="$arch_dir/CState.entitlements"
+fi
+if [[ "$profile_rights" == *com.apple.developer.associated-domains* ]]; then
   /usr/libexec/PlistBuddy -c "Add :com.apple.developer.associated-domains array" \
     -c "Add :com.apple.developer.associated-domains:0 string webcredentials:cloud.cstate.app" "$app_entitlements"
+fi
+# Pushes from cState Cloud need the push right, the same way. Without it the app polls as before.
+if [[ "$profile_rights" == *com.apple.developer.aps-environment* ]]; then
+  # The value must match the profile: production in a Developer ID profile, development in a development one.
+  print -r -- "$profile_rights" > "$arch_dir/profile.plist"
+  aps_environment="$(/usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.developer.aps-environment" "$arch_dir/profile.plist" 2>/dev/null || echo production)"
+  /usr/libexec/PlistBuddy -c "Add :com.apple.developer.aps-environment string $aps_environment" "$app_entitlements"
 fi
 # Site names on the Network page need a system extension. Apple must allow it for both App IDs, and macOS refuses to
 # launch an app with a right that its profile does not have. So it goes in only with both profiles.

@@ -46,7 +46,7 @@ The app has no in-app purchase or subscription. It is part of the hosted cState 
 
 ## Incidents
 
-Incidents has All/Active/Resolved/Archived tabs and a search over titles and affected parts. Rows keep the title, reported date and written state together, and a pin marks a pinned entry.
+Incidents has All/Active/Resolved/Archived tabs and a search over titles and affected parts. Menus filter by type, severity and component, a Pinned chip shows only pinned entries, and the list sorts newest or oldest first. Rows keep the title, reported date and written state together, and a pin marks a pinned entry.
 
 The incident editor supports affected-component selection, severity and state, summary, pinning and maintenance dates. Its Markdown toolbar formats the selected text and supports undo; Write/Preview keeps the draft intact. Updates append to the existing history, while metadata-only saves leave the public body unchanged. Cancel/Escape protects changed drafts; **⌘Return** submits a valid draft on Mac.
 

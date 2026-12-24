@@ -78,6 +78,7 @@ targets:
     sources:
     - path: Sources/CStateWidgets
     - path: Sources/CStateUI/CSSummary.swift
+    - path: Sources/CStateUI/CSDeviceWidgetData.swift
     - path: Sources/CStateUI/Fonts
       buildPhase: resources
     settings:
