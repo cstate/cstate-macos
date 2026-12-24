@@ -212,18 +212,18 @@ struct CStateLocalWorkspaceView: View {
         case .thisMac:
             Group {
                 if model.showsPower {
-                    CStatePowerPage(parent: parent, history: model.history) { leave { model.showsPower = false } }
+                    CStatePowerPage(parent: parent, history: model.history) { leave { model.showsPower = false } }.csPageReopens { model.showsPower = true }
                 } else if model.showsStorage, !tracking.isOn(.storage) {
-                    CStateReadingsOff(reading: .storage, parent: parent) { leave { model.showsStorage = false } }
+                    CStateReadingsOff(reading: .storage, parent: parent) { leave { model.showsStorage = false } }.csPageReopens { model.showsStorage = true }
                 } else if model.showsStorage {
-                    CStateStoragePage(parent: parent) { leave { model.showsStorage = false } }
+                    CStateStoragePage(parent: parent) { leave { model.showsStorage = false } }.csPageReopens { model.showsStorage = true }
                 } else if model.showsNetwork, !tracking.isOn(.network) {
-                    CStateReadingsOff(reading: .network, parent: parent) { leave { model.showsNetwork = false } }
+                    CStateReadingsOff(reading: .network, parent: parent) { leave { model.showsNetwork = false } }.csPageReopens { model.showsNetwork = true }
                 } else if model.showsNetwork {
-                    CStateNetworkPage(parent: parent) { leave { model.showsNetwork = false } }
+                    CStateNetworkPage(parent: parent) { leave { model.showsNetwork = false } }.csPageReopens { model.showsNetwork = true }
                 } else {
                     // This Mac opens from Devices, so that is the way back.
-                    CStateThisMacView(model: model).csPageBack("This Mac", to: "Devices") { navigation.select(.devices) }
+                    CStateThisMacView(model: model).csPageBack("This Mac", to: "Devices") { navigation.select(.devices) }.csPageReopens {}
                 }
             }.onAppear { model.thisMacAppeared() }.onDisappear { model.thisMacLeft() }
         case .inbox:

@@ -27,7 +27,7 @@ struct CStateDevicesPane: View {
         Group {
             if let id = devices.opened, let phone = devices.phones.first(where: { $0.id == id }) {
                 CStatePhoneDetail(phone: phone, devices: devices) { devices.opened = nil }.id(id)
-                    .csPageBack(phone.name, to: "Devices") { devices.opened = nil }
+                    .csPageBack(phone.name, to: "Devices") { devices.opened = nil }.csPageReopens { devices.opened = id }
             } else {
                 list
             }
@@ -73,7 +73,7 @@ struct CStateDevicesPane: View {
             CSMacSection("iPhones and iPads")
             // The rows stay when a refresh fails. The error then says why they are old.
             CSMacRows(data: devices.phones) { phone in
-                Button { devices.opened = phone.id } label: {
+                Button { CSMacNavigation.main.forget(); devices.opened = phone.id } label: {
                     CSMacItem(title: phone.name, note: phone.note(battery: false), noteTone: phone.tone, chevron: true) {
                         CSIcon(phone.icon).foregroundStyle(CSMac.icon)
                     } trail: {
@@ -81,7 +81,7 @@ struct CStateDevicesPane: View {
                     }
                     .foregroundStyle(phone.isStale ? CSColor.secondary : Color.primary)
                 }.buttonStyle(CSMacRowStyle())
-                .contextMenu { CSMacPhoneMenu(phone: phone, remove: { removing = phone }) { devices.opened = phone.id } }
+                .contextMenu { CSMacPhoneMenu(phone: phone, remove: { removing = phone }) { CSMacNavigation.main.forget(); devices.opened = phone.id } }
             }
             CSMacGrid { if !cloud.signedIn {
                 CSMacItem(title: devices.phones.isEmpty ? "See your iPhone and iPad here" : "Ping and send from this Mac",

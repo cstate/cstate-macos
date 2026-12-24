@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased swipe forward — 2026-12-24
+
+- After you go back, swipe with two fingers to the left to open that page again. **Go > Forward** (⌘]) does the same.
+- It goes forward through more than one page. When you open another page, the way forward is gone.
+
 ## Unreleased keep awake choices and a faster Skills page — 2026-12-24
 
 - **Keep this Mac awake** is a menu now. Choose a time, **Until I turn it off**, or an automatic choice.
