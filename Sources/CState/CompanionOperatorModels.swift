@@ -94,6 +94,8 @@ struct CompanionOperatorContent: Codable, Equatable {
     var text: String?
     var messages: [CompanionOperatorMessage]
     var isTruncated: Bool
+    /// How an answer gets to the agent. Older Macs send none, so there the person answers on the Mac.
+    var answer: CompanionOperatorAnswer? = nil
 
     func bounded(maximumBytes: Int = 220_000) -> CompanionOperatorContent {
         var content = self
@@ -106,6 +108,31 @@ struct CompanionOperatorContent: Codable, Equatable {
         }
         return content
     }
+}
+
+/// How an answer from the iPhone gets to the agent of a chat.
+struct CompanionOperatorAnswer: Codable, Equatable {
+    /// The longest answer that the Mac takes, in characters.
+    static let limit = 20_000
+    /// The Mac gives the text to the agent. When this is false, only the app that has the chat open can take it.
+    var isDirect: Bool
+    /// Why the Mac cannot give it to the agent.
+    var reason: String? = nil
+    /// The number of the chat in Claude on other devices, when Claude shares it. The iPhone makes the link itself.
+    var claudeSession: String? = nil
+    /// The answers that the open question offers.
+    var options: [String]? = nil
+    /// The agent works on a turn now.
+    var isWorking: Bool? = nil
+    /// Why the last answer from cState did not get through.
+    var problem: String? = nil
+
+    /// The chat in Claude, on the web or in its iPhone app. Nil for anything that is not the number of a chat.
+    var claudeLink: URL? {
+        guard let claudeSession, Self.isSession(claudeSession) else { return nil }
+        return URL(string: "https://claude.ai/code/" + claudeSession)
+    }
+    static func isSession(_ text: String) -> Bool { text.range(of: "^session_[A-Za-z0-9]{8,64}$", options: .regularExpression) != nil }
 }
 
 enum CompanionOperatorFormatting {

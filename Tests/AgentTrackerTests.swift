@@ -102,7 +102,7 @@ struct AgentTrackerTests {
         )
         testHermesSessionTracker(hermesAgent: detected[2])
         OperatorAdapterTests.run()
-        CompanionOperatorTests.run()
+        await CompanionOperatorTests.run()
         RemoteWorkProjectionTests.run()
         RemoteWorkAttentionTests.run()
         CodexThreadMirrorAdapterTests.run()

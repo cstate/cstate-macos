@@ -495,13 +495,19 @@ struct AgentChatSource {
     }
 
     /// Claude Code keeps one small file for each running session.
-    static func isOpenInClaude(_ sessionID: String, transcripts: [String]) -> Bool {
+    static func isOpenInClaude(_ sessionID: String, transcripts: [String]) -> Bool { !openInClaude(sessionID, transcripts: transcripts).isEmpty }
+    /// The number that this chat has in Claude on other devices, while Claude has it open and shares it.
+    func claudeSession() -> String? {
+        guard thread.source == .claudeApp, let record = ClaudeChatRecord.read(thread.id) else { return nil }
+        return Self.openInClaude(thread.id, transcripts: record.transcriptIDs).lazy.compactMap { $0["bridgeSessionId"] as? String }.first(where: CompanionOperatorAnswer.isSession)
+    }
+    private static func openInClaude(_ sessionID: String, transcripts: [String]) -> [[String: Any]] {
         let folder = ClaudeTranscriptFiles.home.appendingPathComponent(".claude/sessions", isDirectory: true)
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        return files.contains { url in
+        return files.compactMap { url in
             guard url.pathExtension == "json", let data = try? Data(contentsOf: url), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let pid = object["pid"] as? Int, pid > 0, kill(pid_t(pid), 0) == 0 || errno == EPERM else { return false }
-            return object["hostSessionId"] as? String == sessionID || (object["sessionId"] as? String).map(transcripts.contains) == true
+                  let pid = object["pid"] as? Int, pid > 0, kill(pid_t(pid), 0) == 0 || errno == EPERM else { return nil }
+            return object["hostSessionId"] as? String == sessionID || (object["sessionId"] as? String).map(transcripts.contains) == true ? object : nil
         }
     }
 

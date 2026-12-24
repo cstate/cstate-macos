@@ -226,7 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.companionHistory() ?? .empty(deviceID: "unavailable")
         },
         commandHandler: { [weak self] command in
-            self?.handleRemoteCommand(command)
+            await self?.handleRemoteCommand(command)
                 ?? CompanionRemoteResult(
                     commandID: command.id,
                     accepted: false,
@@ -766,6 +766,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 moreItem.submenu=more
                 promptsMenu.addItem(moreItem)
             }
+        }
+        // The staff picks of cState Cloud wait in a submenu. A starred pick is with the favorites above.
+        let picks=store.staff.filter{!store.isFavorite($0)}
+        if !picks.isEmpty {
+            let staffMenu=NSMenu(title:"Staff Picks")
+            for prompt in picks.prefix(60) {addPrompt(prompt,to:staffMenu,key:"")}
+            let staffItem=NSMenuItem(title:"Staff Picks",action:nil,keyEquivalent:"")
+            staffItem.submenu=staffMenu
+            promptsMenu.addItem(.separator())
+            promptsMenu.addItem(staffItem)
         }
         promptsMenu.addItem(.separator())
         promptsMenu.addItem(menuCommand("New Prompt…",#selector(newPromptFromMenu),symbol:"plus"))
@@ -1481,15 +1491,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func companionOperatorSnapshot() -> CompanionOperatorSnapshot {
         let sharing = UserDefaults.standard.bool(forKey: CompanionOperatorProjection.sharingKey)
         let triggers = agentTriggerConfiguration.isEnabled, history = insightsRecorder.historyEnabled
-        let key = "\(operatorCoordinator.revision) \(lastOperatorRefreshResult?.refreshedAt.timeIntervalSince1970 ?? 0) \(sharing) \(triggers) \(history)"
+        let boardThreads = lastOperatorRefreshResult?.boardThreads ?? []
+        let answered = Set(boardThreads.lazy.filter { AgentChats.shared.isAnswered($0) }.map(\.id))
+        let key = "\(operatorCoordinator.revision) \(lastOperatorRefreshResult?.refreshedAt.timeIntervalSince1970 ?? 0) \(sharing) \(triggers) \(history) \(answered.sorted())"
         if let operatorSnapshotCache, operatorSnapshotCache.key == key { return operatorSnapshotCache.snapshot }
         let snapshot = CompanionOperatorProjection.make(
-            sessions: operatorCoordinator.sessions(), threads: lastOperatorRefreshResult?.boardThreads ?? [],
+            sessions: operatorCoordinator.sessions(), threads: boardThreads,
             sources: lastOperatorRefreshResult?.adapters ?? [],
             workflowLanes: operatorCoordinator.threadWorkflowLanes(),
             sharingEnabled: sharing,
             triggersEnabled: triggers,
-            historyEnabled: history
+            historyEnabled: history,
+            answered: answered
         )
         operatorSnapshotCache = (key, snapshot)
         return snapshot
@@ -1568,7 +1581,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func handleRemoteCommand(
         _ command: CompanionRemoteCommand
-    ) -> CompanionRemoteResult {
+    ) async -> CompanionRemoteResult {
         let now = Date()
         var capabilities = RemoteEnergyController.capabilities
         capabilities.canSetSafetyPreferences = AppDistribution.supportsLidClosedAwake
@@ -1600,7 +1613,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             var operatorContent: CompanionOperatorContent?
             switch command.action {
             case .operatorRequest:
-                operatorContent = try handleOperatorRequest(command.parameters)
+                operatorContent = try await handleOperatorRequest(command.parameters)
             case .sleepMac:
                 try RemoteEnergyController.sleepMac()
             case .sleepDisplay:
@@ -1700,11 +1713,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func handleOperatorRequest(_ parameters: [String: String]) throws -> CompanionOperatorContent? {
-        try CompanionOperatorRequestHandler(
+    private func handleOperatorRequest(_ parameters: [String: String]) async throws -> CompanionOperatorContent? {
+        try await CompanionOperatorRequestHandler(
             threads: { self.lastOperatorRefreshResult?.boardThreads ?? [] },
             defaults: .standard, refresh: { self.requestOperatorRefresh(force: true) },
-            open: { thread in DispatchQueue.main.async { self.operatorViewModel().openInApp(thread) } }
+            open: { thread in
+                // Two programs in one chat can lose messages.
+                guard AgentChats.shared.chat(thread).sending == .no else {
+                    throw CompanionOperatorRequestError.unavailable("cState works in this chat now. Open it when the reply is there.")
+                }
+                DispatchQueue.main.async { self.operatorViewModel().openInApp(thread) }
+            },
+            read: { await AgentChats.shared.chat($0).remoteContent() },
+            answer: { try await AgentChats.shared.chat($0).answer($1) }
         ).handle(parameters)
     }
 

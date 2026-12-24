@@ -35,7 +35,7 @@ struct CompanionSyncDiagnostics: Equatable {
 final class CompanionMacBridge {
     typealias StatusProvider = () -> CompanionMacStatus
     typealias HistoryProvider = () -> CompanionHistorySnapshot
-    typealias CommandHandler = (CompanionRemoteCommand) -> CompanionRemoteResult
+    typealias CommandHandler = (CompanionRemoteCommand) async -> CompanionRemoteResult
     typealias ContextTransferHandler = (
         CompanionContextTransfer,
         URL
@@ -319,7 +319,7 @@ final class CompanionMacBridge {
         if isDue { lastRelayBuiltAt = now }
         let fingerprint = status.map(statusFingerprint)
         if let status, lastRelayFingerprint == nil || fingerprint != lastRelayFingerprint || since > 45 {
-            guard let data = try? CompanionJSON.encoder.encode(status), let json = String(data: data, encoding: .utf8) else { return }
+            guard let data = try? CompanionJSON.encoder.encode(CompanionOperatorProjection.relayed(status)), let json = String(data: data, encoding: .utf8) else { return }
             do {
                 relayActivities = try await cloud.linkMac(id: deviceIDValue, name: status.displayName, json: json, team: Self.teamStatus(status))
                 lastRelayFingerprint = fingerprint
@@ -355,8 +355,9 @@ final class CompanionMacBridge {
                 )
             } else {
                 markCommandExecuting(command)
-                result = commandHandler(command)
-                result.status = statusProvider().refreshingLastSeen(at: result.completedAt)
+                result = await commandHandler(command)
+                // The messages of a chat fill most of the space that cState Cloud has for a result. The status follows on the next tick.
+                if result.operatorContent == nil { result.status = CompanionOperatorProjection.relayed(statusProvider().refreshingLastSeen(at: result.completedAt)) }
                 markCommandCompleted(command, result: result)
             }
             let json = (try? CompanionJSON.encoder.encode(result)).flatMap { String(data: $0, encoding: .utf8) }
@@ -683,7 +684,7 @@ final class CompanionMacBridge {
                 }
             } else {
                 markCommandExecuting(commandValue)
-                result = commandHandler(commandValue)
+                result = await commandHandler(commandValue)
                 result.status = statusProvider().refreshingLastSeen(at: result.completedAt)
                 markCommandCompleted(commandValue, result: result)
             }

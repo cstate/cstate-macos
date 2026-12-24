@@ -13,6 +13,8 @@ xcodegen generate --spec project.yml
 
 The script builds an ad-hoc signed universal direct-download app. An ad-hoc copy cannot read the account token in the Keychain: it starts signed out and forgets its sign-in when it quits. The Xcode cState scheme builds the sandboxed Mac target.
 
+Monitors on the Mac need the program that `../monitorbot/engine/build.sh mac` makes. `build.sh` puts it into the app and signs it. The Mac App Store version has no such program and hides these parts.
+
 ## Identity and pairing
 
 - App bundle: `com.uncascade.cstate.macos`.
@@ -44,7 +46,7 @@ The app has no in-app purchase or subscription. It is part of the hosted cState 
 
 ## Incidents
 
-Incidents has search, All/Active/Resolved/Archived tabs and native filters for severity, type, component and pinned entries, with newest/oldest sorting. Rows keep the title, reported date and written state together.
+Incidents has All/Active/Resolved/Archived tabs and a search over titles and affected parts. Rows keep the title, reported date and written state together, and a pin marks a pinned entry.
 
 The incident editor supports affected-component selection, severity and state, summary, pinning and maintenance dates. Its Markdown toolbar formats the selected text and supports undo; Write/Preview keeps the draft intact. Updates append to the existing history, while metadata-only saves leave the public body unchanged. Cancel/Escape protects changed drafts; **⌘Return** submits a valid draft on Mac.
 
@@ -75,7 +77,7 @@ The server's list of Security alerts for Inbox is not available yet. The Inbox r
 
 The main sidebar includes **AI** and **Devices**, with **This Mac** beneath Devices. These local sections work without adding a status page or MonitorBot connection.
 
-AI brings the existing local Agents, Sessions, Board, Skills and Automation tools into the main window. It uses the existing Codex/Hermes adapters and source permissions; it does not introduce a cloud AI service. A chat opens beside the board with its messages, a summary and a field to answer it. The direct-download version sends the answer through the `codex` or `claude` command on this Mac. The App Store version copies it and opens the chat. Board grouping and all filters remain available through native menus. The Board also shows the sessions of the Claude desktop app, grouped by its own sidebar sections. Those cards are read-only: cState cannot move them between sections, and **Open in Claude** opens the session in the Claude app.
+AI brings the existing local Agents, Sessions, Board, Skills and Automation tools into the main window. It uses the existing Codex/Hermes adapters and source permissions; it does not introduce a cloud AI service. A chat opens beside the board with its messages, a summary and a field to answer it. The direct-download version sends the answer through the `codex` or `claude` command on this Mac. The App Store version copies it and opens the chat. An iPhone sends its answers through the same commands (`CompanionOperatorRequestHandler`), except to a chat that the Claude app has open. Board grouping and all filters remain available through native menus. The Board also shows the sessions of the Claude desktop app, grouped by its own sidebar sections. Those cards are read-only: cState cannot move them between sections, and **Open in Claude** opens the session in the Claude app.
 
 This Mac shows live CPU and memory usage, local disk capacity/available space, battery and power source, estimated power when reported, temperature, fan RPMs and available sensors. About this Mac includes macOS, processor count, thermal state and uptime. It reuses the Sleep Switch-derived readers; device values refresh every five seconds while the app is active, and **⌘R** refreshes the selected workspace.
 

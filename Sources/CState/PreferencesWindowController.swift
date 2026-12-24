@@ -214,8 +214,8 @@ private struct PreferencesWindowView: View {
     private var appearanceTab: some View {
         Form {
             Section("Show cState in") {
-                Picker("Dock",selection:$dockMode){ForEach(CStateDockMode.allCases){Text($0.label).tag($0.rawValue)}}
-                    .onChange(of:dockMode){_ in CStateDock.apply()}.accessibilityLabel("Show cState in Dock")
+                CSPicker("Dock",selection:$dockMode,options:CStateDockMode.allCases.map{($0.rawValue,$0.label)})
+                    .onChange(of:dockMode){_ in CStateDock.apply()}
                 Toggle("Menu bar",isOn:binding(get:{viewModel.snapshot.showsMenuBarIcon},set:{.showsMenuBarIcon($0)})).accessibilityLabel("Show cState in menu bar")
             }
             Section {
@@ -230,12 +230,12 @@ private struct PreferencesWindowView: View {
             } footer: {Text("Shows the Skills pane: the skills of your team, of your server and of this Mac. When this is off, cState reads no skills folder and asks no server for skills.")}
             Section("Text and contrast") {
                 Toggle("Increase contrast",isOn:Binding(get:{increaseContrast},set:{increaseContrast=$0;CSContrast.apply()}))
-                Picker("Font",selection:$typeface){ForEach(CSTypeface.allCases){Text($0.label).tag($0.rawValue)}}
-                Picker("Text size",selection:Binding(get:{CSTextSize.clamp(interfaceTextSize)},set:{interfaceTextSize=$0})){ForEach(Array(CSTextSize.range),id:\.self){Text(CSTextSize.label($0)).tag($0)}}
+                CSPicker("Font",selection:$typeface,options:CSTypeface.allCases.map{($0.rawValue,$0.label)})
+                CSPicker("Text size",selection:Binding(get:{CSTextSize.clamp(interfaceTextSize)},set:{interfaceTextSize=$0}),options:CSTextSize.range.map{($0,CSTextSize.label($0))})
             }
             menuBarIconSections
         }
-        .formStyle(.grouped)
+        .csFormControls()
         .animation(reduceMotion ? nil : CSMac.ease(0.22), value: viewModel.snapshot.statusBarAppearance.iconKind)
     }
 
@@ -325,15 +325,10 @@ private struct PreferencesWindowView: View {
                     get: { viewModel.snapshot.keepDisplayAwake },
                     set: { .keepDisplayAwake($0) }
                 ))
-                Picker("Default duration", selection: binding(
+                CSPicker("Default duration", selection: binding(
                     get: { viewModel.snapshot.defaultDurationSeconds },
                     set: { .defaultDuration($0) }
-                )) {
-                    Text("Indefinitely").tag(0)
-                    ForEach(AwakeTimeText.presetSeconds, id: \.self) { seconds in
-                        Text(AwakeTimeText.duration(seconds: seconds)).tag(seconds)
-                    }
-                }
+                ), options: [(0, "Indefinitely")] + AwakeTimeText.presetSeconds.map { ($0, AwakeTimeText.duration(seconds: $0)) })
                 Toggle("Start the default session when cState opens", isOn: binding(
                     get: { viewModel.snapshot.activateOnLaunch },
                     set: { .activateOnLaunch($0) }
@@ -349,7 +344,7 @@ private struct PreferencesWindowView: View {
                     .foregroundStyle(CStatePalette.secondary)
             }
         }
-        .formStyle(.grouped)
+        .csFormControls()
     }
 
     private var automationTab: some View {
@@ -377,16 +372,10 @@ private struct PreferencesWindowView: View {
             }
 
             Section("Detection") {
-                Picker("Codex quiet-window", selection: binding(
+                CSPicker("Codex quiet-window", selection: binding(
                     get: { viewModel.snapshot.codexActiveWindowSeconds },
                     set: { .codexActiveWindowSeconds($0) }
-                )) {
-                    Text("1 minute").tag(60)
-                    Text("3 minutes (default)").tag(180)
-                    Text("5 minutes").tag(300)
-                    Text("10 minutes").tag(600)
-                    Text("15 minutes").tag(900)
-                }
+                ), options: [(60, "1 minute"), (180, "3 minutes (default)"), (300, "5 minutes"), (600, "10 minutes"), (900, "15 minutes")])
                 Text("A Codex task without a local session-log update for this long is treated as idle. Shorter windows clear stale tasks sooner; longer windows tolerate quiet network waits.")
                     .cStateFont(.caption)
                     .foregroundStyle(CStatePalette.secondary)
@@ -394,14 +383,14 @@ private struct PreferencesWindowView: View {
 
             AgentDetectionSection(read: viewModel.detection, scan: viewModel.scanAgents)
         }
-        .formStyle(.grouped)
+        .csFormControls()
     }
 
     private var safetyTab: some View {
         Form {
             if viewModel.snapshot.isDirectBuild {
                 Section("Lid-closed protection") {
-                    Stepper(
+                    CSStepper(
                         "Stop lid-closed mode at or below \(viewModel.snapshot.lidClosedMinimumBatteryPercent)% battery",
                         value: binding(
                             get: { viewModel.snapshot.lidClosedMinimumBatteryPercent },
@@ -439,32 +428,25 @@ private struct PreferencesWindowView: View {
                     Text(viewModel.snapshot.coolingDescription ?? "Cooling is unavailable in this build.")
                     if let target = viewModel.snapshot.aggressiveComfortTargetCelsius,
                        let launchBoost = viewModel.snapshot.aggressiveLaunchBoostDemand {
-                        Stepper(
+                        CSStepper(
                             "Comfort target \(Int(target.rounded()))°C",
                             value: binding(
-                                get: { target },
-                                set: { .aggressiveComfortTarget($0) }
+                                get: { Int(target.rounded()) },
+                                set: { .aggressiveComfortTarget(Double($0)) }
                             ),
                             in: 45...65,
                             step: 1
                         )
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text("Launch boost")
-                                Spacer()
-                                Text("\(Int((launchBoost * 100).rounded()))%")
-                                    .monospacedDigit()
-                                    .foregroundStyle(CStatePalette.secondary)
-                            }
-                            Slider(
-                                value: binding(
-                                    get: { launchBoost },
-                                    set: { .aggressiveLaunchBoost($0) }
-                                ),
-                                in: 0.70...1,
-                                step: 0.05
-                            )
-                        }
+                        CSMacSlider(
+                            title: "Launch boost",
+                            text: "\(Int((launchBoost * 100).rounded()))%",
+                            value: binding(
+                                get: { launchBoost },
+                                set: { .aggressiveLaunchBoost($0) }
+                            ),
+                            range: 0.70...1,
+                            step: 0.05
+                        )
                     }
                     Text("Aggressive gives every qualified fan a brief launch boost, then follows the hottest live temperature every three seconds with a cubic comfort curve. At the comfort target it eases down; 15°C above it it reaches full demand again. A rise in temperature always raises demand immediately. Maximum asks every qualified fan for full demand. cState restores macOS fan control when cooling ends, temperature feedback is unreliable, macOS reports critical thermal pressure, or a verified maximum profile stays at or above 80°C for 30 seconds.")
                         .cStateFont(.caption)
@@ -480,7 +462,7 @@ private struct PreferencesWindowView: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .csFormControls()
     }
 
     private var dataTab: some View {
@@ -517,7 +499,7 @@ private struct PreferencesWindowView: View {
                     get: { viewModel.snapshot.companionOperatorSharingEnabled },
                     set: { .companionOperatorSharingEnabled($0) }
                 ))
-                Text("Chat titles and open questions go through your private iCloud. The iPhone gets the messages of a chat when you open that chat.")
+                Text("Chat titles and open questions go through your private iCloud. The iPhone gets the messages of a chat when you open that chat. An answer from the iPhone runs with the settings of that chat.")
                     .cStateFont(.caption).foregroundStyle(CStatePalette.secondary)
             }
             Section("Agent status on iPhone") {
@@ -540,7 +522,7 @@ private struct PreferencesWindowView: View {
                     .foregroundStyle(CStatePalette.secondary)
             }
         }
-        .formStyle(.grouped)
+        .csFormControls()
     }
 
     private var triggerEnabledBinding: Binding<Bool> {

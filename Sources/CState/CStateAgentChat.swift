@@ -30,7 +30,7 @@ import SwiftUI
     @Published private(set) var startedAt: Date?
     /// What the person is typing. It stays when the chat closes, until cState quits.
     @Published var draft = ""
-    /// When the person last answered from here. The app's own record still shows the old question for a while.
+    /// When the last answer from here went out, once its turn is over. The app's own record still shows the old question for a while.
     @Published private(set) var answeredAt: Date?
     private var limit = 40
     private var file: URL?
@@ -39,6 +39,8 @@ import SwiftUI
     private let tail = ClaudeTranscript.Tail()
     private var process: Process?
     private var stopped = false
+    /// The message on its way came from the iPhone.
+    private var isRemote = false
 
     init(_ thread: CodexThreadMirror) { id = thread.id; self.thread = thread }
 
@@ -60,8 +62,9 @@ import SwiftUI
     var asked: String? { isAnswered ? nil : question?.title ?? thread.question?.text ?? thread.needsAction }
     /// The agent works on a turn now, from here or in its own app.
     var isLive: Bool { sending == .running || pending != nil || asked == nil && !isAnswered && thread.remoteWorkState() == .active }
-    /// The app wrote its record after the answer, so the record is right again.
-    var isAnswered: Bool { answeredAt.map { $0 > thread.updatedAt } ?? false }
+    /// An answer is on its way, or the app has not written its record since the last one. After that the record is right again.
+    func isAnswered(_ thread: CodexThreadMirror) -> Bool { sending != .no || answeredAt.map { $0 > thread.updatedAt } ?? false }
+    var isAnswered: Bool { isAnswered(thread) }
 
     func update(_ next: CodexThreadMirror) { if next != thread { thread = next } }
 
@@ -75,11 +78,13 @@ import SwiftUI
     func reload() async {
         let source = source, limit = limit, known = file, last = stamp, tail = tail
         let checks = Date().timeIntervalSince(checked) > 15, wantsFacts = Date().timeIntervalSince(factsAt) > 60
+        // During a turn from here the agent of cState has the chat open. That is no reason to stop.
+        let asksRoute = checks && sending == .no
         let next = await Task.detached(priority: .userInitiated) { () -> (page: AgentChatPage?, same: Bool, file: URL?, stamp: String?, route: AgentChatRoute?, facts: AgentChatFacts?) in
             let file = checks || known == nil ? source.transcript() : known
             let stamp = file.flatMap(AgentChatSource.stamp).map { "\($0) \(limit)" }
             let same = stamp != nil && stamp == last
-            return (same ? nil : source.read(limit: limit, transcript: file, tail: tail), same, file, stamp, checks ? source.route() : nil, wantsFacts ? source.facts() : nil)
+            return (same ? nil : source.read(limit: limit, transcript: file, tail: tail), same, file, stamp, asksRoute ? source.route() : nil, wantsFacts ? source.facts() : nil)
         }.value
         guard !Task.isCancelled else { return }
         file = next.file
@@ -105,11 +110,47 @@ import SwiftUI
     func send(open: @escaping () -> Void) async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, sending == .no else { return }
+        isRemote = false
+        await start(text, route: await nextRoute(), open: open)
+    }
+    /// The app can open the chat at any time, so this asks again right before a message goes out.
+    private func nextRoute() async -> AgentChatRoute {
         sending = .starting; problem = nil; note = nil; stopped = false
-        // The app can open the chat at any time, so this asks again right before it sends.
         let source = source
         let route = await Task.detached(priority: .userInitiated) { source.route() }.value
         self.route = route
+        return route
+    }
+
+    /// An answer from the iPhone. The person is not at this Mac, so nothing is copied and no app opens.
+    func answer(_ text: String) async throws {
+        guard sending == .no else { throw AgentChatFailure.message("\(thread.source.appName) still works on the last message. Send this one when it is done.") }
+        let route = await nextRoute()
+        if case .paste(let why) = route { sending = .no; throw AgentChatFailure.message(why) }
+        isRemote = true
+        await start(text, route: route) {}
+        // The command for Codex ends at once, and an agent that cannot start ends in a few seconds. Then the iPhone hears why.
+        for _ in 0..<(route == .queue ? 40 : 20) where sending != .no { try? await Task.sleep(nanoseconds: 200_000_000) }
+        if let problem { throw AgentChatFailure.message(problem) }
+    }
+    /// The newest messages for the iPhone, and how an answer gets to the agent.
+    func remoteContent() async -> CompanionOperatorContent {
+        await reload()
+        // The answer shows on the iPhone before the agent has written it into the chat.
+        var content = CompanionOperatorProjection.threadContent(thread, messages: readable ? messages + (pending.map { [$0] } ?? []) : nil)
+        content.isTruncated = content.isTruncated || hasEarlier
+        var answer = CompanionOperatorAnswer(isDirect: true, options: options, isWorking: isLive, problem: problem)
+        if case .paste(let why)? = route {
+            let source = source
+            answer.isDirect = false; answer.reason = why
+            answer.claudeSession = await Task.detached { source.claudeSession() }.value
+        }
+        content.answer = answer
+        return content
+    }
+
+    private func start(_ text: String, route: AgentChatRoute, open: @escaping () -> Void) async {
+        let source = source
         do {
             switch route {
             case .paste:
@@ -137,14 +178,15 @@ import SwiftUI
     private func show(_ text: String) {
         pending = CodexThreadMessage(id: "pending", role: .user, text: text, createdAt: Date())
         startedAt = pending?.createdAt
-        draft = ""
+        // What the person types on this Mac stays when the answer comes from the iPhone.
+        if !isRemote { draft = "" }
     }
     private func finish(_ result: AgentCommand.Result, text: String, sent: String?) {
         process = nil
         // A stopped turn is in the chat already. Its message must not come back as a draft.
-        if stopped { sending = .no; note = "Stopped."; answeredAt = Date(); Task { await reload(); pending = nil }; return }
+        if stopped { sending = .no; note = "Stopped."; answeredAt = startedAt; Task { await reload(); pending = nil }; return }
         if let problem = source.problem(status: result.status, output: result.output, errors: result.errors) { fail(problem, text: text); return }
-        sending = .no; note = sent; answeredAt = Date()
+        sending = .no; note = sent; answeredAt = startedAt
         Task { await reload(); if sent == nil { pending = nil } }
     }
     private func fail(_ text: String, text message: String) {
@@ -152,7 +194,7 @@ import SwiftUI
         Task {
             await reload()
             // The agent can fail after it took the message. Then the message is in the chat and does not come back.
-            if pending != nil { pending = nil; if draft.isEmpty { draft = message } }
+            if pending != nil { pending = nil; if draft.isEmpty, !isRemote { draft = message } }
         }
     }
 
@@ -187,8 +229,7 @@ import SwiftUI
         let chat = AgentChat(thread); chats[thread.id] = chat
         return chat
     }
-    /// The person answered from cState and the app has not written its record since.
-    func isAnswered(_ thread: CodexThreadMirror) -> Bool { chats[thread.id]?.answeredAt.map { $0 > thread.updatedAt } ?? false }
+    func isAnswered(_ thread: CodexThreadMirror) -> Bool { chats[thread.id]?.isAnswered(thread) ?? false }
 }
 
 extension View {

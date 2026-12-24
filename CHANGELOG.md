@@ -1,5 +1,42 @@
 # Changelog
 
+## Unreleased answers from the iPhone — 2026-12-24
+
+- An iPhone can answer an agent chat on this Mac. The answer runs with the settings of that chat, and what you type here stays. It works only while **Show agent questions in the iPhone Inbox** is on.
+- cState refuses an answer while the agent still works on the last one, or while the Claude app has the chat open. The iPhone shows the reason.
+- When an agent cannot start or stops at once, the reason shows and the question is open again. Before, the chat looked answered.
+- While cState works in a chat, **Open on Mac** from the iPhone waits for the reply, because two programs in one chat can lose messages.
+- Fixed: with very many chats, the state of the Mac was too large for cState Cloud and did not reach the iPhone. The oldest chats stay out now.
+- Fixed: the Overview said "Nothing needs attention" while the server did not answer. It says "Not known now".
+- Fixed: two monitors on one address with different ports had the same name. The name now has the port.
+- New drawings in **Add a monitor**: the browser window has clean corners, and the icons are no longer cut off.
+- A Mac or a server that you forget stays away. It does not come back with your account until you connect it again with a code.
+- Fixed: after a change of workspace or status page, the old page could show under the new name for a moment.
+- Fixed: a new monitor could show the job address of another monitor that appeared at the same moment, and give that one its backups.
+- The first start has one orange button on each page. The way around a step is a quiet button.
+
+## Unreleased other Macs in Devices — 2026-12-24
+
+- Fixed: a Mac that reaches this Mac through your cState account showed only Online or Last seen. It now shows Awake, its agent sessions and its battery, like a Mac from iCloud.
+- The battery of another Mac says Charging, Plugged in or Full, and when its charger is too weak.
+- A device that a teammate shares shows its system, and its temperature when it is warm.
+- An iPhone on the hotspot of another phone shows Wi-Fi · phone hotspot.
+
+## Unreleased monitors that run on your Mac — 2026-12-24
+
+- **Add a monitor** has three steps: what to watch, where it runs, who gets the alert. The first check runs at once.
+- A monitor can run on **this Mac**, without an account and without a server. **Keep watching when cState is closed** is on, so it goes on after you quit cState.
+- **Add a server** gives you one command. Paste it on a Linux server, and the server shows up here. It needs no domain and no open port.
+- **Backups.** Choose up to five other computers for a monitor. When the first one sleeps, is off or does not answer, the next one checks after about 45 seconds. It hands the results back later.
+- **Settings → Where monitors run** lists your computers, the devices with access and the way to each one. Your devices reach them directly, with encryption. An encrypted relay helps when a network blocks that.
+- Signed in to your account, a new iPhone or Mac shows up there. Press **Allow** once. No code is needed.
+- **Everyone in the workspace sees it** shares a Mac or a server with your team. Teammates see only the monitors of that workspace. Access ends when you stop sharing or a person leaves.
+- **Settings → Prompts → Keep my prompts in** chooses the place: automatic, your account, iCloud, one of your computers, or only this Mac. Without an account, your prompts sync through your own computers and iCloud.
+- **Notifications → Channels** has **Alerts from**: each computer has its own channels. **My iPhone and iPad** sends its alerts as a push.
+- The first start asks for a monitor first. A status page is a second, optional step.
+- The Mac App Store version cannot run monitors on the Mac and has no direct connections.
+- Fixed: the page of a monitor kept the checks from the first time you opened it. It now adds new checks while it is open.
+
 ## Unreleased AI usage and limits — 2026-12-24
 
 - **AI → Usage** is new. It shows each limit of Claude and Codex: how much is used, when it is new again, and if it lasts until then.

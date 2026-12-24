@@ -1,9 +1,9 @@
 import Foundation
 
 enum CompanionOperatorTests {
-    static func run() {
+    static func run() async {
         testPrivateProjectionAndContentBounds()
-        testNamedOperationsUseIndexedItemsAndSharing()
+        await testNamedOperationsUseIndexedItemsAndSharing()
     }
 
     private static func thread(now: Date = Date()) -> CodexThreadMirror {
@@ -32,38 +32,46 @@ enum CompanionOperatorTests {
         expect(huge.isTruncated, "bounded content discloses omitted text")
     }
 
-    private static func testNamedOperationsUseIndexedItemsAndSharing() {
+    @MainActor private static func testNamedOperationsUseIndexedItemsAndSharing() async {
         let suite = "CompanionOperatorTests." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         var refreshes = 0
         var opened: [String] = []
+        var answers: [String] = []
         let handler = CompanionOperatorRequestHandler(threads: { [thread()] }, defaults: defaults,
-            refresh: { refreshes += 1 }, open: { opened.append($0.id) })
+            refresh: { refreshes += 1 }, open: { opened.append($0.id) },
+            read: { CompanionOperatorProjection.threadContent($0) }, answer: { thread, text in answers.append(thread.id + ": " + text) })
         let threadID = CompanionOperatorProjection.key("thread", "local-thread-id")
         do {
-            expectThrows("content requests require sharing") { _ = try handler.handle(["operation": "readThread", "itemID": threadID]) }
-            expectThrows("opening a chat requires sharing") { _ = try handler.handle(["operation": "openInApp", "itemID": threadID]) }
-            _ = try handler.handle(["operation": "sharing", "enabled": "true"])
-            let content = try handler.handle(["operation": "readThread", "itemID": threadID])
+            await expectThrows("content requests require sharing") { _ = try await handler.handle(["operation": "readThread", "itemID": threadID]) }
+            await expectThrows("opening a chat requires sharing") { _ = try await handler.handle(["operation": "openInApp", "itemID": threadID]) }
+            _ = try await handler.handle(["operation": "sharing", "enabled": "true"])
+            let content = try await handler.handle(["operation": "readThread", "itemID": threadID])
             expect(content?.messages.first?.text == "Private message text", "reads the chat of the opaque key")
-            expectThrows("local identifiers do not open a chat") { _ = try handler.handle(["operation": "readThread", "itemID": "local-thread-id"]) }
-            _ = try handler.handle(["operation": "openInApp", "itemID": threadID])
+            await expectThrows("local identifiers do not open a chat") { _ = try await handler.handle(["operation": "readThread", "itemID": "local-thread-id"]) }
+            _ = try await handler.handle(["operation": "openInApp", "itemID": threadID])
             expect(opened == ["local-thread-id"], "a Codex chat opens on the Mac")
+            _ = try await handler.handle(["operation": "reply", "itemID": threadID, "text": "  Use the second one.\n"])
+            expect(answers == ["local-thread-id: Use the second one."], "an answer from the iPhone goes to the agent of the chat")
+            await expectThrows("an empty answer is refused") { _ = try await handler.handle(["operation": "reply", "itemID": threadID, "text": " \n "]) }
+            await expectThrows("a very long answer is refused") { _ = try await handler.handle(["operation": "reply", "itemID": threadID, "text": String(repeating: "a", count: CompanionOperatorAnswer.limit + 1)]) }
             for removed in ["workflow", "section", "readSkill", "favourite", "tags", "recordUse", "preferences"] {
-                expectThrows("\(removed) is no longer an iPhone action") { _ = try handler.handle(["operation": removed, "itemID": threadID, "enabled": "true"]) }
+                await expectThrows("\(removed) is no longer an iPhone action") { _ = try await handler.handle(["operation": removed, "itemID": threadID, "enabled": "true"]) }
             }
-            _ = try handler.handle(["operation": "refresh"])
+            _ = try await handler.handle(["operation": "refresh"])
             expect(refreshes == 1, "refresh uses the existing Mac ingestion path")
-            _ = try handler.handle(["operation": "sharing", "enabled": "false"])
-            expectThrows("revoking sharing immediately blocks further content reads") { _ = try handler.handle(["operation": "readThread", "itemID": threadID]) }
+            _ = try await handler.handle(["operation": "sharing", "enabled": "false"])
+            await expectThrows("revoking sharing immediately blocks further content reads") { _ = try await handler.handle(["operation": "readThread", "itemID": threadID]) }
+            await expectThrows("revoking sharing immediately blocks further answers") { _ = try await handler.handle(["operation": "reply", "itemID": threadID, "text": "Go on"]) }
+            expect(answers.count == 1, "a refused answer never reaches the agent")
         } catch { fatalError("Agent request fixture failed: \(error)") }
     }
 
     private static func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
         if !condition() { fatalError("Test failed: \(message)") }
     }
-    private static func expectThrows(_ message: String, _ action: () throws -> Void) {
-        do { try action(); fatalError("Test failed: \(message)") } catch { }
+    @MainActor private static func expectThrows(_ message: String, _ action: () async throws -> Void) async {
+        do { try await action(); fatalError("Test failed: \(message)") } catch { }
     }
 }
