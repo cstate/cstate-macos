@@ -234,7 +234,7 @@ struct CStateNetworkPage: View {
                         if let app = node.app { NetworkAppIcon(app: app) } else if isLeft { CSIcon("dots-three", .bold, size: 18).foregroundStyle(CSMac.icon).csWidth(20) }
                         if isLeft { words(node, .leading) }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading).frame(height: 42).contentShape(Rectangle())
+                    .frame(maxWidth: .infinity, alignment: .leading).csHeight(42).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .opacity(isLit && !lit.contains(index) ? 0.4 : 1)

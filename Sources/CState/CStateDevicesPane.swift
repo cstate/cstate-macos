@@ -28,6 +28,9 @@ struct CStateDevicesPane: View {
             if let id = devices.opened, let phone = devices.phones.first(where: { $0.id == id }) {
                 CStatePhoneDetail(phone: phone, devices: devices) { devices.opened = nil }.id(id)
                     .csPageBack(phone.name, to: "Devices") { devices.opened = nil }.csPageReopens { devices.opened = id }
+            } else if let id = devices.openedMac, let found = otherMac(id) {
+                CStateOtherMacPage(status: found.status, viaAccount: found.viaAccount, cloudMacs: model.cloudMacs) { devices.openedMac = nil }.id(id)
+                    .csPageBack(found.status.displayName, to: "Devices") { devices.openedMac = nil }.csPageReopens { devices.openedMac = id }
             } else {
                 list
             }
@@ -36,6 +39,13 @@ struct CStateDevicesPane: View {
         .csMacSeen { isSeen = $0 }
         .task(id: "\(cloud.signedIn) \(isSeen)") { if isSeen { await devices.poll(every: 30) } }
         .sheet(isPresented: $signingIn) { CSSignInSheet() }
+    }
+
+    /// The newest report of another Mac. A Mac on the account takes commands through it, as the iPhone does.
+    private func otherMac(_ id: String) -> (status: CompanionMacStatus, viaAccount: Bool)? {
+        if let linked = devices.macs.first(where: { $0.device_id == id }), let status = linked.companionStatus { return (status, true) }
+        if let status = model.cloudMacs?.macs.first(where: { $0.deviceID == id }) { return (status, false) }
+        return nil
     }
 
     private var otherMacs: [OtherMac] {
@@ -61,12 +71,14 @@ struct CStateDevicesPane: View {
             }
 
             if let store = model.cloudMacs {
-                CStateOtherMacs(linked: otherMacs, store: store)
+                CStateOtherMacs(linked: otherMacs, store: store, canOpen: { otherMac($0) != nil }) { CSMacNavigation.main.forget(); devices.openedMac = $0 }
             } else if !otherMacs.isEmpty {
                 CSMacSection("Other Macs")
                 CSMacRows(data: otherMacs) { mac in
-                    CSMacItem(title: mac.name, note: mac.note, noteTone: mac.tone) { CSIcon("laptop").foregroundStyle(CSMac.icon) } trail: { CStateMacWorkspaces(device: mac.id, name: mac.name) }
-                    .contentShape(Rectangle()).contextMenu { Button("Copy Name") { CSClipboard.copy(mac.name) } }
+                    Button { if otherMac(mac.id) != nil { CSMacNavigation.main.forget(); devices.openedMac = mac.id } } label: {
+                        CSMacItem(title: mac.name, note: mac.note, noteTone: mac.tone, chevron: otherMac(mac.id) != nil) { CSIcon("laptop").foregroundStyle(CSMac.icon) } trail: { CStateMacWorkspaces(device: mac.id, name: mac.name) }
+                    }.buttonStyle(CSMacRowStyle())
+                    .contextMenu { Button("Copy Name") { CSClipboard.copy(mac.name) } }
                 }
             }
 
@@ -125,7 +137,7 @@ struct CStateDevicesPane: View {
         VStack(alignment: .leading, spacing: 0) {
             CSMacSection("Alerts")
             CSMacGrid {
-                if !devices.phones.isEmpty { CSMacSwitchRow(title: "Low battery", note: "One notification when an iPhone or iPad is at 20% or less", icon: "bell", isOn: batteryAlerts) { setAlerts(!batteryAlerts, CStatePhoneWatch.enabledKey) } }
+                if !devices.phones.isEmpty || !devices.otherMacs.isEmpty { CSMacSwitchRow(title: "Low battery", note: "One notification when an iPhone, iPad or other Mac is at 20% or less", icon: "bell", isOn: batteryAlerts) { setAlerts(!batteryAlerts, CStatePhoneWatch.enabledKey) } }
                 if CStateChargerWatch.hasBattery { CSMacSwitchRow(title: "Weak charger", note: "When the battery of this Mac drains for 3 minutes while it is plugged in", icon: "plug", isOn: chargerAlerts) { setAlerts(!chargerAlerts, CStateChargerWatch.enabledKey) } }
                 if refusedAlert != nil {
                     CSMacItem(title: "Notifications are off for cState", note: "macOS must allow them first.") {
@@ -191,15 +203,19 @@ struct CStateDevicesPane: View {
             id = mac.deviceID
             name = mac.displayName
             tone = mac.isStale ? .grey : .green
-            var parts = [mac.isStale ? "Last seen " + CSFormat.ago(mac.lastSeen) : "Online"]
-            if !mac.isStale {
-                if let battery = mac.batteryPercent { parts.append("\(Int(battery.rounded()))%") }
-                if mac.activeSessionCount > 0 { parts.append(mac.activeSessionCount == 1 ? "1 agent session" : "\(mac.activeSessionCount) agent sessions") }
-            }
+            var parts = [mac.isStale ? "Last seen " + CSFormat.ago(mac.lastSeen) : mac.manualSession?.isActive == true || mac.isKeepingAwake ? "Awake" : "Online"]
+            if !mac.isStale, mac.activeSessionCount > 0 { parts.append(mac.activeSessionCount == 1 ? "1 agent session" : "\(mac.activeSessionCount) agent sessions") }
+            if let battery = mac.batteryText { parts.append(battery) }
+            if mac.chargerIsTooWeak == true { parts.append("Charger too weak") }
             note = parts.joined(separator: " · ")
         }
         private static let iso = ISO8601DateFormatter()
         init(_ mac: CSCloud.LinkedMac) {
+            // The account keeps the whole status the Mac sent. It reads like a status from iCloud.
+            if let text = mac.status?.data, let status = try? CompanionJSON.decoder.decode(CompanionMacStatus.self, from: Data(text.utf8)) {
+                self = Self(status)
+                return
+            }
             id = mac.device_id
             name = mac.name
             let date = mac.updated_at.flatMap { Self.iso.date(from: $0) }
@@ -219,6 +235,8 @@ struct CStateDevicesPane: View {
 private struct CStateOtherMacs: View {
     let linked: [CStateDevicesPane.OtherMac]
     @ObservedObject var store: CStateCloudMacs
+    let canOpen: (String) -> Bool
+    let open: (String) -> Void
     @State private var confirmsOld = false
 
     private var rows: [CStateDevicesPane.OtherMac] {
@@ -233,17 +251,20 @@ private struct CStateOtherMacs: View {
         VStack(alignment: .leading, spacing: 0) {
             if !rows.isEmpty || store.issue != nil { CSMacSection("Other Macs") }
             CSMacRows(data: rows) { mac in
-                CSMacItem(title: mac.name, note: mac.note, noteTone: mac.tone) {
-                    CSIcon("laptop").foregroundStyle(CSMac.icon)
-                } trail: {
-                    CStateMacWorkspaces(device: mac.id, name: mac.name)
-                    if let record = store.macs.first(where: { $0.deviceID == mac.id }) {
-                        Button { store.pendingRemoval = record } label: { CSIcon("trash", size: 16) }
-                            .buttonStyle(CSMacIconButtonStyle()).help("Remove from iCloud").accessibilityLabel("Remove \(mac.name) from iCloud")
+                Button { if canOpen(mac.id) { open(mac.id) } } label: {
+                    CSMacItem(title: mac.name, note: mac.note, noteTone: mac.tone, chevron: canOpen(mac.id)) {
+                        CSIcon("laptop").foregroundStyle(CSMac.icon)
+                    } trail: {
+                        CStateMacWorkspaces(device: mac.id, name: mac.name)
+                        if let record = store.macs.first(where: { $0.deviceID == mac.id }) {
+                            Button { store.pendingRemoval = record } label: { CSIcon("trash", size: 16) }
+                                .buttonStyle(CSMacIconButtonStyle()).help("Remove from iCloud").accessibilityLabel("Remove \(mac.name) from iCloud")
+                        }
                     }
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(CSMacRowStyle())
                 .contextMenu {
+                    if canOpen(mac.id) { Button("Open \(mac.name)") { open(mac.id) } }
                     Button("Copy Name") { CSClipboard.copy(mac.name) }
                     if let record = store.macs.first(where: { $0.deviceID == mac.id }) { Divider(); Button("Remove from iCloud…", role: .destructive) { store.pendingRemoval = record } }
                 }
@@ -424,7 +445,7 @@ private struct CStatePhoneSendSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Send to \(phone.name)").csFont(.title3, .bold)
             Text("A link opens when you tap the notification. Text has a Copy button.").csFont(.callout).foregroundStyle(CSColor.secondary)
-            TextEditor(text: $text).csFont(.body).frame(minHeight: 110).scrollContentBackground(.hidden).padding(6)
+            TextEditor(text: $text).csFont(.body).csHeight(110).scrollContentBackground(.hidden).padding(6)
                 .background(CSMac.fill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             HStack {
                 Text("\(text.count) of 2000").csFont(.callout).foregroundStyle(text.count > 2000 ? CSTone.red.text : CSColor.secondary)
@@ -442,6 +463,6 @@ private struct CStatePhoneSendSheet: View {
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.count > 2000)
             }
         }
-        .padding(20).frame(width: 440)
+        .padding(20).csWidth(440)
     }
 }

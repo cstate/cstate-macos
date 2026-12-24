@@ -1,7 +1,7 @@
 import Foundation
 import UserNotifications
 
-/// Reads the iPhones and iPads every 5 minutes, for the sidebar and for one notification when a battery gets low.
+/// Reads the iPhones, iPads and other Macs every 5 minutes, for the sidebar and for one notification when a battery gets low.
 @MainActor final class CStatePhoneWatch: ObservableObject {
     static let shared = CStatePhoneWatch()
     static let enabledKey = "phoneBatteryAlertsV1"
@@ -13,10 +13,15 @@ import UserNotifications
     /// `iCloud` is false in a build that may not open the iCloud container.
     func start(iCloud: Bool) {
         guard task == nil else { return }
+        CSDevicesModel.shared.thisDeviceID = CompanionMachineFingerprint.deviceID()
         if iCloud { CSDevicesModel.shared.iCloudPhones = { await CSPhoneICloud.load() } }
         task = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                if CSCloud.shared.signedIn || iCloud { await CSDevicesModel.shared.refresh(); self?.check(CSDevicesModel.shared.phones) }
+                if CSCloud.shared.signedIn || iCloud {
+                    await CSDevicesModel.shared.refresh()
+                    self?.check(CSDevicesModel.shared.phones)
+                    self?.check(CSDevicesModel.shared.otherMacs)
+                }
                 try? await Task.sleep(nanoseconds: 300_000_000_000)
             }
         }
@@ -45,6 +50,26 @@ import UserNotifications
             content.title = "\(phone.name) is at \(percent)%"
             content.body = "It is not charging. \(phone.updatedText)."
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "phone-battery-" + phone.id, content: content, trigger: nil))
+        }
+        if told != before { UserDefaults.standard.set(Array(told), forKey: Self.toldKey) }
+    }
+
+    /// Other Macs of the account: the same rule as for phones. An old report never counts as low.
+    private func check(_ macs: [CompanionMacStatus]) {
+        guard UserDefaults.standard.bool(forKey: Self.enabledKey) else { return }
+        let before = Set(UserDefaults.standard.stringArray(forKey: Self.toldKey) ?? [])
+        var told = before
+        for mac in macs {
+            guard let percent = mac.batteryPercent.map({ Int($0.rounded()) }) else { continue }
+            guard mac.batteryIsLow, !mac.isStale else {
+                if mac.isCharging || percent > 20 { told.remove(mac.deviceID) }
+                continue
+            }
+            guard told.insert(mac.deviceID).inserted else { continue }
+            let content = UNMutableNotificationContent()
+            content.title = "\(mac.displayName) is at \(percent)%"
+            content.body = mac.chargerIsTooWeak == true ? "Its charger is too weak." : "It is not charging."
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "mac-battery-" + mac.deviceID, content: content, trigger: nil))
         }
         if told != before { UserDefaults.standard.set(Array(told), forKey: Self.toldKey) }
     }

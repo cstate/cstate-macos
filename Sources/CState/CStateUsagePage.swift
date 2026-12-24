@@ -212,13 +212,13 @@ private struct UsageCredits: View {
     }
     private func editor(_ credit: CreditState) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            DatePicker("Last day", selection: $date, in: Date()..., displayedComponents: .date).datePickerStyle(.compact).csFont(.body)
+            CSDatePicker("Last day", selection: $date, from: Date(), showsTime: false)
             HStack(spacing: 8) {
                 if credit.expires != nil { Button("Remove") { center.setCreditsEnd(nil, agent: credit.agent); edits = nil }.csButton() }
                 Spacer(minLength: 0)
                 Button("Save") { center.setCreditsEnd(date, agent: credit.agent); edits = nil }.csButton(.primary).keyboardShortcut(.defaultAction)
             }
-        }.padding(16).frame(width: 280)
+        }.padding(16).csWidth(280)
     }
 }
 
@@ -536,7 +536,7 @@ private struct UsageWorkSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Planned work").csFont(.title2, .bold)
-            TextEditor(text: $work.text).csFont(.body).scrollContentBackground(.hidden).padding(8).frame(height: 110)
+            TextEditor(text: $work.text).csFont(.body).scrollContentBackground(.hidden).padding(8).csHeight(110)
                 .background(CSMac.fill, in: RoundedRectangle(cornerRadius: 9, style: .continuous)).accessibilityLabel("What the agent has to do")
             Text("The agent gets this text as its first message.").csFont(.callout).foregroundStyle(CSColor.secondary)
             CSMacControlRow(title: "Agent") { CSMacSegmented(options: UsageCenter.agents.map { ($0, AgentNames.name($0)) }, selection: $work.agent, label: "Agent") }
@@ -556,7 +556,7 @@ private struct UsageWorkSheet: View {
                     .disabled(work.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding(20).frame(width: 480)
+        .padding(20).csWidth(480)
     }
 }
 
