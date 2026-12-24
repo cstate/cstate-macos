@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased more battery readings — 2026-12-24
+
+- The battery row of an iPhone or iPad says what started the last check: a widget, a shortcut, cState Cloud, iOS or the open app.
+- Its page has a new part, **Battery readings**. It shows in which of the last 24 hours cState read the battery, and what is set up there for more.
+- **Send steps** sends the steps for a widget, the shortcut or Background App Refresh to the device as a notification.
+- **Devices** shows a card when a device has no cState widget. The iPhone or iPad needs this version of cState too.
+
+## Unreleased better battery estimate — 2026-12-24
+
+- The battery estimate of an iPhone or iPad now learns from **up to 30 days** of readings. Before, it used two days. Newer days count more.
+- It knows how much the device uses at each hour of the day, so a quiet night no longer counts like a busy evening.
+- A new iPhone starts with Apple's battery figure for its model. Its own readings take over in the first days.
+- The range after "between" now includes the steps of 5% in which iOS gives the battery to apps. After a week it comes from how far off the estimate really was.
+- The 30 days stay on the device. Its report carries only the result: 24 numbers, one for each hour.
+- The iPhone or iPad needs this version of cState too. Until then the Mac uses the last two days.
+
 ## Unreleased less power, processor and memory — 2026-12-23
 
 - cState does much less work in the background. It looks for agents, chats and skills only where something changed.

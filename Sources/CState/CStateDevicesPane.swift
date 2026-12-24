@@ -18,6 +18,7 @@ struct CStateDevicesPane: View {
     @State private var showsCode = false
     @AppStorage(CStatePhoneWatch.enabledKey) private var batteryAlerts = false
     @AppStorage(CStateChargerWatch.enabledKey) private var chargerAlerts = false
+    @AppStorage(CSReadingTip.hiddenKey) private var hidesTip = false
     /// The switch that macOS did not allow.
     @State private var refusedAlert: String?
     @State private var isSeen = false
@@ -100,6 +101,12 @@ struct CStateDevicesPane: View {
             } else if devices.phones.isEmpty {
                 empty
             } }
+            if !hidesTip, let phone = devices.needsWidget {
+                CSReadingTip(text: "A cState widget on \(phone.name) reads its battery while cState is closed there.", button: "Send the steps", icon: "paper-plane-tilt", busy: devices.busy.contains(phone.id)) {
+                    Task { if await devices.send(.widget, to: phone, from: MacName.current ?? "your Mac") { withAnimation(CSMotion.settle) { hidesTip = true } } }
+                } close: { withAnimation(CSMotion.settle) { hidesTip = true } }
+                .frame(maxWidth: 520, alignment: .leading).padding(.top, 14).transition(.opacity)
+            }
             if let note = devices.note { Text(note).csFont(.callout).foregroundStyle(CSColor.secondary).padding(.top, 12) }
             if !store.isSample, let team = store.place.team, team.entitled { CSTeamDevicesSection(team: team) }
             alerts.padding(.top, 14)
@@ -356,6 +363,7 @@ private struct CStatePhoneDetail: View {
                             CStateDeviceValue(title: "Power", icon: "plug", value: s.batteryState == "full" ? "Full, on the charger" : s.isCharging ? "Charging" : s.batteryState == "unplugged" ? "On battery" : "Unknown")
                             CStateDeviceValue(title: "Low Power Mode", icon: "lightning", value: s.lowPower ? "On" : "Off")
                         }
+                        MonitorBotSection(title: "Battery readings") { CSOtherReadings(phone: phone, from: from) }.padding(.top, 22)
                     } else {
                         CSMacNone("No report yet. Open cState on the \(phone.deviceWord).").padding(.top, 12)
                     }

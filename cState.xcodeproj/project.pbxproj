@@ -155,6 +155,7 @@
 		B529F54D24B574D2F28B8889 /* cState Widgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5BE718F9BA400FC32693C2C7 /* cState Widgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B603B88C0E02383662477D94 /* CoolingHelperMaintenance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19D9E9ABA43D6979A9BCD4B9 /* CoolingHelperMaintenance.swift */; };
 		B6EA19AC04516B6FFFFC33EA /* CSMacSecurity.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0E262F25A575BED34822928 /* CSMacSecurity.swift */; };
+		B795BE6BD081F7691D887BD0 /* CSReadings.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB8F3B2C1EE7AB8392869AFD /* CSReadings.swift */; };
 		B877362AB741A5CE1577D83B /* CSAlerts.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3A97C6E419D8048DD078E1 /* CSAlerts.swift */; };
 		B87E13F827D2EADD41AC08E8 /* CStateMenuSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8133B9E9C6DBA6E2310F644B /* CStateMenuSummary.swift */; };
 		B98BC3BFA2C06D20C750AE13 /* CSSecurityThreatPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBDA94B18600AFE2DAC809AB /* CSSecurityThreatPreview.swift */; };
@@ -199,6 +200,7 @@
 		EA27D00E5496234AAA9D0030 /* AtkinsonHyperlegibleNext-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B5089DCD8ACBACA8481BF3BD /* AtkinsonHyperlegibleNext-Regular.ttf */; };
 		EB108CAD3A87554223E393E6 /* AcariSans-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 0AAAC64BC6202AFF4B96A78A /* AcariSans-OFL.txt */; };
 		EC71ABAF9A1047641EF1BE78 /* CSPhonePhones.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B3E98FE51B7910A7CFA04B1 /* CSPhonePhones.swift */; };
+		EE131CE893109BE984BE9DDF /* CSBatteryEstimate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96C84B5E2392355EB4D72D26 /* CSBatteryEstimate.swift */; };
 		F099B7EFCB24BB6DD3E2BDBE /* CodexSessionTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 877C63FEBA0F58193F8C6EAB /* CodexSessionTracker.swift */; };
 		F1C6FB38AB5E7056A68704DC /* AcariSans-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 4D58A3AC4C70C24205241E8F /* AcariSans-Regular.ttf */; };
 		F26F24271DDB75023161B2D1 /* CoolingDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2D6B0F5ADCFCA45F4254B13 /* CoolingDiagnostics.swift */; };
@@ -379,6 +381,7 @@
 		951ABD31C23D21FD8C43373B /* CSPhoneScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSPhoneScreens.swift; sourceTree = "<group>"; };
 		952DDA4AD170E9B57BAF69AA /* CStateDock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CStateDock.swift; sourceTree = "<group>"; };
 		965F41CF228C4CB5BA6CC35E /* RemoteEnergyController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteEnergyController.swift; sourceTree = "<group>"; };
+		96C84B5E2392355EB4D72D26 /* CSBatteryEstimate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSBatteryEstimate.swift; sourceTree = "<group>"; };
 		98672AD42A2D7115232CE72B /* OperatorSkillIndexer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperatorSkillIndexer.swift; sourceTree = "<group>"; };
 		9AD1639AE3046607A4FD8432 /* CSPhoneICloud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSPhoneICloud.swift; sourceTree = "<group>"; };
 		A0EF6262F32C30E8735704E2 /* CStateLocalInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CStateLocalInbox.swift; sourceTree = "<group>"; };
@@ -391,6 +394,7 @@
 		A779E3C6EC6683BB1A14D9AC /* CSReviewMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSReviewMonitor.swift; sourceTree = "<group>"; };
 		A784DB63A044FA09DB0C2EA5 /* StorageAdvice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageAdvice.swift; sourceTree = "<group>"; };
 		AB344729CA14751F5821F9B3 /* AudioRestartController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioRestartController.swift; sourceTree = "<group>"; };
+		AB8F3B2C1EE7AB8392869AFD /* CSReadings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSReadings.swift; sourceTree = "<group>"; };
 		ABEED5D80AD4021104DDAAAC /* CoolingProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoolingProfile.swift; sourceTree = "<group>"; };
 		AC906306EA14EA3773108633 /* InsightsRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsRecorder.swift; sourceTree = "<group>"; };
 		AEFE8164E772E00A03A70757 /* AtkinsonHyperlegibleNext-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "AtkinsonHyperlegibleNext-Bold.ttf"; sourceTree = "<group>"; };
@@ -664,6 +668,7 @@
 				E018BC186513784EA800780D /* CSAppIcon.swift */,
 				1460F6FABBF7FB042E8174FD /* CSAppIconArt.swift */,
 				5F083B95FD2BD9FF9FB736B5 /* CSBattery.swift */,
+				96C84B5E2392355EB4D72D26 /* CSBatteryEstimate.swift */,
 				1876781AAA6885824719EB46 /* CSCloud.swift */,
 				BC85B65A6A0BC035FF8942FD /* CSContrast.swift */,
 				FD167B4956DC629EDE85E84A /* CSControls.swift */,
@@ -698,6 +703,7 @@
 				15972C919110A7166E37924D /* CSPhoneShell.swift */,
 				F9BC111844093880C94BC532 /* CSPhoneSkills.swift */,
 				4388E8B5D36463DF7C7A5633 /* CSPrompts.swift */,
+				AB8F3B2C1EE7AB8392869AFD /* CSReadings.swift */,
 				A779E3C6EC6683BB1A14D9AC /* CSReviewMonitor.swift */,
 				B9E98B8D2C713CA3C3619FB4 /* CSSecurity.swift */,
 				CF9770DE67EDBB30C1A7D39F /* CSSecurityPreview.swift */,
@@ -951,6 +957,7 @@
 				CA81CFDDEC483D2ADDEF3D88 /* CSAppIcon.swift in Sources */,
 				AE6C754F127714DE83E73003 /* CSAppIconArt.swift in Sources */,
 				0E283A0583167CC7A2D0858D /* CSBattery.swift in Sources */,
+				EE131CE893109BE984BE9DDF /* CSBatteryEstimate.swift in Sources */,
 				B41283B0A1D1E6FF5D6067E8 /* CSCloud.swift in Sources */,
 				3A2CC01AFFA248B97339EC83 /* CSContrast.swift in Sources */,
 				86FE15A459EECF3C88D6460A /* CSControls.swift in Sources */,
@@ -987,6 +994,7 @@
 				4DF1B2FCF8C6B5498638AFCF /* CSPhoneShell.swift in Sources */,
 				3F1C18186B30FAF17D55C893 /* CSPhoneSkills.swift in Sources */,
 				BF3FE549028F1A1313F18912 /* CSPrompts.swift in Sources */,
+				B795BE6BD081F7691D887BD0 /* CSReadings.swift in Sources */,
 				7830ACE135201A8C7DB0E573 /* CSReviewMonitor.swift in Sources */,
 				DCC0915C8B8B5EE33B163598 /* CSSecurity.swift in Sources */,
 				49488574917B0D8326582D22 /* CSSecurityPreview.swift in Sources */,
