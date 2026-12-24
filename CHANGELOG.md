@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased edit a message, honest posts and vendors — 2026-12-25
+
+- **AI chat:** edit an earlier message and go on from there, where the agent supports it.
+- **Storage:** the page does not cover its own rows any more, and the row for full disk access fits.
+- **A post** can say what works, what does not, what people can do now, when the next news comes and when the problem began.
+- **Monitors** can ask you before they post on the status page.
+- **Vendors:** your own check runs next to the status page of GitHub, Cloudflare, Claude and 24 others. One tap writes the post. Export the outages of a month.
+
+
 ## Unreleased new license — 2026-12-24
 
 - The source of cState for the Mac has the MPL-2.0 license in place of MIT. If you pass on a changed version, you share the files that you changed.
