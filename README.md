@@ -1,6 +1,6 @@
 # cState for macOS
 
-Private development fork of the current Sleep Switch working tree, including local source changes. The application is named **cState**. This is not an App Store release and does not replace the existing Sleep Switch installation.
+cState for the Mac is open source software under the [MIT License](LICENSE). It is alpha software: there is no release to download yet, so build it from source.
 
 ## Build
 

@@ -60,7 +60,7 @@ When you use the companion, the Mac publishes status (including CPU and memory u
 
 Live Activities can display your chosen Mac name, usage readings, session timer, and agent counts on the iPhone Lock Screen and Dynamic Island. They contain no prompts or chat content. Configuration is stored locally on the iPhone, and you can stop monitoring from Live Activity in the app.
 
-Sharing agent chats is off by default. If you turn it on in the Inbox on iPhone or in Settings on the Mac, chat titles, project and folder names, chat states and the text of open questions sync through private iCloud. Opening a chat requests bounded message excerpts from your Mac. Full filesystem paths and source identifiers are not included in this projection. You can disable sharing on either device; this stops further content requests and clears the companion’s in-memory content when it receives the updated state. Previously sent command records remain subject to the private database’s command retention period.
+Sharing agent chats is off by default. If you turn it on in the Inbox on iPhone or in Settings on the Mac, chat titles, project and folder names, chat states, the text of open questions and your answers go to your other devices. They can contain code and private text. They travel through your private iCloud, or through cState Cloud if you sync with a cState account. cState Cloud stores them encrypted and can technically read them. Opening a chat requests bounded message excerpts from your Mac. Full filesystem paths and source identifiers are not included in this projection. You can disable sharing on either device; this stops further content requests and clears the companion’s in-memory content when it receives the updated state. Previously sent command records are deleted after about one day on cState Cloud. In your private iCloud they remain subject to its command retention period.
 
 Files, text, and context you explicitly send between your devices also travel through your private iCloud database. These transfers are separate from the sharing of agent chats. Content you export, copy, or share using the system share sheet goes to the destination you choose.
 
@@ -90,6 +90,10 @@ The Mac app can send device problems to your own cState Monitor server. This is 
 
 An alert has the name of the device, an ID that keeps two devices with the same name apart, the problem and its value, such as 18% or 95 °C. It goes straight from this device to the server that you chose, not through cState Cloud. The server posts it to the chat channels and webhooks that you set up there, such as Slack or Discord. Their own privacy policies apply. When you turn the switch off, nothing more is sent.
 
+## Direct connections to your own computers
+
+Your devices can connect to your own Macs and servers without cState Cloud. The traffic is encrypted from one end to the other. If a direct path is not possible, a public relay of the iroh project (Number Zero, Inc.) passes the encrypted traffic on. The relay and its address lookup see IP addresses, device keys, times and amounts of data. They cannot read the content. Two devices that connect directly see each other's IP address. Monitors and their results stay on your computers. With a cState account, cState Cloud stores the name, the kind and the public key of each device that connects this way.
+
 ## Alerts from scripts and servers
 
 You can let your own scripts, servers and agents send alerts to your cState inbox. cState Cloud stores the title, text and link of an alert encrypted, and deletes the alert 30 days after its last update. cState can technically read this data. It uses the data only to deliver the alert to you and the members of the workspace it was sent to. Apple's push service carries the notification to your devices. An alert that you send to your own cState Monitor server without cState Cloud stays on that server and in this app. Do not put passwords in an alert.
@@ -104,8 +108,8 @@ cState does not knowingly collect information from anyone, including children.
 
 ## Changes to this policy
 
-If cState’s privacy practices change, this policy will be updated in the public repository and the revision date above will change.
+If cState’s privacy practices change, this file will be updated and the revision date above will change. The [Privacy Policy](https://cstate.app/privacy/) covers all of cState, with your rights and how long data is kept.
 
 ## Contact
 
-Privacy questions can be submitted through the [cState issue tracker](https://github.com/cstate/cstate-macos/issues).
+MB Uncascade, V. Nagevičiaus g. 3, LT-08237 Vilnius, Lithuania. Email [hello@uncascade.com](mailto:hello@uncascade.com).

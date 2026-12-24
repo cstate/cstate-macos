@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased your data — 2026-12-24
+
+- **Settings → Your data** is new. Without an account it works too, with the data of this Mac.
+- **Export** makes one file with your account, workspaces, prompts, settings, and the monitors of your own computers. You see what it holds before you save it.
+- Keys and tokens of your account are not in the file. Text that you wrote in a prompt is.
+- Owners and editors can also export one workspace.
+- **Import** adds prompts, skills and monitors from such a file. It first counts what is new, and you choose the parts and the place. It changes and deletes nothing, and the same file adds nothing twice.
+- Imported monitors start paused. Some need their sign-in details again, and the app names them.
+- **Delete account** says what goes and what stays, and offers an export first. Your prompts and monitors stay on your own devices.
+- **Privacy Policy** and **Terms of Service** are in **Your data** and in the sign-in.
+- Fixed: the invitation text said that a link works for 7 days. It works for 14 days.
+- The privacy file, the App Store privacy details and the texts in Settings name cState Cloud next to iCloud. Feedback opens the help page of cstate.app.
+- Fixed: Command 0 had two uses. It sets the text size back to normal, and the tenth page of the sidebar has no shortcut.
+
 ## Unreleased answers from the iPhone — 2026-12-24
 
 - An iPhone can answer an agent chat on this Mac. The answer runs with the settings of that chat, and what you type here stays. It works only while **Show agent questions in the iPhone Inbox** is on.

@@ -44,7 +44,7 @@ enum AppLinks {
     )
     static let reportFeedback = AppLink(
         title: "Report a Bug / Submit Feedback",
-        url: URL(string: "https://github.com/cstate/cstate-macos/issues")!,
+        url: URL(string: "https://cstate.app/help/")!,
         symbolName: "exclamationmark.bubble"
     )
     static let contactUncascade = AppLink(

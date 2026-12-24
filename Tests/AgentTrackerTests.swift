@@ -689,7 +689,7 @@ struct AgentTrackerTests {
         )
         expect(
             AppLinks.reportFeedback.url.absoluteString
-                == "https://github.com/cstate/cstate-macos/issues",
+                == "https://cstate.app/help/",
             "links to the public bug and feedback form"
         )
         expect(

@@ -483,7 +483,7 @@ private struct PreferencesWindowView: View {
                     get: { viewModel.snapshot.historyEnabled },
                     set: { .historyEnabled($0) }
                 ))
-                Text("History stays on this Mac. The iPhone companion receives only bounded, coarse summaries through your private iCloud database.")
+                Text("History stays on this Mac. The iPhone companion receives only bounded, coarse summaries through your private iCloud, or through cState Cloud if you sync with an account.")
                     .cStateFont(.caption)
                     .foregroundStyle(CStatePalette.secondary)
             }
@@ -499,7 +499,7 @@ private struct PreferencesWindowView: View {
                     get: { viewModel.snapshot.companionOperatorSharingEnabled },
                     set: { .companionOperatorSharingEnabled($0) }
                 ))
-                Text("Chat titles and open questions go through your private iCloud. The iPhone gets the messages of a chat when you open that chat. An answer from the iPhone runs with the settings of that chat.")
+                Text("Chat titles and open questions go through your private iCloud, or through cState Cloud if you sync with an account. The iPhone gets the messages of a chat when you open that chat. An answer from the iPhone runs with the settings of that chat.")
                     .cStateFont(.caption).foregroundStyle(CStatePalette.secondary)
             }
             Section("Agent status on iPhone") {
@@ -517,7 +517,7 @@ private struct PreferencesWindowView: View {
                     set: { .remoteWorkProjectNamesEnabled($0) }
                 ))
                 .disabled(!viewModel.snapshot.remoteWorkSharingEnabled)
-                Text("State, timing, and harness names go through your private iCloud database. Titles and project labels are separate choices. Prompts, message text, paths, commands, files, and logs stay on this Mac.")
+                Text("State, timing, and harness names go through your private iCloud, or through cState Cloud if you sync with an account. Titles and project labels are separate choices. Prompts, message text, paths, commands, files, and logs stay on this Mac.")
                     .cStateFont(.caption)
                     .foregroundStyle(CStatePalette.secondary)
             }
