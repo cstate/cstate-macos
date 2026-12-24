@@ -6,7 +6,7 @@
 
 ## Unreleased Security and status pages on this Mac — 2026-12-24
 
-- **Security works without a server.** Turn it on in the Security pane. This Mac checks your domains, your code folders and your servers over SSH, also while cState is closed. It needs Node.js 20 or later.
+- **Security works without a server.** Turn it on in the Security pane. This Mac checks your domains, your code folders and your servers over SSH, also while cState is closed. You install nothing for it.
 - **A git repository is a status page now.** Enter its address or choose its folder. You see its systems and posts, and each post becomes a commit that cState pushes with your git sign-in.
 - **Servers over SSH:** Security → Servers → Add server. It reads packages, open ports and settings every 15 minutes and changes nothing.
 - **The Inbox and notifications** show the alerts of this Mac: monitors and Security. Signed in to cState Cloud, a new monitor alerts your iPhone too.

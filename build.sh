@@ -73,32 +73,18 @@ else
   echo "Skipping the cstate command: run npm install in ../cstate-cli first."
 fi
 
-# The whole cState Monitor server. The app runs it on this Mac for Security and for status pages in a git repository
-# (Sources/CStateUI/CSDesk.swift), with the person's own Node. Only the direct build gets it, like the command above.
-server_dir="$script_dir/../monitorbot"
-server_app_dir="$app_dir/Contents/Resources/monitorbot"
-if [[ -f "$server_dir/bin/desk.mjs" && -d "$server_dir/node_modules/yaml" ]]; then
-  mkdir -p "$server_app_dir"
-  for part in api bin config imports integrations migrations monitoring monitors response security setup utils workers index.js client.js control.js package.json LICENSE; do
-    cp -R "$server_dir/$part" "$server_app_dir/"
-  done
-  rsync -a --exclude '/node_modules/.bin' --exclude '/node_modules/.package-lock.json' --exclude '/node_modules/@types' --exclude '*.map' --exclude '*.d.ts' --exclude '*.d.mts' --exclude '*.d.cts' \
-    "$server_dir/node_modules" "$server_app_dir/"
-  if [[ -n "$(find "$server_app_dir/node_modules" -type f \( -name '*.node' -o -name '*.dylib' \) -print -quit)" ]]; then
-    echo "A package of cState Monitor has a native file. Sign it here before you ship it."
-    exit 1
-  fi
-else
-  echo "Skipping Security and git status pages: run npm install in ../monitorbot first."
-fi
-
-# The program that runs monitors on this Mac and holds the direct connections. ../monitorbot/engine/build.sh makes it.
+# The program that runs monitors on this Mac and holds the direct connections. It also has MonitorBot in Rust, for Security
+# and for status pages in a git repository (Sources/CStateUI/CSDesk.swift). ../monitorbot/engine/build.sh makes it.
 # Only the direct build gets it: the App Store build cannot install a service.
 monitor_source="$script_dir/../monitorbot/engine/dist/cstate-monitor-macos"
 monitor_executable="$app_dir/Contents/Resources/cstate-monitor"
 if [[ -f "$monitor_source" ]]; then
   cp "$monitor_source" "$monitor_executable"
   chmod 755 "$monitor_executable"
+  if ! "$monitor_executable" bot help >/dev/null 2>&1; then
+    echo "../monitorbot/engine/dist/cstate-monitor-macos is from before MonitorBot in Rust. Run ./build.sh mac in ../monitorbot/engine first."
+    exit 1
+  fi
 else
   echo "Skipping the monitor: run ./build.sh mac in ../monitorbot/engine first. This app cannot run monitors on the Mac."
 fi
