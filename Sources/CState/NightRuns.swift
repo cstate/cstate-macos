@@ -63,7 +63,7 @@ struct NightReady: Decodable, Equatable { struct Row: Decodable, Equatable, Iden
             guard run.tell == "now", let news: (key: String, title: String, text: String) = run.state == "waiting" && run.alert_at != nil ? ("\(run.id):\(run.open.first?.id ?? "")", "A run waits for you", "It has a question. It waits for more than 10 minutes.")
                 : ["stopped", "looping"].contains(run.state) && run.ended_at != nil ? ("\(run.id):\(run.ended_at ?? "")", run.state == "looping" ? "A run goes in circles" : "A run stopped", run.reason ?? "") : nil else { continue }
             // A stop that the person made is no news.
-            if told.insert(news.key).inserted, run.reason != "You stopped it.", let at = NightRun.date(run.alert_at ?? run.ended_at), at.timeIntervalSinceNow > -12 * 3600 {
+            if told.insert(news.key).inserted, run.reason != "You stopped it.", let at = NightRun.date(run.state == "waiting" ? run.alert_at : run.ended_at), at.timeIntervalSinceNow > -12 * 3600 {
                 AgentNotices.shared.tell(AgentNotice(id: "night:" + run.id, kind: .night, title: news.title, message: news.text, date: Date()), always: true)
             }
         }
@@ -218,7 +218,7 @@ private struct NightRunSheet: View {
         starting = true
         Task {
             let title = task.split(separator: "\n").first.map { String($0.prefix(80)) } ?? "Run"
-            if await center.run(["start", task, "--title", title, "--tell", tells ? "now" : "morning", "--anyway", "--json"] + words) != nil { dismiss() }
+            if await center.run(["start", "--title=" + title, "--tell", tells ? "now" : "morning", "--anyway", "--json"] + words + ["--", task]) != nil { dismiss() }
             starting = false
         }
     }
@@ -244,7 +244,7 @@ private struct NightRunDetail: View {
                             Text(question.text).csFont(.body, .semibold).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                             HStack {
                                 TextField("Your answer", text: Binding(get: { answers[question.id] ?? "" }, set: { answers[question.id] = $0 })).textFieldStyle(.roundedBorder)
-                                Button("Answer") { act(["answer", run.id, question.id, answers[question.id] ?? ""]) }.csButton(.primary).disabled(working || (answers[question.id] ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
+                                Button("Answer") { act(["answer", "--", run.id, question.id, answers[question.id] ?? ""]) }.csButton(.primary).disabled(working || (answers[question.id] ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
                             }
                         }
                     }

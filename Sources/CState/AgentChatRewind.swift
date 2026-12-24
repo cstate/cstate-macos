@@ -41,7 +41,10 @@ extension AgentChatSource {
             guard let file = transcript(), let id = ClaudeChatRecord.read(thread.id)?.transcriptIDs.first, file.deletingPathExtension().lastPathComponent == id else { throw AgentChatFailure.message("cState did not find the file of this chat.") }
             guard let last = ClaudeTranscript.last(before: message, in: file) else { throw AgentChatFailure.message(Self.isFirst) }
             return ["--resume-session-at", last]
-        case .codex: try goBackInCodex(before: message); return []
+        case .codex:
+            // Codex takes the messages out at once. So everything that can stop the next turn is checked first.
+            _ = try folder(thread.cwd)
+            try goBackInCodex(before: message); return []
         case .openCode: try goBackInOpenCode(before: message, undoesFiles: undoesFiles); return []
         }
     }

@@ -254,8 +254,9 @@ import SwiftUI
                 pending = nil
                 if !isRemote, draft.isEmpty || turnRewind != nil {
                     // The old message is still there when the agent did not go back, so the person goes on with its change.
-                    if let old = turnRewind, entries.contains(where: { $0.id == old.message.id }) { rewind = old; aside = draft }
-                    draft = message
+                    if let old = turnRewind, entries.contains(where: { $0.id == old.message.id }) { rewind = old; aside = draft; draft = message }
+                    // The old message is gone, so the draft of the person and this message both stay.
+                    else { draft = draft.isEmpty ? message : message + "\n\n" + draft }
                 }
             }
         }
