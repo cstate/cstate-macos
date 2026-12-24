@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased new license — 2026-12-24
+
+- The source of cState for the Mac has the MPL-2.0 license in place of MIT. If you pass on a changed version, you share the files that you changed.
+
 ## Unreleased other Macs, wake, widgets and on call — 2026-12-24
 
 - **Other Macs** have their own page: heat, power, fans, battery, every command and the history. They show in the sidebar too, and in the Inbox when their battery is low.

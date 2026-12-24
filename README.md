@@ -1,6 +1,6 @@
 # cState for macOS
 
-cState for the Mac is open source software under the [MIT License](LICENSE). It is alpha software: there is no release to download yet, so build it from source.
+cState for the Mac is open source software under the [Mozilla Public License 2.0](LICENSE). If you pass on a changed version, you share the source of the files that you changed. You can combine them with your own code under another license. It is alpha software: there is no release to download yet, so build it from source.
 
 ## Build
 
@@ -28,7 +28,9 @@ The copied apps use separate identifiers from Sleep Switch. They do not migrate 
 
 This repository contains the native Mac app and its existing helpers. The `cstate/cstate` repository remains the independent public/private page generator. MonitorBot is the optional server backend; this fork retains the existing private-iCloud transport and now includes a separate optional MonitorBot client.
 
-See `PROVENANCE.json` for source revision and included working-tree file hashes. Original source and copyright notices remain in `LICENSE` and `THIRD_PARTY_NOTICES.md`.
+See `PROVENANCE.json` for source revision and included working-tree file hashes. The notices of others are in `THIRD_PARTY_NOTICES.md`.
+
+This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 ## Monitoring in cState
 
