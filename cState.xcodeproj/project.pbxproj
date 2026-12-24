@@ -169,6 +169,7 @@
 		9B6530F4F94BF101DA447FA3 /* CStateDeviceReadouts.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6428F4396538B038C057BB0 /* CStateDeviceReadouts.swift */; };
 		9F9B17969FC22092EF4F188F /* CSDataFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85D3797104229E2940164AF3 /* CSDataFile.swift */; };
 		A17C967308A80FAD3032F728 /* CStateAgentLauncher.swift in Sources */ = {isa = PBXBuildFile; fileRef = D75D045EBFE9A3EFFD7439B2 /* CStateAgentLauncher.swift */; };
+		A4F8D7BE72DF526A19BF3863 /* CSDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D0699E7C8E663C931AA8B13 /* CSDesk.swift */; };
 		A505FF77A0B682BEF08D4395 /* CSDeviceWidgetData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57E52207A87B48AF0DFEC401 /* CSDeviceWidgetData.swift */; };
 		A74302DC6151FDCDFA7E8C54 /* SSHPostQuantumHotfix.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8129B7504A261FA0D757C650 /* SSHPostQuantumHotfix.swift */; };
 		A93B65C29A84E115659FB6E0 /* CodexThreadMirrorAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D1D5333D7E475D126211C4E /* CodexThreadMirrorAdapter.swift */; };
@@ -447,6 +448,7 @@
 		892FB0D9A5CB5A357462D1B8 /* CompanionLiveActivityModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionLiveActivityModels.swift; sourceTree = "<group>"; };
 		8B3E98FE51B7910A7CFA04B1 /* CSPhonePhones.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSPhonePhones.swift; sourceTree = "<group>"; };
 		8C7CEDF92BA26BF33496CC38 /* UsageForecast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageForecast.swift; sourceTree = "<group>"; };
+		8D0699E7C8E663C931AA8B13 /* CSDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSDesk.swift; sourceTree = "<group>"; };
 		8DC837A39030F9127C50A105 /* PowerHelperClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PowerHelperClient.swift; sourceTree = "<group>"; };
 		8F5591A13E2396FE7CB7D96C /* CStateMacWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CStateMacWidgets.swift; sourceTree = "<group>"; };
 		92677A032DA710FCAF47CBB8 /* CSPasskeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSPasskeys.swift; sourceTree = "<group>"; };
@@ -786,6 +788,7 @@
 				FD167B4956DC629EDE85E84A /* CSControls.swift */,
 				85D3797104229E2940164AF3 /* CSDataFile.swift */,
 				B977583BDED920D3E00A0A1F /* CSDataWork.swift */,
+				8D0699E7C8E663C931AA8B13 /* CSDesk.swift */,
 				7A3EC34A14666E3CA535617A /* CSDevices.swift */,
 				57E52207A87B48AF0DFEC401 /* CSDeviceWidgetData.swift */,
 				BA120854FF18FD86C75882A5 /* CSIntents.swift */,
@@ -1106,6 +1109,7 @@
 				86FE15A459EECF3C88D6460A /* CSControls.swift in Sources */,
 				9F9B17969FC22092EF4F188F /* CSDataFile.swift in Sources */,
 				F1D005C3434397454FE3AC93 /* CSDataWork.swift in Sources */,
+				A4F8D7BE72DF526A19BF3863 /* CSDesk.swift in Sources */,
 				B76949C46D118313893EAD5F /* CSDeviceWidgetData.swift in Sources */,
 				06379EA3CC3444C84FA5B0A4 /* CSDevices.swift in Sources */,
 				C6072B8586CC0DD76BDF7E2D /* CSHotKey.swift in Sources */,

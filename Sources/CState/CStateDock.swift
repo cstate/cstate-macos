@@ -33,7 +33,8 @@ enum CStateDockMode: String, CaseIterable, Identifiable {
 
     static func apply(closing: NSWindow? = nil) {
         let mode = CStateDockMode.current
-        let open = NSApp.windows.contains { $0 !== closing && $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) && $0.level == .normal }
+        // A window in the Dock counts too. Without the Dock icon nobody could get it back.
+        let open = NSApp.windows.contains { $0 !== closing && ($0.isVisible || $0.isMiniaturized) && $0.styleMask.contains(.titled) && !($0 is NSPanel) && $0.level == .normal }
         let policy: NSApplication.ActivationPolicy = mode == .always || (mode == .whileOpen && open) ? .regular : .accessory
         guard NSApp.activationPolicy() != policy, NSApp.activationPolicy() != .prohibited else { return }
         NSApp.setActivationPolicy(policy)

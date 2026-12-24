@@ -351,6 +351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         monitoringObservation=monitoringModel.objectWillChange.sink { [weak self] _ in self?.setNeedsMenuUpdate() }
         // Security: the count of open critical and high findings joins the attention items. The pane and the menu share one overview.
+        CSDesk.shared.resume()
         CSMacSecurityBrief.shared.follow(monitoringModel)
         securityObservation=CSMacSecurityBrief.shared.objectWillChange.sink { [weak self] _ in self?.setNeedsMenuUpdate() }
 #if APP_STORE
@@ -474,6 +475,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        CSDesk.shared.endChildren()
         expiryTimer?.invalidate()
         agentIdleGraceTimer?.invalidate()
         queuedAgentFinishTimer?.invalidate()
@@ -943,7 +945,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         networkMenu.addItem(routeItem("Incidents & updates…",.destination(monitoringModel.selected?.mode == .staticPage ? .records:.incidents),symbol:"exclamationmark.circle"))
         if let connection=monitoringModel.selected {
-            let item=menuCommand(connection.mode == .staticPage ? "Open status page":"Open dashboard",#selector(openConnectionFromMenu),symbol:"arrow.up.right.square")
+            let item=menuCommand(connection.mode == .staticPage || CSDesk.shared.page(connection.id.uuidString) != nil ? "Open status page":"Open dashboard",#selector(openConnectionFromMenu),symbol:"arrow.up.right.square")
             networkMenu.addItem(item)
         }
         networkMenu.addItem(routeItem("Add Status Page…",.connect,symbol:"plus"))
@@ -984,6 +986,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func showAIFromMenu(){navigateFromMenu(.destination(.ai))}
     @objc private func openConnectionFromMenu(){
         guard let connection=monitoringModel.selected else{return}
+        if let page=CSDesk.shared.page(connection.id.uuidString) {
+            if let site=page.site {NSWorkspace.shared.open(site)} else if let folder=page.folder {NSWorkspace.shared.open(URL(fileURLWithPath:folder))}
+            return
+        }
         NSWorkspace.shared.open(connection.mode == .staticPage ? connection.baseURL:connection.baseURL.appendingPathComponent("dashboard"))
     }
 

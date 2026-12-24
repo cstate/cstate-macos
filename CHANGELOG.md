@@ -4,6 +4,16 @@
 
 - The source of cState for the Mac has the MPL-2.0 license in place of MIT. If you pass on a changed version, you share the files that you changed.
 
+## Unreleased Security and status pages on this Mac — 2026-12-24
+
+- **Security works without a server.** Turn it on in the Security pane. This Mac checks your domains, your code folders and your servers over SSH, also while cState is closed. It needs Node.js 20 or later.
+- **A git repository is a status page now.** Enter its address or choose its folder. You see its systems and posts, and each post becomes a commit that cState pushes with your git sign-in.
+- **Servers over SSH:** Security → Servers → Add server. It reads packages, open ports and settings every 15 minutes and changes nothing.
+- **The Inbox and notifications** show the alerts of this Mac: monitors and Security. Signed in to cState Cloud, a new monitor alerts your iPhone too.
+- You can post an incident only when a status page is there. The form lists the systems of that page.
+- The last step of a new monitor offers Security. **Add another** has its icon.
+- A minimized window no longer looks like a closed one.
+
 ## Unreleased other Macs, wake, widgets and on call — 2026-12-24
 
 - **Other Macs** have their own page: heat, power, fans, battery, every command and the history. They show in the sidebar too, and in the Inbox when their battery is low.

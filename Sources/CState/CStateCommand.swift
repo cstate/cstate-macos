@@ -15,7 +15,9 @@ import SwiftUI
         struct Repo: Decodable, Equatable { let name: String; let deliver: String }
         let configured: Bool
         let file: String
+        var url: String? = nil
         var running: Bool? = nil
+        var servers: [String]? = nil
         var agents: [Agent]? = nil
         var repos: [Repo]? = nil
         var isAtWork: Bool { running == true }
@@ -97,13 +99,14 @@ import SwiftUI
     /// True when the open connection is a Monitor server and its token may add a runner.
     var canSetUp: Bool {
         guard let bot = CSCloud.shared.bot else { return false }
+        if bot.securityIsHere { return CSDesk.shared.security != nil }
         return bot.selected?.mode == .monitorbot && (CSMacSecurityBrief.shared.scopes.contains("admin") || bot.permits("admin"))
     }
 
     /// Adds this Mac to Monitor, writes the runner file with the chosen repositories, and keeps the runner at work.
     func setUp(repositories: [URL]) async {
         await work("Setting up the runner") {
-            guard let bot = CSCloud.shared.bot, let address = bot.selected?.baseURL.absoluteString, let client = await bot.client else { throw Failure(errorDescription: "Connect a Monitor server first.") }
+            guard let bot = CSCloud.shared.bot, let address = bot.securityAddress, let client = await bot.securityClient else { throw Failure(errorDescription: "Turn on Security first.") }
             let made = try await client.addRunner(String((Host.current().localizedName ?? "Mac").prefix(60)))
             // The token goes through a pipe, so no other program can read it from the list of processes.
             do { _ = try await self.call(["runner", "init", "--url", address, "--token-stdin"], input: made.token) }
@@ -113,6 +116,23 @@ import SwiftUI
             _ = try await self.call(["runner", "service", "install"])
             if !missed.isEmpty { throw Failure(errorDescription: "This Mac is a runner now. Not added: " + missed.joined(separator: " ")) }
         }
+    }
+    /// Looks at a server over SSH now, and every 15 minutes from then on. Returns the reason when that does not work.
+    func watch(server name: String, ssh: String) async -> String? {
+        if runner == nil { await check() }
+        guard case .ready = node else { return "This needs Node.js 20 or later. Get it from nodejs.org." }
+        guard let address = CSCloud.shared.bot?.securityAddress else { return "Turn on Security first." }
+        if runner?.configured != true { await setUp(repositories: []); if let problem { return problem } }
+        func plain(_ text: String?) -> String { (text ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
+        guard plain(runner?.url) == plain(address) else { return "The runner of this Mac works for \(plain(runner?.url)). Change \(Self.short(runner?.file ?? "")) to use it here." }
+        await work("Looking at \(name)") { _ = try await self.call(["runner", "add-server", name, ssh]) }
+        guard problem == nil else { return problem }
+        // A service that was just installed needs a few seconds before its process is there.
+        for _ in 0..<8 where runner?.isAtWork != true { try? await Task.sleep(for: .seconds(1)); await readRunner() }
+        if runner?.isAtWork != true { await start() }
+        // The first report shows in the list a moment later.
+        for _ in 0..<15 { if let list = try? await CSCloud.shared.bot?.securityClient?.workServers(), list.contains(where: { $0.name == name }) { break }; try? await Task.sleep(for: .seconds(1)) }
+        return problem
     }
     func add(repositories: [URL]) async {
         await work("Adding") { for folder in repositories { _ = try await self.call(["runner", "add", folder.path]) } }
@@ -208,7 +228,7 @@ struct CStateRunnerSection: View {
                         else { Button { Task { await command.start() } } label: { Text("Start") }.csButton() }
                     }
                 } else {
-                    item("No runner on this Mac", command.canSetUp ? "It starts agents and updates here when Monitor asks for them" : "Connect a Monitor server as an admin first", icon: "robot") {
+                    item("No runner on this Mac", command.canSetUp ? "It starts agents and updates here when Monitor asks for them" : "Turn on Security first", icon: "robot") {
                         Button { choose { await command.setUp(repositories: $0) } } label: { Text("Set up…") }.csButton().disabled(!command.canSetUp || command.runner == nil)
                     }
                 }
