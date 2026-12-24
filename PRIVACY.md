@@ -112,4 +112,4 @@ If cState’s privacy practices change, this file will be updated and the revisi
 
 ## Contact
 
-MB Uncascade, V. Nagevičiaus g. 3, LT-08237 Vilnius, Lithuania. Email [hello@uncascade.com](mailto:hello@uncascade.com).
+MB Uncascade, V. Nagevičiaus g. 3, LT-08237 Vilnius, Lithuania. Email [hello@cstate.app](mailto:hello@cstate.app).
