@@ -155,7 +155,12 @@ import SwiftUI
 
     struct Failure: LocalizedError { let errorDescription: String? }
 
-    private func call(_ arguments: [String], input: String = "") async throws -> String {
+    /// Runs `cstate` for another part of the app. It looks for Node first, when nobody did that yet.
+    func cli(_ arguments: [String], okCodes: Set<Int32> = [0]) async throws -> String {
+        if node == .unknown { await check() }
+        return try await call(arguments, okCodes: okCodes)
+    }
+    private func call(_ arguments: [String], input: String = "", okCodes: Set<Int32> = [0]) async throws -> String {
         guard case .ready(let node) = node, let entry else { throw Failure(errorDescription: "The cstate command needs Node.js 20 or later.") }
         var environment = ProcessInfo.processInfo.environment
         if !path.isEmpty { environment["PATH"] = path }
@@ -174,7 +179,7 @@ import SwiftUI
                 DispatchQueue.global().async(group: group) { errors = wrong.fileHandleForReading.readDataToEndOfFile() }
                 let answer = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
                 group.wait(); process.waitUntilExit()
-                if process.terminationStatus == 0 { done.resume(returning: answer); return }
+                if okCodes.contains(process.terminationStatus) { done.resume(returning: answer); return }
                 let last = String(decoding: errors, as: UTF8.self).split(separator: "\n").last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
                 done.resume(throwing: Failure(errorDescription: last.map { $0.hasPrefix("Error: ") ? String($0.dropFirst(7)) : String($0) } ?? "cstate \(arguments.prefix(2).joined(separator: " ")) did not work."))
             }

@@ -76,6 +76,9 @@ struct UsageSnapshot: Equatable {
     func start(codex: @escaping () -> URL?) {
         guard !isStarted else { return }
         isStarted = true; startedAt = Date(); codexFolder = codex
+        #if !APP_STORE
+        NightCenter.shared.start()
+        #endif
         if let data = UserDefaults.standard.data(forKey: Self.limitsKey), let saved = try? JSONDecoder().decode([String: SavedReading].self, from: data) { readings = saved.mapValues(\.reading) }
         open()
     }

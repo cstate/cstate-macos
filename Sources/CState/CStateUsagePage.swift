@@ -22,6 +22,9 @@ struct AIUsage: View {
                     if !center.snapshot.events.isEmpty { UsageAhead(events: center.snapshot.events) }
                     if !center.snapshot.advice.isEmpty { UsageAdviceList(center: center, viewModel: viewModel) }
                     UsageWhere(center: center, viewModel: viewModel)
+                    #if !APP_STORE
+                    if CStateCommand.shared.isBundled { NightRunsSection(projects: center.snapshot.month.projects.map(\.id).filter { $0.hasPrefix("/") }.prefix(20).map { $0 }) }
+                    #endif
                     UsagePlanned(center: center)
                     if let check = center.snapshot.check { UsagePlanCheck(check: check) }
                     UsageKeeping(center: center)

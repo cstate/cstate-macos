@@ -7,7 +7,7 @@ import UserNotifications
 /// One message. It holds counts, names of limits and the name of the Mac. A chat title is in it only when it stays on this Mac.
 struct AgentNotice: Codable, Equatable, Identifiable {
     enum Kind: String, Codable, CaseIterable, Identifiable {
-        case finished, waiting, limitClose, limitNew, leftover, runaway, credits, report
+        case finished, waiting, limitClose, limitNew, leftover, runaway, credits, night, report
         var id: String { rawValue }
 
         /// The switch in AI, Automation.
@@ -20,6 +20,7 @@ struct AgentNotice: Codable, Equatable, Identifiable {
             case .leftover: "Quota is left over"
             case .runaway: "A chat uses far more than usual"
             case .credits: "Credits end soon"
+            case .night: "A run for the night"
             case .report: "Monday report"
             }
         }
@@ -32,6 +33,7 @@ struct AgentNotice: Codable, Equatable, Identifiable {
             case .leftover: "More than 30% left, and a day or less to use it"
             case .runaway: "Five times its normal amount in 10 minutes"
             case .credits: "A week before they run out or expire"
+            case .night: "When it waits or stops, and once in the morning"
             case .report: "Last week in one Inbox row"
             }
         }
@@ -44,6 +46,7 @@ struct AgentNotice: Codable, Equatable, Identifiable {
             case .leftover: "hourglass-medium"
             case .runaway: "lightning"
             case .credits: "coins"
+            case .night: "moon"
             case .report: "calendar-blank"
             }
         }
@@ -124,7 +127,7 @@ struct AgentNotice: Codable, Equatable, Identifiable {
     private func push(_ notice: AgentNotice) async {
         do {
             if CSCloud.shared.signedIn {
-                let level = notice.kind == .finished || notice.kind == .runaway ? "time-sensitive" : "normal"
+                let level = notice.kind == .finished || notice.kind == .runaway || notice.kind == .night ? "time-sensitive" : "normal"
                 try await CSCloud.shared.raw("me/alerts", method: "POST", body: ["title": notice.title, "message": notice.message, "level": level, "key": notice.id, "source": Self.source], token: CSKeychain.read())
             } else if let sendThroughICloud { try await sendThroughICloud(notice) } else { return }
             phoneProblem = nil
