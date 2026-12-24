@@ -237,3 +237,25 @@ struct CStateRunnerSection: View {
     }
 }
 #endif
+
+#if !APP_STORE
+/// Looks if this Mac does work for Monitor: the server, a worker, or the runner that Monitor gives work to.
+final class MonitorProcessWatch {
+    private let processes = AgentProcessWatch()
+    /// Nil when macOS gives no list.
+    func isRunning() -> Bool? { processes.counts(1, excluding: getpid()) { Self.matches($0) ? 0 : nil }.map { $0[0] > 0 } }
+
+    /// `line` is the process number and the command. Only a JavaScript program counts, so an editor with one of these files open does not.
+    static func matches(_ line: String) -> Bool {
+        let words = line.split(separator: " ").dropFirst().map { $0.lowercased() }
+        guard let program = words.first?.split(separator: "/").last, ["node", "bun", "deno"].contains(String(program)) else { return false }
+        for (index, word) in words.enumerated().dropFirst() {
+            let next = index + 1 < words.count ? words[index + 1] : ""
+            if word.hasSuffix("/monitorbot/index.js") || word.hasSuffix("/monitorbot/worker.js") { return true }
+            if word.hasSuffix("monitorbot.mjs") || word.hasSuffix("/monitorbot") { return ["start", "worker"].contains(next) }
+            if word.hasSuffix("cstate.js") || word.hasSuffix("/cstate") { return next == "runner" && index + 2 < words.count && words[index + 2] == "start" }
+        }
+        return false
+    }
+}
+#endif

@@ -27,6 +27,7 @@ struct OperatorMachineSnapshot: Equatable {
     let activeFanRPM: Int?
     let lidSafetyMessage: String
     let manualSessionEndsAt: Date?
+    var awake = AwakeStatus()
 }
 
 struct OperatorAutomationSnapshot: Equatable {
@@ -43,6 +44,7 @@ struct OperatorAutomationSnapshot: Equatable {
 struct OperatorActionHandlers {
     let connectCodex: () -> Void
     let toggleManualAwake: () -> Void
+    let chooseAwake: (AwakeChoice) -> Void
     let sleepDisplay: () -> Void
     let toggleAgentAwake: () -> Void
     let toggleWakeWhenFinished: () -> Void

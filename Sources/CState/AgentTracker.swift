@@ -75,7 +75,7 @@ private final class AgentMatchCache {
 #if !APP_STORE
 /// The processes of this Mac and the agent that each one belongs to. The list comes from the kernel in one call.
 /// The command of a process is read when the process is new, so a scan does not start `ps` and read every command again.
-private final class AgentProcessWatch {
+final class AgentProcessWatch {
     private struct Known { let start: Int64, name: (UInt64, UInt64); var reads: Int; var match: Int? }
     private let lock = NSLock()
     private var known: [pid_t: Known] = [:]

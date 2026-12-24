@@ -93,3 +93,33 @@ struct CSMacTray<Words: View, Actions: View>: View {
         .background(alignment: .bottom) { LinearGradient(colors: [CSMac.page.opacity(0), CSMac.page], startPoint: .top, endPoint: .center) }
     }
 }
+
+/// Keep this Mac awake: for a time, until the person turns it off, or by itself while something works.
+struct CStateAwakeRow: View {
+    let title: String
+    let awake: AwakeStatus
+    let hasBattery: Bool
+    let choose: (AwakeChoice) -> Void
+    var body: some View {
+        CSMacControlRow(title: title, note: awake.note) {
+            CSMacMenuButton(title: awake.title, icon: awake.isAwake ? "sun" : "moon") { items }.accessibilityLabel("\(title): \(awake.title)")
+        }
+    }
+    private var items: [NSMenuItem] {
+        func item(_ title: String, on: Bool = false, _ choice: AwakeChoice) -> NSMenuItem {
+            let item = CSMenuItem(title) { choose(choice) }
+            item.state = on ? .on : .off
+            return item
+        }
+        var list = [item("Off", on: awake.session == nil && awake.chosen.isEmpty, .off)]
+        if awake.session != nil && !awake.chosen.isEmpty { list.append(item("End now", .endNow)) }
+        let presets = AwakeTimeText.presetSeconds, seconds = awake.session?.durationSeconds
+        list += [.separator(), CSMenuItem.header("For a time")]
+        list += presets.map { item(AwakeTimeText.duration(seconds: $0).lowercased(), on: seconds == $0, .lasting($0)) }
+        list.append(item("Custom…", on: seconds.map { !presets.contains($0) } ?? false, .custom))
+        list.append(item("Until I turn it off", on: awake.session != nil && seconds == nil, .lasting(nil)))
+        list += [.separator(), CSMenuItem.header("Automatically")]
+        list += AwakeReason.offered(hasBattery: hasBattery).map { item($0.title, on: awake.chosen.contains($0), .reason($0, !awake.chosen.contains($0))) }
+        return list
+    }
+}

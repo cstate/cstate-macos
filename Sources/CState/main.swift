@@ -271,6 +271,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var detectedAgents: [DetectedAgent] = []
     private var agentItems: [NSMenuItem] = []
     private var awakeModeItems: [NSMenuItem] = []
+    private var awakeReasonItems: [NSMenuItem] = []
+    /// The last scan found the Monitor server, a worker or the runner on this Mac.
+    private var monitorRuns = false
+#if !APP_STORE
+    private let monitorWatch = MonitorProcessWatch()
+#endif
     private var wakeDisplayWhenAgentsFinish = false
     private var queuedAgentFinishAction: CompanionRemoteAction?
     private var queuedAgentFinishTimer: Timer?
@@ -668,6 +674,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         macMenu.addItem(.separator())
         macMenu.addItem(automaticAgentAwakeItem)
+        for reason in AwakeReason.offered(hasBattery: recentPowerReading.batteryPercent != nil) where reason != .agents {
+            let item = menuCommand(reason == .monitor ? "Keep Awake While Monitor Runs Here" : "Keep Awake While Plugged In", #selector(toggleAwakeReason(_:)), symbol: reason == .monitor ? "waveform.path.ecg" : "powerplug")
+            item.representedObject = reason.rawValue
+            awakeReasonItems.append(item)
+            macMenu.addItem(item)
+        }
         macMenu.addItem(sleepUntilAgentsFinishItem)
         macMenu.addItem(sleepMacWhenAgentsFinishItem)
         #if !APP_STORE
@@ -1235,6 +1247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         reconcileAndUpdatePresentation()
         requestAgentScan()
+        checkMonitorRuns()
         requestOperatorRefresh()
         refreshMonitoring()
     }
@@ -1260,6 +1273,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
         }
+    }
+
+    /// Looks only when the person chose to stay awake for Monitor.
+    private func checkMonitorRuns() {
+#if !APP_STORE
+        guard UserDefaults.standard.bool(forKey: AwakeReason.monitor.key) else { return }
+        let watch = monitorWatch
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            // Without an answer from macOS the last one stays.
+            guard let runs = watch.isRunning() else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, runs != self.monitorRuns else { return }
+                self.monitorRuns = runs
+                self.reconcileAndUpdatePresentation()
+                self.sharedOperatorViewModel?.reloadAfterBackgroundRefresh()
+            }
+        }
+#endif
     }
 
     private func requestAgentScan() {
@@ -1616,7 +1647,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 wakeDisplayWhenAgentsFinish = false
                 clearQueuedAgentFinishAction()
                 displaySleepOverride = false
-                UserDefaults.standard.set(false, forKey: automaticAgentAwakeKey)
+                AwakeReason.allCases.forEach { UserDefaults.standard.set(false, forKey: $0.key) }
                 _ = reconcilePowerAssertion(forceRestart: true)
                 reconcileAndUpdatePresentation()
             }
@@ -1743,6 +1774,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         UserDefaults.standard.bool(forKey: automaticAgentAwakeKey)
     }
 
+    private var chosenAwakeReasons: Set<AwakeReason> {
+        Set(AwakeReason.offered(hasBattery: recentPowerReading.batteryPercent != nil).filter { UserDefaults.standard.bool(forKey: $0.key) })
+    }
+
+    /// The automatic reasons that hold at this moment, without the agents. Those have a cooldown of their own.
+    private var otherAwakeReasons: Set<AwakeReason> {
+        chosenAwakeReasons.filter { $0 == .monitor ? monitorRuns : $0 == .power ? [.ac, .ups].contains(recentPowerReading.source) : false }
+    }
+
+    private var awakeStatus: AwakeStatus {
+        AwakeStatus(session: manualAwakeSession, chosen: chosenAwakeReasons,
+                    active: automaticAgentAwakeEnabled && !detectedAgents.isEmpty ? otherAwakeReasons.union([.agents]) : otherAwakeReasons,
+                    isAwake: powerAssertions.isActive || lidClosedSleep.isActive)
+    }
+
+    /// One pass over the menu asks many times, so one reading stands for a second.
+    private var recentPowerReading: EnergyReading {
+        let now = Date()
+        if let old = lidPowerReading, (0..<1).contains(now.timeIntervalSince(old.recordedAt)) { return old }
+        let reading = IOKitPowerTelemetryProvider().read(at: now, watts: false)
+        lidPowerReading = reading
+        return reading
+    }
+
+    private func chooseAwake(_ choice: AwakeChoice) {
+        switch choice {
+        case .off:
+            AwakeReason.allCases.forEach { UserDefaults.standard.set(false, forKey: $0.key) }
+            clearAgentIdleGrace()
+            stopKeepingAwake()
+            reconcileAndUpdatePresentation()
+        case .endNow: stopKeepingAwake()
+        case .lasting(let seconds): startKeepingAwake(durationSeconds: seconds)
+        case .custom: startCustomDuration()
+        case .reason(.agents, let isOn): if isOn != automaticAgentAwakeEnabled { toggleAutomaticAgentAwake() }
+        case .reason(let reason, let isOn): setAwakeReason(reason, isOn)
+        }
+    }
+
+    private func setAwakeReason(_ reason: AwakeReason, _ isOn: Bool) {
+        UserDefaults.standard.set(isOn, forKey: reason.key)
+#if !APP_STORE
+        if isOn { coolingThermalAbortSuppressesAwake = false }
+#endif
+        if let error = reconcilePowerAssertion() {
+            UserDefaults.standard.set(!isOn, forKey: reason.key)
+            _ = reconcilePowerAssertion()
+            presentAssertionError(error)
+        }
+        if isOn, reason == .monitor { checkMonitorRuns() }
+        reconcileAndUpdatePresentation()
+    }
+
+    @objc private func toggleAwakeReason(_ sender: NSMenuItem) {
+        guard let reason = (sender.representedObject as? String).flatMap(AwakeReason.init) else { return }
+        setAwakeReason(reason, !UserDefaults.standard.bool(forKey: reason.key))
+        sharedOperatorViewModel?.reloadAfterBackgroundRefresh()
+    }
+
     private var selectedAwakeMode: KeepAwakeMode {
         guard AppDistribution.supportsLidClosedAwake else {
             return .preventSleep
@@ -1759,11 +1849,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 #if APP_STORE
         return .allowed
 #else
-        // One pass over the menu asks many times, so one reading stands for a second.
-        let now = Date(), reading: EnergyReading
-        if let old = lidPowerReading, (0..<1).contains(now.timeIntervalSince(old.recordedAt)) { reading = old }
-        else { reading = IOKitPowerTelemetryProvider().read(at: now, watts: false); lidPowerReading = reading }
-        return lidClosedSafetyConfiguration.decision(for: reading)
+        return lidClosedSafetyConfiguration.decision(for: recentPowerReading)
 #endif
     }
 
@@ -1830,7 +1916,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             automaticAgentAwakeEnabled: automaticAgentAwakeEnabled,
             wakeWhenAgentsFinishArmed: wakeDisplayWhenAgentsFinish,
             detectedAgents: detectedAgents,
-            agentIdleGraceActive: agentIdleGraceActive
+            agentIdleGraceActive: agentIdleGraceActive,
+            otherReasonActive: !otherAwakeReasons.isEmpty
         )
     }
 
@@ -1877,6 +1964,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func agentIdleGraceExpired() {
         guard automaticAgentAwakeEnabled,
               manualAwakeSession == nil,
+              otherAwakeReasons.isEmpty,
               detectedAgents.isEmpty else {
             clearAgentIdleGrace()
             reconcileAndUpdatePresentation()
@@ -2088,6 +2176,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             )
         }
 
+        if powerAssertions.isActive, !otherAwakeReasons.isEmpty {
+            let reason = otherAwakeReasons.contains(.monitor) ? "Monitor runs here" : "Plugged in"
+            return (
+                "cup.and.saucer.fill",
+                "cState keeping this Mac awake. \(reason).",
+                "Awake · \(reason) · \(effectiveAwakeMode.stateTitle) · Click for controls",
+                "Awake · \(reason) · \(effectiveAwakeMode.stateTitle)",
+                .manualSession
+            )
+        }
+
         if agentAwakeRequested {
             return (
                 "exclamationmark.triangle",
@@ -2256,6 +2355,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard menuIsOpen else { return }
         let defaults = UserDefaults.standard
         automaticAgentAwakeItem.state = automaticAgentAwakeEnabled ? .on : .off
+        for item in awakeReasonItems { item.state = (item.representedObject as? String).flatMap(AwakeReason.init).map { defaults.bool(forKey: $0.key) } == true ? .on : .off }
         keepDisplayAwakeItem.state = shouldKeepDisplayAwake ? .on : .off
         activateOnLaunchItem.state = defaults.bool(forKey: activateOnLaunchKey) ? .on : .off
         saveHistoryItem.state = insightsRecorder.historyEnabled ? .on : .off
@@ -2606,6 +2706,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 actions: OperatorActionHandlers(
                     connectCodex: { [weak self] in self?.connectCodex() },
                     toggleManualAwake: { [weak self] in self?.toggleKeepAwake() },
+                    chooseAwake: { [weak self] in self?.chooseAwake($0) },
                     sleepDisplay: { [weak self] in self?.sleepDisplayNow() },
                     toggleAgentAwake: { [weak self] in self?.toggleAutomaticAgentAwake() },
                     toggleWakeWhenFinished: { [weak self] in
@@ -2712,7 +2813,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 fanCount: cooling?.fans.count ?? 0,
                 activeFanRPM: cooling?.fans.map(\.actualRPM).max().map { Int($0.rounded()) },
                 lidSafetyMessage: lidClosedSafetyDecision.message ?? "Lid-closed mode is ready",
-                manualSessionEndsAt: manualAwakeSession?.endDate
+                manualSessionEndsAt: manualAwakeSession?.endDate,
+                awake: awakeStatus
             )
     }
 

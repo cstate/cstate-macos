@@ -24,15 +24,92 @@ struct AwakeSession: Equatable {
     }
 }
 
+/// Work that keeps this Mac awake by itself, for as long as it lasts. The person picks which ones count.
+enum AwakeReason: String, CaseIterable, Identifiable {
+    case agents, monitor, power
+
+    var id: String { rawValue }
+    /// Where the choice is kept.
+    var key: String {
+        switch self {
+        case .agents: "automaticAgentAwake"
+        case .monitor: "automaticMonitorAwake"
+        case .power: "automaticPowerAwake"
+        }
+    }
+    var title: String {
+        switch self {
+#if APP_STORE
+        case .agents: "While Codex works"
+#else
+        case .agents: "While AI agents work"
+#endif
+        case .monitor: "While Monitor runs on this Mac"
+        case .power: "While plugged in"
+        }
+    }
+    /// The App Store build cannot see which programs run. A Mac without a battery is always plugged in.
+    static func offered(hasBattery: Bool) -> [AwakeReason] {
+        allCases.filter { reason in
+#if APP_STORE
+            if reason == .monitor { return false }
+#endif
+            return reason != .power || hasBattery
+        }
+    }
+}
+
+/// A pick in the Keep this Mac awake menu.
+enum AwakeChoice: Equatable {
+    /// The Mac sleeps as usual, also when agents or Monitor work.
+    case off
+    /// Ends the session that the person started. The automatic choices stay.
+    case endNow
+    /// Seconds, or nil until the person turns it off.
+    case lasting(Int?)
+    case custom
+    case reason(AwakeReason, Bool)
+}
+
+/// What the Keep this Mac awake row shows.
+struct AwakeStatus: Equatable {
+    var session: AwakeSession? = nil
+    var chosen: Set<AwakeReason> = []
+    var active: Set<AwakeReason> = []
+    var isAwake = false
+
+    var title: String {
+        if let session { return session.endDate.map { "Until \($0.formatted(date: .omitted, time: .shortened))" } ?? "On" }
+        return chosen.isEmpty ? "Off" : "Automatic"
+    }
+    var note: String {
+        if let session { return session.durationSeconds == nil ? "Awake until you turn it off" : chosen.isEmpty ? "Then it sleeps as usual" : "Then the automatic choices decide" }
+        if chosen.isEmpty { return "Sleeps as usual" }
+        let now = AwakeReason.allCases.filter(active.contains)
+        if !now.isEmpty { return "Awake now: " + now.map { Self.words($0).now }.joined(separator: ", ") }
+        if isAwake { return "Awake for a few more minutes" }
+        return "Stays awake " + AwakeReason.allCases.filter(chosen.contains).map { Self.words($0).later }.joined(separator: " or ")
+    }
+    private static func words(_ reason: AwakeReason) -> (now: String, later: String) {
+        switch reason {
+        case .agents: ("agents work", "when agents work")
+        case .monitor: ("Monitor runs here", "when Monitor runs here")
+        case .power: ("plugged in", "when plugged in")
+        }
+    }
+}
+
 enum AwakePolicy {
     static func shouldKeepAwake(
         manualSession: AwakeSession?,
         automaticAgentAwakeEnabled: Bool,
         wakeWhenAgentsFinishArmed: Bool,
         detectedAgents: [DetectedAgent],
-        agentIdleGraceActive: Bool = false
+        agentIdleGraceActive: Bool = false,
+        otherReasonActive: Bool = false
     ) -> Bool {
         manualSession != nil
+            || otherReasonActive
             || (automaticAgentAwakeEnabled && !detectedAgents.isEmpty)
             || (automaticAgentAwakeEnabled && agentIdleGraceActive)
             || wakeWhenAgentsFinishArmed

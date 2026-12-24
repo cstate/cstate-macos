@@ -219,13 +219,13 @@ struct CStateMacControls: View {
     @ViewBuilder private func row(_ control: CSPanelLayout.Control) -> some View {
         switch control {
         case .keepAwake:
-            CSMacSwitchRow(title: control.title, note: awakeNote, isOn: machine.isKeepingAwake) { viewModel.perform(viewModel.actions.toggleManualAwake) }
+            CStateAwakeRow(title: control.title, awake: machine.awake, hasBattery: machine.batteryPercent != nil) { choice in viewModel.perform { viewModel.actions.chooseAwake(choice) } }
         case .lid:
             CSMacSwitchRow(title: control.title, note: machine.lidSafetyMessage ?? "Applies while this Mac is kept awake", isOn: machine.awakeModeRaw == "lidClosed") {
                 viewModel.perform { viewModel.actions.setAwakeMode(machine.awakeModeRaw == "lidClosed" ? "preventSleep" : "lidClosed") }
             }
         case .displayAwake:
-            CSMacSwitchRow(title: control.title, note: "Applies while this Mac is kept awake", isOn: machine.keepDisplayAwakePreference) { viewModel.perform(viewModel.actions.toggleKeepDisplayAwake) }
+            CSMacSwitchRow(title: control.title, note: "Not used for the automatic choices", isOn: machine.keepDisplayAwakePreference) { viewModel.perform(viewModel.actions.toggleKeepDisplayAwake) }
         case .sleepDisplay:
             CSMacControlRow(title: control.title, note: "The screen turns off. This Mac keeps running.") {
                 Button { viewModel.perform(viewModel.actions.sleepDisplay) } label: { CSLabel("Blackout", icon: "moon") }.csButton().accessibilityLabel("Blackout display")
@@ -243,10 +243,6 @@ struct CStateMacControls: View {
         }
     }
 
-    private var awakeNote: String? {
-        if let end = machine.manualSessionEndsAt { return "Until \(end.formatted(date: .omitted, time: .shortened))" }
-        return machine.isKeepingAwake ? "Awake now" : "Stops sleep until you turn it off"
-    }
     private static func cooling(_ profile: String?) -> String {
         switch profile { case "aggressive": "Aggressive"; case "maximum": "Maximum"; case nil, "systemControl": "System"; default: profile?.capitalized ?? "System" }
     }

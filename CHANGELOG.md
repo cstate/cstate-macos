@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased keep awake choices and a faster Skills page — 2026-12-24
+
+- **Keep this Mac awake** is a menu now. Choose a time, **Until I turn it off**, or an automatic choice.
+- The automatic choices are **While AI agents work**, **While Monitor runs on this Mac** and **While plugged in**. You can pick more than one.
+- The row says why the Mac is awake now. The menu bar has the same automatic choices.
+- **Skills** opens at once, also with hundreds of skills. Before, the window could stop for two to three seconds.
+
 ## Unreleased more battery readings — 2026-12-24
 
 - The battery row of an iPhone or iPad says what started the last check: a widget, a shortcut, cState Cloud, iOS or the open app.
