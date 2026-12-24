@@ -1,6 +1,6 @@
 # cState Privacy Policy
 
-**Last updated: December 23, 2026**
+**Last updated: December 24, 2026**
 
 cState does not sell data. It collects no personal data unless you sign in to a cState account. The optional companion uses the user's private iCloud database for status, history, remote commands, and content the user chooses to share between their devices.
 
@@ -35,6 +35,16 @@ The Threats tab of Security shows if FileVault, the firewall, macOS updates and 
 You can turn off the network and storage readings. Right-click the **Network** or **Storage** tile, or open **Settings → Data**. cState then stops reading and drops what it has in memory.
 
 This disk information is displayed locally and is not added to iCloud companion summaries. It is not sent to MonitorBot either, unless you turn on **Send problems to Monitor**. An alert about a full disk then has the free and total space. The app's privacy manifest declares disk-space display as its purpose.
+
+## AI usage
+
+The **Usage** page counts what your AI agents use. Counting is on by default. You can turn it off and delete the numbers on that page.
+
+- cState reads the logs of Claude Code and Codex on this Mac. It keeps the number of tokens for each hour, with the chat, model, skill, MCP server and folder of the project. It keeps no prompts, answers or file contents. The titles of chats are read when the page shows them.
+- The direct-download version starts your own `claude` and `codex` commands to read your limits, plan and credits. These commands ask their provider under your account. cState never reads your sign-in to Claude or Codex. The Mac App Store version starts no commands and shows only the limits that the Codex logs hold.
+- The numbers, the date you add for credits and the work you plan stay on this Mac. When planned work starts, its text goes to the agent that you chose.
+- When you use the companion, the status of the Mac also has your limits, credits, next resets and the cost of today and of 7 days. It has the names of projects only if you share agent chats with project names. With a cState account, this status passes through cState Cloud. Your teammates never see it.
+- Messages such as **All agents finished** are off until you turn them on. With **iPhone** on, the title and text of a message go to your iPhone through cState Cloud, or through your private iCloud without an account. They can name a chat.
 
 ## Data collection and tracking
 

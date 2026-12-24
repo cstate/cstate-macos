@@ -80,6 +80,12 @@ struct CStateLocalInbox: View {
                 Button { removing = file } label: { CSIcon("trash", size: 15) }
                     .buttonStyle(CSMacIconButtonStyle()).foregroundStyle(CSTone.red.text).help("Remove \(file.filename)").accessibilityLabel("Remove \(file.filename)")
             }
+        case .notice(let notice):
+            InboxRow(item: item, title: notice.title, note: item.note, model: model) {
+                CSIcon(notice.kind.icon, size: 20)
+            } open: {
+                model.setRead(item); model.open(notice)
+            } action: { EmptyView() }
         }
     }
 }
@@ -106,6 +112,10 @@ struct InboxMenu: View {
             Divider()
             Button("Copy Name") { CSClipboard.copy(file.filename) }
             ShareLink("Share…", item: file.fileURL)
+        case .notice(let notice):
+            Button("Open") { model.setRead(item); model.open(notice) }
+            Divider()
+            Button("Copy Text") { CSClipboard.copy(notice.title + "\n" + notice.message) }
         }
         Divider()
         Button(item.isUnread ? "Mark as Read" : "Mark as Unread") { model.setRead(item, item.isUnread) }

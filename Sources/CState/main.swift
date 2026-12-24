@@ -323,6 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             newIncident:#selector(newIncidentFromMenu),newMonitor:#selector(addMonitorFromMenu)
         )
         CSMacCommands.shared.show = { [weak self] in self?.showMonitorBot() }
+        CSLocations.shared.follow(monitoringModel)
         // A change to the prompts, from the window or from the account server, rebuilds the menu bar list.
         NotificationCenter.default.addObserver(forName:CSPromptStore.changed,object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated{self?.setNeedsMenuUpdate(prompts:true)}}
         // Siri and Shortcuts ask for a place; the window must be open to show it.
@@ -343,6 +344,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         StorageModel.shared.openPage={[weak self] in self?.showStorage()}
         NetworkModel.shared.openPage={[weak self] in self?.showNetwork()}
         NetworkModel.shared.appStarted()
+        startUsage()
         CStateFloatingPanel.shared.start(menu:menu,model:{[unowned self] in self.localWorkspaceModel}){[weak self] pane in
             self?.showMonitorBot()
             DispatchQueue.main.async{NotificationCenter.default.post(name:CSMacCommands.go,object:pane.rawValue)}
@@ -1267,11 +1269,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.operatorRefreshInFlight = false
                 self?.lastOperatorRefreshAt = result.refreshedAt
                 self?.lastOperatorRefreshResult = result
+                UsageCenter.shared.chatsChanged(result.boardThreads)
                 self?.sharedOperatorViewModel?.reloadAfterBackgroundRefresh()
                 if self?.companionBridgeEnabled == true {
                     self?.companionBridge.publishStatusChange()
                 }
             }
+        }
+    }
+
+    /// Token counts, limits and the messages about agents.
+    private func startUsage() {
+        #if APP_STORE
+        let access = codexDirectoryAccess
+        UsageCenter.shared.start(codex: { access.rootDirectory })
+        #else
+        UsageCenter.shared.start(codex: { ClaudeTranscriptFiles.home.appendingPathComponent(".codex", isDirectory: true) })
+        #endif
+        if companionBridgeEnabled {
+            AgentNotices.shared.sendThroughICloud = { notice in
+                guard UserDefaults.standard.object(forKey: CompanionMacBridge.iCloudKey) as? Bool ?? true else { return }
+                try await CompanionCloudStore().send(noticeID: notice.id, title: notice.title, message: notice.message)
+            }
+        }
+        CSMacPageAlerts.own = { [weak self] response in
+            let info = response.notification.request.content.userInfo
+            guard let kind = (info["agentNotice"] as? String).flatMap(AgentNotice.Kind.init(rawValue:)) else { return false }
+            self?.showMonitorBot()
+            DispatchQueue.main.async { self?.localWorkspaceModel.open(noticeOf: kind, chat: (info["chat"] as? String).flatMap { $0.isEmpty ? nil : $0 }) }
+            return true
         }
     }
 
@@ -1300,10 +1326,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         agentScanQueue.async { [weak self] in
             // Reads the session logs from disk, so it stays off the main thread and happens once.
-            let codexSessionCount = tracker.codexSessionTracker.scan()
-            let latestAgents = tracker.scan(codexSessionCount: .some(codexSessionCount))
+            let codexChats = tracker.codexSessionTracker.activeSessions(), claudeWork = tracker.claudeSessionTracker.scan()
+            let codexSessionCount = codexChats?.count
+            let latestAgents = tracker.scan(codexSessionCount: .some(codexSessionCount), claudeWork: .some(claudeWork))
             DispatchQueue.main.async { [weak self] in
                 self?.completeAgentScan(latestAgents, codexSessionCount: codexSessionCount)
+                if let latestAgents { UsageCenter.shared.agentsScanned(AgentTracker.working(latestAgents, codex: codexChats, claude: claudeWork)) }
             }
         }
     }
@@ -1445,6 +1473,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             systemLoad: systemLoadSampler.sample()
         )
         status.chargerIsTooWeak = CStateChargerWatch.shared.isDraining
+        status.usage = UsageCenter.shared.companion(sharesProjects: defaults.bool(forKey: CStatePreferenceKey.remoteWorkSharingEnabled) && defaults.bool(forKey: CStatePreferenceKey.remoteWorkProjectNamesEnabled))
         return status
     }
 

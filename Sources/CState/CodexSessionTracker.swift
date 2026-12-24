@@ -64,7 +64,10 @@ struct CodexSessionTracker {
         self.now = now
     }
 
-    func scan() -> Int? {
+    func scan() -> Int? { activeSessions()?.count }
+
+    /// The chats with a turn that started and did not end. Each has the id that Codex put in the name of its log.
+    func activeSessions() -> Set<String>? {
         let fileManager = FileManager.default
         var isDirectory: ObjCBool = false
         guard fileManager.fileExists(
@@ -88,7 +91,7 @@ struct CodexSessionTracker {
         }
 
         let cutoff = now().addingTimeInterval(-activeFileWindow)
-        var activeCount = 0
+        var active: Set<String> = []
         var recent: Set<String> = []
 
         for case let fileURL as URL in enumerator {
@@ -104,12 +107,18 @@ struct CodexSessionTracker {
             recent.insert(fileURL.path)
             let stamp = LocalFileStamp(modified: modificationDate, size: values.fileSize ?? 0)
             if answers.value(for: fileURL.path, stamp: stamp, read: { autoreleasepool { isTaskActive(in: fileURL) } }) {
-                activeCount += 1
+                active.insert(Self.sessionID(fileURL))
             }
         }
         answers.keep(recent)
 
-        return activeCount
+        return active
+    }
+
+    /// "rollout-2026-12-24T10-00-00-<id>.jsonl"
+    static func sessionID(_ url: URL) -> String {
+        let name = url.deletingPathExtension().lastPathComponent, id = String(name.suffix(36))
+        return UUID(uuidString: id) == nil ? name : id
     }
 
     private func isTaskActive(in fileURL: URL) -> Bool {

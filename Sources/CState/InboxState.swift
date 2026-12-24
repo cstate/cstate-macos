@@ -5,7 +5,7 @@ import Foundation
 
 /// Why an item is in the Inbox. The order is the order of the groups on screen.
 enum InboxKind: Int, CaseIterable {
-    case question, failed, file, review
+    case question, failed, file, review, notice
 
     var title: String {
         switch self {
@@ -13,14 +13,15 @@ enum InboxKind: Int, CaseIterable {
         case .failed: "Stopped with a problem"
         case .file: "Sent to this Mac"
         case .review: "Ready to review"
+        case .notice: "Good to know"
         }
     }
-    /// A finished chat can wait. The others need the person, so they count in the badge.
-    var needsYou: Bool { self != .review }
+    /// A finished chat and a note can wait. The others need the person, so they count in the badge.
+    var needsYou: Bool { self != .review && self != .notice }
 }
 
 struct InboxItem: Identifiable, Equatable {
-    enum Content: Equatable { case chat(CodexThreadMirror), file(RemoteContextInboxItem) }
+    enum Content: Equatable { case chat(CodexThreadMirror), file(RemoteContextInboxItem), notice(AgentNotice) }
     let id: String
     let kind: InboxKind
     let content: Content
@@ -82,7 +83,7 @@ enum InboxRules {
     /// A chat that stopped longer ago than this is history. An open question stays until it is answered or marked as done.
     static let recent: TimeInterval = 3 * 86_400
 
-    static func items(threads: [CodexThreadMirror], files: [RemoteContextInboxItem], marks: InboxMarks, project: (CodexThreadMirror) -> String, now: Date) -> [InboxItem] {
+    static func items(threads: [CodexThreadMirror], files: [RemoteContextInboxItem], notices: [AgentNotice] = [], marks: InboxMarks, project: (CodexThreadMirror) -> String, now: Date) -> [InboxItem] {
         let chats = threads.compactMap { thread -> InboxItem? in
             guard !thread.isArchived, !marks.hidden.contains(thread.source.rawValue), let kind = kind(of: thread, now: now) else { return nil }
             let version = thread.completedAt ?? thread.updatedAt
@@ -93,7 +94,10 @@ enum InboxRules {
         let received = files.map { file in
             item("file:" + file.id.uuidString, .file, .file(file), project: nil, date: file.receivedAt, note: ByteCountFormatter.string(fromByteCount: file.byteCount, countStyle: .file), seen: false, marks: marks, now: now)
         }
-        return (chats + received).sorted { $0.kind == $1.kind ? $0.date > $1.date : $0.kind.rawValue < $1.kind.rawValue }
+        let told = notices.filter { now.timeIntervalSince($0.date) < recent }.map { notice in
+            item("notice:" + notice.id, .notice, .notice(notice), project: nil, date: notice.date, note: notice.message, seen: false, marks: marks, now: now)
+        }
+        return (chats + received + told).sorted { $0.kind == $1.kind ? $0.date > $1.date : $0.kind.rawValue < $1.kind.rawValue }
     }
 
     static func kind(of thread: CodexThreadMirror, now: Date) -> InboxKind? {
@@ -125,7 +129,7 @@ enum InboxRules {
         switch kind {
         case .question: return "\(thread.source.appName) waits for you"
         case .failed: return "The last turn failed"
-        case .review, .file: return thread.source == .claudeApp && !thread.preview.isEmpty ? thread.preview : "Finished"
+        case .review, .file, .notice: return thread.source == .claudeApp && !thread.preview.isEmpty ? thread.preview : "Finished"
         }
     }
 

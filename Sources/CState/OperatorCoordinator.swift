@@ -188,7 +188,7 @@ final class OperatorCoordinator {
 
     func sessions(limit: Int = 200) -> [OperatorSession] {
         let date = now()
-        return (kept(\.sessions[limit]) { try store?.sessions(limit: limit) } ?? []).map { $0.current(at: date) }
+        return (kept(\.sessions[limit]) { try store?.sessions(limit: limit) } ?? []).map { $0.current(at: date).counted }
     }
 
     func skills() -> [OperatorSkillRecord] {

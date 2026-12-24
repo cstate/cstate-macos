@@ -73,6 +73,17 @@ else
   echo "Skipping the cstate command: run npm install in ../cstate-cli first."
 fi
 
+# The program that runs monitors on this Mac and holds the direct connections. ../monitorbot/engine/build.sh makes it.
+# Only the direct build gets it: the App Store build cannot install a service.
+monitor_source="$script_dir/../monitorbot/engine/dist/cstate-monitor-macos"
+monitor_executable="$app_dir/Contents/Resources/cstate-monitor"
+if [[ -f "$monitor_source" ]]; then
+  cp "$monitor_source" "$monitor_executable"
+  chmod 755 "$monitor_executable"
+else
+  echo "Skipping the monitor: run ./build.sh mac in ../monitorbot/engine first. This app cannot run monitors on the Mac."
+fi
+
 # Shortcuts, Siri and Spotlight read the app's actions from Metadata.appintents. Xcode makes it by itself; here the
 # compiler writes the constant values of these protocols, and appintentsmetadataprocessor turns them into the file.
 intent_protocols="$arch_dir/intent-protocols.json"
@@ -291,6 +302,13 @@ if [[ "$signing_identity" != "-" ]]; then
 fi
 
 codesign "${helper_sign_arguments[@]}" "$helper_executable"
+if [[ -f "$monitor_executable" ]]; then
+  monitor_sign_arguments=(--force --options runtime --identifier app.cstate.monitor --sign "$signing_identity")
+  if [[ "$signing_identity" != "-" ]]; then
+    monitor_sign_arguments+=(--timestamp)
+  fi
+  codesign "${monitor_sign_arguments[@]}" "$monitor_executable"
+fi
 power_sign_arguments=(--force --options runtime --identifier com.uncascade.cstate.macos.powerhelper --sign "$signing_identity")
 if [[ "$signing_identity" != "-" ]]; then
   power_sign_arguments+=(--timestamp)

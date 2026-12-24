@@ -136,7 +136,6 @@ struct CodexOperatorAdapter: OperatorAdapter {
         // current task can emit enough events to push task_started out of the
         // tail, so lack of a terminal marker means it is still live.
         var state: OperatorSessionState = .running
-        var tokenTotal = 0
 
         for line in data.split(separator: 10) {
             guard let object = try? JSONSerialization.jsonObject(with: Data(line)),
@@ -166,7 +165,6 @@ struct CodexOperatorAdapter: OperatorAdapter {
             default:
                 break
             }
-            tokenTotal = max(tokenTotal, tokenValue(in: record))
         }
 
         let fileDate = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
@@ -180,7 +178,8 @@ struct CodexOperatorAdapter: OperatorAdapter {
             startedAt: start,
             endedAt: endedAt,
             lastActivityAt: lastActivityAt ?? fileDate,
-            inputTokens: tokenTotal,
+            // `UsageStore` counts the tokens. The end of a log has only a part of them.
+            inputTokens: 0,
             outputTokens: 0,
             reasoningTokens: 0,
             cachedTokens: 0
@@ -203,20 +202,6 @@ struct CodexOperatorAdapter: OperatorAdapter {
             )]
         } ?? [])
         return .success((session, events))
-    }
-
-    private func tokenValue(in value: Any) -> Int {
-        if let dictionary = value as? [String: Any] {
-            let direct = ["tokens_used", "total_tokens"].compactMap { key -> Int? in
-                guard let number = dictionary[key] as? NSNumber else { return nil }
-                return max(0, number.intValue)
-            }.max() ?? 0
-            return max(direct, dictionary.values.map(tokenValue(in:)).max() ?? 0)
-        }
-        if let values = value as? [Any] {
-            return values.map(tokenValue(in:)).max() ?? 0
-        }
-        return 0
     }
 
     private static let fractional: ISO8601DateFormatter = {

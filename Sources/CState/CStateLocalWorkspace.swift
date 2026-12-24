@@ -119,7 +119,7 @@ final class CStateLocalWorkspaceModel: ObservableObject {
     private func rebuildInbox() {
         // A chat the person answered from here leaves the Inbox before its app writes the next record.
         let threads = operatorModel.snapshot.codexThreads.filter { !AgentChats.shared.isAnswered($0) }
-        let items = InboxRules.items(threads: threads, files: received, marks: marks, project: operatorModel.boardProjectName, now: Date())
+        let items = InboxRules.items(threads: threads, files: received, notices: AgentNotices.shared.notices, marks: marks, project: operatorModel.boardProjectName, now: Date())
         if items != inboxItems { inboxItems = items }
         let present = Set(threads.map(\.source))
         let bar = CSLocalInbox.shared
@@ -134,6 +134,16 @@ final class CStateLocalWorkspaceModel: ObservableObject {
             let shown = self.shownInbox.filter(\.isActive)
             self.change { marks in for item in shown { marks.edit(item) { $0.read = true; if done { $0.done = true } } } }
         }
+    }
+
+    /// A message about a chat opens the chat. The others open the page they are about.
+    func open(_ notice: AgentNotice) {
+        open(noticeOf: notice.kind, chat: notice.chat)
+    }
+    func open(noticeOf kind: AgentNotice.Kind, chat: String?) {
+        if let chat, let id = UsageCenter.shared.thread(chat) ?? Optional(chat), let thread = operatorModel.snapshot.codexThreads.first(where: { $0.id == id }) { operatorModel.openInApp(thread); return }
+        UserDefaults.standard.set(kind == .finished || kind == .waiting ? "agents" : "usage", forKey: "csAITabV1")
+        NotificationCenter.default.post(name: CSMacCommands.go, object: CSMacPane.ai.rawValue)
     }
 
     /// The items the Inbox shows now, with its view and project.

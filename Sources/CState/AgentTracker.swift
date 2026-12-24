@@ -325,6 +325,7 @@ struct AgentTracker {
     let definitions: [AgentDefinition]
     let codexSessionTracker: CodexSessionTracker
     let hermesSessionTracker: HermesSessionTracker
+    let claudeSessionTracker: ClaudeSessionTracker
     let codexSessionsDirectory: (() -> URL?)?
     private let matches = AgentMatchCache()
 #if !APP_STORE
@@ -335,16 +336,18 @@ struct AgentTracker {
         definitions: [AgentDefinition] = AgentTracker.supportedAgents,
         codexSessionTracker: CodexSessionTracker = CodexSessionTracker(),
         hermesSessionTracker: HermesSessionTracker = HermesSessionTracker(),
+        claudeSessionTracker: ClaudeSessionTracker = ClaudeSessionTracker(),
         codexSessionsDirectory: (() -> URL?)? = nil
     ) {
         self.definitions = definitions
         self.codexSessionTracker = codexSessionTracker
         self.hermesSessionTracker = hermesSessionTracker
+        self.claudeSessionTracker = claudeSessionTracker
         self.codexSessionsDirectory = codexSessionsDirectory
     }
 
-    /// `codexSessionCount` is a count that the caller already has. Without it, the scan reads the session logs itself.
-    func scan(codexSessionCount: Int?? = nil) -> [DetectedAgent]? {
+    /// `codexSessionCount` and `claudeWork` are answers that the caller already has. Without them, the scan reads the files itself.
+    func scan(codexSessionCount: Int?? = nil, claudeWork: ClaudeSessionTracker.Work?? = nil) -> [DetectedAgent]? {
 #if APP_STORE
         // App Sandbox blocks launching `/bin/ps`, but libproc still provides a
         // read-only view of executable paths. This keeps direct agent CLIs
@@ -359,7 +362,7 @@ struct AgentTracker {
 
         guard let sessionsDirectory = codexSessionsDirectory?() else {
             return applyingHermesSessionActivity(
-                to: normalizedDesktopCodexFallback(processAgents),
+                to: applyingClaudeSessionActivity(to: normalizedDesktopCodexFallback(processAgents), work: claudeWork),
                 preserveProcessFallback: false
             )
         }
@@ -370,7 +373,7 @@ struct AgentTracker {
             preserveProcessFallback: true
         )
         return applyingHermesSessionActivity(
-            to: codexResolvedAgents,
+            to: applyingClaudeSessionActivity(to: codexResolvedAgents, work: claudeWork),
             preserveProcessFallback: false
         )
 #else
@@ -379,7 +382,7 @@ struct AgentTracker {
             to: processAgents,
             sessionCount: codexSessionCount
         )
-        return applyingHermesSessionActivity(to: codexResolvedAgents)
+        return applyingHermesSessionActivity(to: applyingClaudeSessionActivity(to: codexResolvedAgents, work: claudeWork))
 #endif
     }
 
@@ -470,6 +473,22 @@ struct AgentTracker {
             return processAgents.first {
                 $0.definition.id == definition.id
             }
+        }
+    }
+
+    /// The chats that work now, for the agents whose end cState can see. The others do not hold back "all agents finished".
+    static func working(_ agents: [DetectedAgent], codex: Set<String>?, claude: ClaudeSessionTracker.Work?) -> [String: Set<String>] {
+        var working: [String: Set<String>] = ["codex": codex ?? [], "claude-code": claude?.working ?? []]
+        if let hermes = agents.first(where: { $0.definition.id == "hermes-agent" }) { working["hermes-agent"] = Set((0..<hermes.processCount).map { "hermes-\($0)" }) }
+        return working
+    }
+
+    /// An open Claude chat is not work. Claude Code writes for each chat if it is busy.
+    func applyingClaudeSessionActivity(to processAgents: [DetectedAgent], work: ClaudeSessionTracker.Work?? = nil) -> [DetectedAgent] {
+        guard let work = work ?? claudeSessionTracker.scan() else { return processAgents }
+        return definitions.compactMap { definition in
+            guard definition.id == "claude-code" else { return processAgents.first { $0.definition.id == definition.id } }
+            return work.working.isEmpty ? nil : DetectedAgent(definition: definition, processCount: work.working.count)
         }
     }
 

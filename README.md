@@ -91,6 +91,10 @@ Site names need a system extension (`Sources/CStateSiteNames`). `build.sh` adds 
 
 **Devices → Alerts → Send problems to Monitor** reports device problems to the selected MonitorBot server through `POST /v1/devices/alerts`. It is off by default. It needs a server that reports `deviceAlerts` in `GET /v1/status`, and a token with the agent role or above. It sends one alert when a problem starts and one when it ends: a phone with a low battery, a disk with less than 10% free, or a Mac that is too hot. A failed request is tried 3 times. The code is `MonitorBotDeviceAlerts`, which both apps share.
 
+**AI → Usage** counts the use of Claude Code and Codex. `UsageReader` reads only the new part of each log, and `UsageStore` keeps one row for each hour, chat and model in `Usage.sqlite`. `QuotaReader` asks `claude -p "/usage"` and `codex app-server` for the limits. It never reads their sign-in. `UsageForecast`, `UsageAnalysis` and `UsagePlanner` are plain functions without views. Prices, plan prices and special periods are in `ModelPrices.swift`: change them there when a vendor does. The App Store version starts no commands, so it has no Claude limits.
+
+`AgentWorkWatch` decides when an agent works and when all of them are done. Claude Code writes `busy` or `idle` for each open chat in `~/.claude/sessions`. A round ends after 60 quiet seconds. `AgentNotices` sends the messages to this Mac, the Inbox and the iPhone.
+
 `AgentPreference` holds the order of the agents and the agent for each kind of work. Every place that starts an agent asks `CStateAgentLauncher.installed(for:)`.
 
 ## Local UI verification

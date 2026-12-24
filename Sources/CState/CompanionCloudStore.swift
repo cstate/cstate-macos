@@ -1,4 +1,5 @@
 import CloudKit
+import CryptoKit
 import Foundation
 import OSLog
 
@@ -190,6 +191,44 @@ final class CompanionCloudStore: CompanionCloudStoring {
         info.shouldSendContentAvailable = true
         subscription.notificationInfo = info
         try await database.save(subscription)
+    }
+
+    // MARK: Messages of the Mac
+
+    private static let noticeRecordType = "MacNotice", noticeSubscriptionID = "cstate-mac-notice-v1"
+
+    /// A short message of this Mac, for example that all agents finished. The iPhone and iPad of the person show it at once.
+    /// The same id replaces the older message.
+    func send(noticeID: String, title: String, message: String) async throws {
+        let digest = SHA256.hash(data: Data(noticeID.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+        let record = try await recordForUpsert(recordType: Self.noticeRecordType, recordID: CKRecord.ID(recordName: "mac-notice-" + digest))
+        record["title"] = title as CKRecordValue
+        record["message"] = message as CKRecordValue
+        record["sentAt"] = Date() as CKRecordValue
+        try await database.save(record)
+    }
+
+    /// Shows each message of a Mac as a normal notification. iOS delays silent pushes, so this one has its text with it.
+    func ensureNoticeSubscription() async throws {
+        let subscriptionID = Self.noticeSubscriptionID
+        do {
+            _ = try await database.subscription(for: subscriptionID)
+            return
+        } catch let error as CKError where error.code == .unknownItem {}
+        let subscription = CKQuerySubscription(recordType: Self.noticeRecordType, predicate: NSPredicate(value: true), subscriptionID: subscriptionID,
+                                               options: [.firesOnRecordCreation, .firesOnRecordUpdate])
+        let info = CKSubscription.NotificationInfo()
+        info.titleLocalizationKey = "%1$@"
+        info.titleLocalizationArgs = ["title"]
+        info.alertLocalizationKey = "%1$@"
+        info.alertLocalizationArgs = ["message"]
+        info.soundName = "default"
+        subscription.notificationInfo = info
+        try await database.save(subscription)
+    }
+
+    func removeNoticeSubscription() async throws {
+        do { _ = try await database.deleteSubscription(withID: Self.noticeSubscriptionID) } catch let error as CKError where error.code == .unknownItem {}
     }
 
     func fetchMacs() async throws -> [CompanionMacStatus] {

@@ -772,7 +772,8 @@ final class CompanionMacBridge {
     private static let restlessFields: Set<String> = [
         "lastSeen", "updatedAt", "sampledAt", "uptimeSeconds", "estimatedWatts", "chargingWatts", "systemLoad",
         "temperatureCelsius", "verifiedDemand", "actualRPM", "targetRPM", "sensors",
-        "tokenDelta", "durationDeltaSeconds", "durationSeconds", "inputTokens", "outputTokens", "reasoningTokens", "cachedTokens"
+        "tokenDelta", "durationDeltaSeconds", "durationSeconds", "inputTokens", "outputTokens", "reasoningTokens", "cachedTokens",
+        "pace", "from", "to", "low", "high", "balance", "runsOutAt", "perDay", "dollars", "todayDollars", "weekDollars"
     ]
     private static func steadyKey<T: Encodable>(_ value: T) -> Data {
         func steady(_ value: Any) -> Any {

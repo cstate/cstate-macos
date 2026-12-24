@@ -635,6 +635,13 @@ struct AgentCommand {
 
     struct Result { let status: Int32; let output: String; let errors: String }
 
+    /// What an agent gets from cState: the usual folders of tools, and nothing from an agent that started cState.
+    static var environment: [String: String] {
+        var environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("CODEX_") }
+        environment["PATH"] = (CStateAgentLauncher.folders + [environment["PATH"] ?? "/usr/bin:/bin"]).joined(separator: ":")
+        return environment
+    }
+
     /// Starts the program. Its output goes to private files, so a long turn goes on when cState quits.
     func start(input: String?, done: @escaping (Result) -> Void) throws -> Process {
         let manager = FileManager.default
@@ -648,9 +655,7 @@ struct AgentCommand {
         do {
             let out = try file("out"), err = try file("err"), process = Process()
             process.executableURL = executable; process.arguments = arguments; process.currentDirectoryURL = folder
-            var environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("CODEX_") }
-            environment["PATH"] = (CStateAgentLauncher.folders + [environment["PATH"] ?? "/usr/bin:/bin"]).joined(separator: ":")
-            process.environment = environment
+            process.environment = Self.environment
             process.standardInput = input == nil ? FileHandle.nullDevice : try FileHandle(forReadingFrom: file("in", input ?? ""))
             process.standardOutput = try FileHandle(forWritingTo: out); process.standardError = try FileHandle(forWritingTo: err)
             process.terminationHandler = { process in

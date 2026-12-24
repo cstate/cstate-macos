@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased AI usage and limits — 2026-12-24
+
+- **AI → Usage** is new. It shows each limit of Claude and Codex: how much is used, when it is new again, and if it lasts until then.
+- **Credits** shows what is left, what you use in a day and when they are gone. Add the date on which they expire, and cState says how much to use each day.
+- **Next 14 days** lists resets, credits that expire and special offers. **Calendar file** saves them for your calendar.
+- **Where it went** lists the chats, projects, skills, models and MCP servers that used the most, today, this week or in 30 days. Costs are at API prices. Your plan is not billed this way.
+- **Worth a look** names what you can change: a long chat, a costly model for small work, credits that expire unused, an agent that has room.
+- **Planned work** keeps a list of work for later. cState says if it fits now, after a reset, or with another agent. Work can start by itself when it fits.
+- **Your plan** compares your weeks with the $20, $100 and $200 plans of Claude.
+- **AI → Automation → Tell me** is new. One message comes when all agents finished, on this Mac, in the Inbox and on your iPhone. Other switches tell you about limits, credits and a chat that uses far more than usual. A report comes on Monday.
+- An open Claude chat that does nothing no longer counts as a working agent. It does not keep the Mac awake, and **When the agents finish** now works with the Claude app.
+- The old token number of a Codex chat was wrong and is gone. Tokens now come from the count of each answer.
+- The Mac App Store version cannot start `claude` or `codex`. It shows the Codex limits from the logs, and no Claude limits.
+
 ## Unreleased swipe forward — 2026-12-24
 
 - After you go back, swipe with two fingers to the left to open that page again. **Go > Forward** (⌘]) does the same.
@@ -11,6 +25,14 @@
 - The automatic choices are **While AI agents work**, **While Monitor runs on this Mac** and **While plugged in**. You can pick more than one.
 - The row says why the Mac is awake now. The menu bar has the same automatic choices.
 - **Skills** opens at once, also with hundreds of skills. Before, the window could stop for two to three seconds.
+
+## Unreleased where a prompt is kept — 2026-12-24
+
+- A shared prompt shows the mark of its workspace. Point at it to see who has the prompt.
+- A prompt that does not sync shows **Only this Mac** with a crossed-out cloud. Your own synced prompts have no mark.
+- A new filter lists the prompts of one place: **All my devices**, a workspace, or **Only this Mac**.
+- The card "Your notes are prompts now" is gone. A prompt from an old note still syncs from its menu.
+- The buttons of a prompt, a monitor and an incident wrap in a narrow window. Before, each one took its own line.
 
 ## Unreleased more battery readings — 2026-12-24
 

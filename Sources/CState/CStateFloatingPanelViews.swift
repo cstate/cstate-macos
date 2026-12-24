@@ -351,14 +351,15 @@ private struct FloatingInbox: View {
         switch item.content {
         case .chat(let thread): CSAgentMark(id: thread.source.agentID, size: 17)
         case .file: CSIcon("tray", size: 18)
+        case .notice(let notice): CSIcon(notice.kind.icon, size: 18)
         }
     }
     private func title(_ item: InboxItem) -> String {
-        switch item.content { case .chat(let thread): thread.title; case .file(let file): file.filename }
+        switch item.content { case .chat(let thread): thread.title; case .file(let file): file.filename; case .notice(let notice): notice.title }
     }
     private func open(_ item: InboxItem) {
         model.setRead(item)
-        switch item.content { case .chat(let thread): viewModel.openInApp(thread); case .file(let file): model.reveal(file) }
+        switch item.content { case .chat(let thread): viewModel.openInApp(thread); case .file(let file): model.reveal(file); case .notice(let notice): panel.openPane(.ai); model.open(notice) }
     }
 }
 

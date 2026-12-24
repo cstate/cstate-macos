@@ -633,6 +633,89 @@ enum CompanionNetworkStatus: String, Codable, Equatable {
     }
 }
 
+/// What the agents of a Mac used and how much is left. The Mac counts it. No prompt, answer or chat title is in it.
+struct CompanionUsageSummary: Codable, Equatable {
+    struct Limit: Codable, Equatable, Identifiable {
+        let id: String
+        /// "claude-code" or "codex".
+        let agent: String
+        let agentName: String
+        let title: String
+        let used: Double
+        /// Where the bar would be at the normal pace of the person, in percent.
+        let pace: Double?
+        let resetsAt: Date?
+        /// "quiet", "full", "reaches", "may", "left" or "fresh". A newer Mac can send others.
+        let outlook: String
+        var from: Date? = nil, to: Date? = nil
+        var low: Double? = nil, high: Double? = nil
+        var left: Double { max(0, 100 - used) }
+        /// The limit ends before its reset, or it has ended.
+        var isClose: Bool { outlook == "full" || outlook == "reaches" || used >= 80 }
+
+        /// The one line under a limit.
+        func text(now: Date = Date()) -> String {
+            if let resetsAt, resetsAt <= now { return "New again" }
+            switch outlook {
+            case "full": return "Used up"
+            case "reaches":
+                guard let from, let to else { return "Ends before the reset" }
+                if from <= now { return "Can end at any moment" }
+                let first = CompanionUsageSummary.about(from, now: now), last = CompanionUsageSummary.about(to, now: now)
+                return first == last || to.timeIntervalSince(from) < 5_400 ? "Ends about \(first)" : "Ends between \(first) and \(last)"
+            case "may": return from.map { "Can end \(CompanionUsageSummary.about($0, now: now)) if you go on like today" } ?? "Can end before the reset"
+            case "left":
+                let a = Int((low ?? 0).rounded()), b = Int((high ?? 0).rounded())
+                if b < 5 { return "Just enough" }
+                return b - a <= 3 ? "About \(b)% stays unused" : "About \(a) to \(b)% stays unused"
+            default: return "Too early to say"
+            }
+        }
+    }
+    struct Credit: Codable, Equatable, Identifiable {
+        let agent: String, agentName: String
+        let balance: Double
+        /// For a day, over the last week.
+        let pace: Double
+        let runsOutAt: Date?
+        /// The date that the person wrote down on the Mac.
+        let expiresAt: Date?
+        /// To use all of them before that date.
+        let perDay: Double?
+        var id: String { agent }
+    }
+    struct Event: Codable, Equatable, Identifiable { let id: String, title: String, date: Date }
+    /// Only from a Mac that shares its project names.
+    struct Project: Codable, Equatable, Identifiable { let name: String, dollars: Double; var id: String { name } }
+
+    var limits: [Limit] = []
+    var credits: [Credit] = []
+    var events: [Event] = []
+    /// The last 7 days, at API prices. The most expensive first, five at most.
+    var projects: [Project]? = nil
+    var todayDollars = 0.0, weekDollars = 0.0
+    var updatedAt = Date()
+
+    /// A forecast is not exact to the minute, so it names a full hour, except in the next hours.
+    static func about(_ date: Date, now: Date = Date()) -> String {
+        day(date.timeIntervalSince(now) < 3 * 3_600 ? date : Date(timeIntervalSince1970: (date.timeIntervalSince1970 / 3_600).rounded() * 3_600), now: now)
+    }
+    /// "today 14:00", "tomorrow 9:00", "Saturday 14:00", "7 January".
+    static func day(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let time = date.formatted(.dateTime.hour().minute())
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
+        switch days {
+        case 0: return "today \(time)"
+        case 1: return "tomorrow \(time)"
+        case 2...6: return "\(date.formatted(.dateTime.weekday(.wide).locale(Locale(identifier: "en_US")))) \(time)"
+        default: return date.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "en_GB")))
+        }
+    }
+    static func dollars(_ value: Double) -> String {
+        value > 0 && value < 0.01 ? "< $0.01" : value < 100 ? String(format: "$%.2f", value) : "$" + Int(value.rounded()).formatted(.number.locale(Locale(identifier: "en_US")))
+    }
+}
+
 struct CompanionMacStatus: Codable, Equatable, Identifiable {
     let deviceID: String
     /// Stable hardware-derived value for safe same-Mac deduplication. It is
@@ -671,6 +754,8 @@ struct CompanionMacStatus: Codable, Equatable, Identifiable {
     var systemLoad: CompanionSystemLoad? = nil
     /// The battery drains while the charger is connected. Nil from a Mac with an older cState.
     var chargerIsTooWeak: Bool? = nil
+    /// Limits, credits and cost of the agents. Nil when the Mac does not count them, or has an older cState.
+    var usage: CompanionUsageSummary? = nil
 
     init(
         deviceID: String,
@@ -705,7 +790,8 @@ struct CompanionMacStatus: Codable, Equatable, Identifiable {
         remoteWork: CompanionRemoteWorkSummary? = nil,
         operatorSnapshot: CompanionOperatorSnapshot? = nil,
         systemLoad: CompanionSystemLoad? = nil,
-        chargerIsTooWeak: Bool? = nil
+        chargerIsTooWeak: Bool? = nil,
+        usage: CompanionUsageSummary? = nil
     ) {
         self.deviceID = deviceID
         self.machineFingerprint = machineFingerprint
@@ -740,6 +826,7 @@ struct CompanionMacStatus: Codable, Equatable, Identifiable {
         self.operatorSnapshot = operatorSnapshot
         self.systemLoad = systemLoad
         self.chargerIsTooWeak = chargerIsTooWeak
+        self.usage = usage
     }
 
     var id: String { deviceID }
@@ -817,7 +904,8 @@ struct CompanionMacStatus: Codable, Equatable, Identifiable {
             remoteWork: remoteWork,
             operatorSnapshot: operatorSnapshot,
             systemLoad: systemLoad,
-            chargerIsTooWeak: chargerIsTooWeak
+            chargerIsTooWeak: chargerIsTooWeak,
+            usage: usage
         )
     }
 
@@ -861,7 +949,8 @@ struct CompanionMacStatus: Codable, Equatable, Identifiable {
             remoteWork: remoteWork,
             operatorSnapshot: operatorSnapshot,
             systemLoad: systemLoad,
-            chargerIsTooWeak: chargerIsTooWeak
+            chargerIsTooWeak: chargerIsTooWeak,
+            usage: usage
         )
     }
 }

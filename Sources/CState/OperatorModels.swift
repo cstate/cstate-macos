@@ -321,6 +321,12 @@ enum OperatorPrivacy {
 }
 
 extension OperatorSession {
+    /// Codex writes tokens for each answer. `UsageStore` adds them up, and this puts the sum in place.
+    var counted: OperatorSession {
+        guard harnessID == "codex", let tokens = UsageCenter.tokens(of: id) else { return self }
+        return OperatorSession(id: id, harnessID: harnessID, harnessName: harnessName, state: state, startedAt: startedAt, endedAt: endedAt, lastActivityAt: lastActivityAt, inputTokens: tokens.prompt, outputTokens: tokens.output - tokens.reasoning, reasoningTokens: tokens.reasoning, cachedTokens: tokens.cached)
+    }
+
     func current(at now: Date) -> OperatorSession {
         guard state == .running,
               now.timeIntervalSince(lastActivityAt ?? startedAt) > 15 * 60 else { return self }

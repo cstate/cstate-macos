@@ -362,6 +362,9 @@ private struct PreferencesWindowView: View {
                 Text("cState releases its power assertion after the last detected session ends. Manual sessions stay independent.")
                     .cStateFont(.caption)
                     .foregroundStyle(CStatePalette.secondary)
+                Text("Messages about agents, limits and credits are in the main window: AI, Automation, Tell me.")
+                    .cStateFont(.caption)
+                    .foregroundStyle(CStatePalette.secondary)
             }
 
             Section("Custom local triggers") {

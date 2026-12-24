@@ -12,7 +12,7 @@ struct OperatorAIWorkspace: View {
     @AppStorage("csAITabV1") private var stored = "agents"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let tabs: [(id: String, title: String)] = [("agents", "Agents"), ("sessions", "Sessions"), ("board", "Board"), ("automation", "Automation")]
+    private static let tabs: [(id: String, title: String)] = [("agents", "Agents"), ("usage", "Usage"), ("sessions", "Sessions"), ("board", "Board"), ("automation", "Automation")]
     private var tab: String { Self.tabs.contains { $0.id == stored } ? stored : "agents" }
 
     var body: some View {
@@ -21,6 +21,7 @@ struct OperatorAIWorkspace: View {
                 .padding(.horizontal, CSMac.margin).padding(.top, 4).padding(.bottom, 12)
             ZStack(alignment: .topLeading) {
                 switch tab {
+                case "usage": AIUsage(viewModel: viewModel).transition(.opacity)
                 case "sessions": AISessions(viewModel: viewModel).transition(.opacity)
                 case "board": AIBoard(viewModel: viewModel).transition(.opacity)
                 case "automation": AIAutomation(viewModel: viewModel).transition(.opacity)
@@ -36,7 +37,7 @@ struct OperatorAIWorkspace: View {
 }
 
 /// A scrolling page on the margin of the other panes. A wide pane shows its rows side by side.
-private struct AIPage<Content: View>: View {
+struct AIPage<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         ScrollView {
@@ -149,6 +150,7 @@ private struct AIAgents: View {
                 }.padding(.horizontal, CSMac.margin).padding(.bottom, 40).frame(maxHeight: .infinity)
             } else {
                 AIPage {
+                    AgentNoticeOffer()
                     HStack(alignment: .firstTextBaseline) {
                         CSMacSection("On this Mac", first: true)
                         Spacer(minLength: 8)
@@ -178,6 +180,7 @@ private struct AIAgents: View {
                     }
                     if CStateAgentLauncher.canStart {
                         CSMacSection("Start an agent")
+                        AgentRoomLine()
                         AgentStart().frame(maxWidth: CSMacColumns.maxColumn, alignment: .leading)
                     }
                     if !others.isEmpty {
@@ -667,6 +670,7 @@ private struct AIAutomation: View {
             if !works {
                 Text("Start an agent first. The choice is for the work that runs now, and then ends.").csFont(.callout).foregroundStyle(CSColor.secondary).padding(.top, 8)
             }
+            AgentNoticeSettings()
             CSMacSection("Also").padding(.top, 6)
             CSMacGrid {
                 row {
