@@ -13,6 +13,9 @@
 - You can post an incident only when a status page is there. The form lists the systems of that page.
 - The last step of a new monitor offers Security. **Add another** has its icon.
 - A minimized window no longer looks like a closed one.
+- **Monitors from before you signed in** are not lost. Monitors shows the ones that are in Local, and **Move here** brings them into the open workspace with their history.
+- An open incident without a status page has **Resolve incident**, so it does not stay in the Inbox.
+- A new server shows that the first look runs. When no report comes in two minutes, cState says what to check.
 
 ## Unreleased other Macs, wake, widgets and on call — 2026-12-24
 
