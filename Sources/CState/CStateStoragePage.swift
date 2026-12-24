@@ -110,7 +110,7 @@ struct CStateStoragePage: View {
     // MARK: Before and during a scan
 
     private var start: some View {
-        StorageCard { StorageEmptyMap(volume: model.volume, scan: scan) } side: {
+        StorageCard(isCentered: true) { StorageEmptyMap(volume: model.volume, scan: scan) } side: {
             VStack(alignment: .leading, spacing: 12) {
                 Text("What fills this disk?").csFont(.title2, .bold)
                 Text("cState measures every folder, shows what can go, and tells you how it comes back. You decide what leaves.").csFont(.body).fixedSize(horizontal: false, vertical: true)
@@ -129,7 +129,7 @@ struct CStateStoragePage: View {
                 CSMacLine().padding(.vertical, 2)
                 Text("cState reads names, sizes and dates, and the folder of each agent chat. Nothing leaves this Mac.").csFont(.callout).foregroundStyle(CSColor.secondary).fixedSize(horizontal: false, vertical: true)
                 if let problem = model.problem { Text(problem).csFont(.callout).foregroundStyle(CSTone.red.text) }
-            }.frame(maxWidth: 440, maxHeight: .infinity, alignment: .leading)
+            }.frame(maxWidth: 440, alignment: .leading)
         }
     }
 
@@ -162,9 +162,11 @@ struct CStateStoragePage: View {
         VStack(alignment: .leading, spacing: 10) {
             StorageCard { StorageMap(model: model, hover: hover, top: scan.top, place: place, volume: volume) } side: { StorageFolderList(model: model, hover: hover, place: place) }
             if scan.isLimited {
-                HStack(spacing: 10) {
-                    Text(model.isFull ? "cState can read the whole disk now. Scan again to see everything." : "Desktop, Documents, Downloads and app data are not in this scan.").csFont(.callout).foregroundStyle(CSColor.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                    if !model.isFull { Button { StorageAccess.openSettings() } label: { Text("Allow Full Disk Access") }.csButton() }
+                CSMacItem(title: model.isFull ? "cState can read the whole disk now" : "Some folders are hidden from cState",
+                          note: model.isFull ? "Scan again to see everything" : "Desktop, Documents, Downloads and app data are not in this scan") {
+                    CSIcon(model.isFull ? "check-circle" : "eye-slash", size: 20).foregroundStyle(CSMac.icon)
+                } trail: {
+                    if !model.isFull { Button("Allow Full Disk Access") { StorageAccess.openSettings() }.csButton().fixedSize() }
                 }
             }
         }
@@ -232,13 +234,16 @@ struct CStateStoragePage: View {
 
 /// The map with words or a list beside it, or above them in a narrow window.
 private struct StorageCard<Map: View, Side: View>: View {
+    /// Words sit in the middle beside the map. A list starts at the top.
+    var isCentered = false
     @ViewBuilder var map: Map
     @ViewBuilder var side: Side
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 28) {
                 map.frame(width: 390, height: 390)
-                side.frame(maxWidth: .infinity, alignment: .topLeading).frame(height: 386)
+                // The card grows with a long list and with larger text. A fixed height pushed the first and the last line out of it.
+                side.frame(maxWidth: .infinity, minHeight: 390, alignment: isCentered ? .leading : .topLeading)
             }.frame(minWidth: 820, idealWidth: 820, maxWidth: .infinity)
             VStack(spacing: 18) {
                 map.frame(maxWidth: 300)
@@ -260,8 +265,10 @@ private struct StorageFolderList: View {
         let shown = place.children.prefix(8), rest = place.children.dropFirst(8)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                Button { model.up() } label: { CSLabel("Up", icon: "arrow-up") }.csButton().fixedSize().disabled(place.parent == nil)
-                    .keyboardShortcut(.upArrow, modifiers: .command).help(place.parent.map { "Up to \(StorageName.of($0)) (⌘↑)" } ?? "This is the top")
+                if let parent = place.parent {
+                    Button { model.up() } label: { CSLabel("Up", icon: "arrow-up") }.csButton().fixedSize()
+                        .keyboardShortcut(.upArrow, modifiers: .command).help("Up to \(StorageName.of(parent)) (⌘↑)")
+                }
                 CSMacCrumbs(items: place.line, title: StorageName.of) { model.open($0) }
                 Button(action: go) { CSLabel("Go to…", icon: "magnifying-glass") }.csButton().fixedSize().help("Show a folder by its path")
             }.padding(.bottom, 8)
@@ -326,12 +333,10 @@ private struct StorageTips: View {
             CSMacColumns {
                 VStack(alignment: .leading, spacing: 0) {
                     if !safe.isEmpty {
-                        HStack(alignment: .firstTextBaseline) {
-                            CSMacSection("Comes back by itself", first: true)
-                            Spacer(minLength: 8)
+                        title("Comes back by itself") {
                             let all = model.safe.allSatisfy(model.isPicked)
                             if StorageModel.canRemove { Button { model.toggle(model.safe) } label: { CSMacCount(all ? "Clear" : "Pick all \(StorageFormat.size(model.safeBytes))") }.csButton(all ? .quiet : .primary) }
-                        }.padding(.bottom, 6)
+                        }
                         rows(safe)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -339,7 +344,7 @@ private struct StorageTips: View {
                 Color.clear.frame(height: 0)
                 VStack(alignment: .leading, spacing: 0) {
                     if !others.isEmpty || showsTrash {
-                        HStack { CSMacSection("Look first", first: true).padding(.top, 8) }.frame(minHeight: CSMetric.control, alignment: .leading).padding(.bottom, 6)
+                        title("Look first") { EmptyView() }
                         if showsTrash {
                             if let trash { row(trash) } else { closedTrash }
                             if !others.isEmpty { CSMacLine() }
@@ -351,13 +356,21 @@ private struct StorageTips: View {
         }
     }
 
+    /// Both groups have the same height here, so their first rows start on one line.
+    private func title<Trail: View>(_ text: String, @ViewBuilder trail: () -> Trail) -> some View {
+        HStack(spacing: 8) {
+            CSMacSection(text, first: true).padding(.bottom, -8)
+            Spacer(minLength: 8)
+            trail()
+        }.csHeight(CSMetric.control).padding(.bottom, 6)
+    }
+
     /// The Trash without a size: it is empty, or macOS keeps it closed.
     private var closedTrash: some View {
         let isClosed = model.scan?.isLimited ?? true
         return HStack(spacing: 8) {
-            CSMacItem(title: "Trash", note: !isClosed ? "It is empty" : model.isFull ? "Scan again to see its size" : "macOS hides its size until you allow Full Disk Access") { CSIcon("trash", size: 20).foregroundStyle(CSMac.icon) } trail: { EmptyView() }
+            CSMacItem(title: "Trash", note: !isClosed ? "It is empty" : model.isFull ? "Scan again to see its size" : "Its size needs Full Disk Access") { CSIcon("trash", size: 20).foregroundStyle(CSMac.icon) } trail: { EmptyView() }
             if isClosed {
-                if !model.isFull { Button("Allow") { StorageAccess.openSettings() }.csButton().fixedSize().help("Allow Full Disk Access in System Settings") }
                 openTrash
             }
         }.padding(.leading, StorageModel.canRemove ? 32 : 0)

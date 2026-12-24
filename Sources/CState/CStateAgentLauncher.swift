@@ -101,6 +101,18 @@ enum CStateAgentLauncher {
         return lines.joined(separator: "\n") + "\n"
     }
 
+    /// Opens Terminal with a chat that is there already, such as one of OpenCode.
+    @MainActor static func open(_ program: URL, _ arguments: [String], directory: URL) throws {
+        guard canStart else { throw Failure.unavailable }
+        guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else { throw Failure.script }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("cstate-open-" + UUID().uuidString + ".command")
+        let lines = ["#!/bin/zsh", "rm -f -- \"$0\"", "cd -- \(quote(directory.path)) || exit 1", "exec " + ([program.path] + arguments).map(quote).joined(separator: " ")]
+        guard FileManager.default.createFile(atPath: file.path, contents: Data((lines.joined(separator: "\n") + "\n").utf8), attributes: [.posixPermissions: 0o700]) else { throw Failure.script }
+        NSWorkspace.shared.open([file], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            if error != nil { try? FileManager.default.removeItem(at: file) }
+        }
+    }
+
     /// Opens Terminal with the agent in `directory`. The agent asks before it changes anything, as it does when a person starts it.
     @MainActor static func start(_ agent: Agent, prompt: String, directory: URL?) throws {
         guard canStart else { throw Failure.unavailable }

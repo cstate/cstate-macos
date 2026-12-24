@@ -16,7 +16,7 @@ enum UsageNames {
         for thread in threads {
             let name = ChatName(title: thread.title, thread: thread.id)
             switch thread.source {
-            case .codex: names[thread.id] = name
+            case .codex, .openCode: names[thread.id] = name
             case .claudeApp: for id in ClaudeChatRecord.read(thread.id)?.transcriptIDs ?? [] where names[id] == nil { names[id] = name }
             }
         }

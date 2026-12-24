@@ -6,11 +6,13 @@ struct OperatorRefreshResult: Equatable {
     let codexMirror: CodexMirrorSnapshot
     /// The sessions of the Claude desktop app, read-only.
     var claudeAppMirror: CodexMirrorSnapshot = .unavailable
+    /// The chats of OpenCode, read-only.
+    var openCodeMirror: CodexMirrorSnapshot = .unavailable
     let indexedSkillCount: Int
     let persistenceError: String?
 
-    /// Every chat of the board: Codex threads first, then Claude app sessions.
-    var boardThreads: [CodexThreadMirror] { codexMirror.threads + claudeAppMirror.threads }
+    /// Every chat of the board: Codex threads first, then Claude app sessions, then OpenCode.
+    var boardThreads: [CodexThreadMirror] { codexMirror.threads + claudeAppMirror.threads + openCodeMirror.threads }
 }
 
 /// Serial, local-only ingestion boundary for the menu-bar app. Call this from
@@ -138,6 +140,7 @@ final class OperatorCoordinator {
             return adapter.snapshot()
         } ?? .unavailable
         let claudeAppMirror = claudeAppSessions.snapshot()
+        let openCodeMirror = OpenCodeChats.shared.snapshot(now: refreshedAt)
 
         do {
             var isNew = false
@@ -155,6 +158,7 @@ final class OperatorCoordinator {
                 adapters: adapterSnapshots,
                 codexMirror: codexMirror,
                 claudeAppMirror: claudeAppMirror,
+                openCodeMirror: openCodeMirror,
                 indexedSkillCount: skillIndex?.count ?? 0,
                 persistenceError: nil
             )
@@ -165,6 +169,7 @@ final class OperatorCoordinator {
                 adapters: adapterSnapshots,
                 codexMirror: codexMirror,
                 claudeAppMirror: claudeAppMirror,
+                openCodeMirror: openCodeMirror,
                 indexedSkillCount: skillIndex?.count ?? 0,
                 persistenceError: error.localizedDescription
             )

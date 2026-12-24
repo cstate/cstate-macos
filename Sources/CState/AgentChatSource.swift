@@ -228,9 +228,11 @@ enum ClaudeTranscript {
             let number = (file?[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0, size = (file?[.size] as? NSNumber)?.uint64Value ?? 0
             if path == url.path, inode == number, number != 0, limit == self.limit, size >= end, size - end < 4 << 20, let new = ClaudeTranscript.read(url, from: end, to: size) {
                 let whole = ClaudeTranscript.whole(new)
-                if whole > 0 { entries = ClaudeTranscript.parse(new.prefix(whole), skipFirst: false, after: entries); end += UInt64(whole) }
+                let next = whole > 0 ? ClaudeTranscript.parse(new.prefix(whole), skipFirst: false, after: entries) : (entries, false)
                 // The last line can still be on its way.
-                return AgentChatPage(newest: limit, of: whole < new.count ? ClaudeTranscript.parse(new.suffix(from: new.startIndex + whole), skipFirst: false, after: entries) : entries)
+                let shown = whole < new.count ? ClaudeTranscript.parse(new.suffix(from: new.startIndex + whole), skipFirst: false, after: next.0) : next
+                // A new message can go on from any line above, so a page with one is read as a whole.
+                if !next.1, !shown.1 { entries = next.0; end += UInt64(whole); return AgentChatPage(newest: limit, of: shown.0) }
             }
             guard let found = ClaudeTranscript.newest(in: url, limit: limit) else { path = ""; entries = []; return nil }
             // Only a page that came from one window can go on from its end.
@@ -259,7 +261,7 @@ enum ClaudeTranscript {
             let start = size > window ? size - window : 0
             guard (try? handle.seek(toOffset: start)) != nil, let data = try? handle.read(upToCount: Int(size - start)) else { return nil }
             let whole = whole(data), isWhole = whole == data.count
-            found = parse(data, skipFirst: start > 0)
+            found = parse(data, skipFirst: start > 0).entries
             if start == 0 || found.lazy.filter({ $0.message != nil }).count > limit { return (AgentChatPage(newest: limit, of: found), found, start + UInt64(whole), isWhole) }
         }
         // The rest of a very long chat stays in its app.
@@ -270,8 +272,10 @@ enum ClaudeTranscript {
     private static let result = Data("\"tool_use_id\"".utf8), failure = Data("\"is_error\":true".utf8)
 
     /// `before` are the entries of the lines above. The result of a step can come long after the step.
-    static func parse(_ data: Data, skipFirst: Bool, after before: [AgentChatEntry] = []) -> [AgentChatEntry] {
-        var entries = before, failed = Set<String>()
+    /// A person can go back to an earlier message. Claude keeps the old messages in the file, and the new one goes on from a line before them.
+    /// They are not in the chat any more, so they are left out here. `isOpen` says that the lines above are needed to know it.
+    static func parse(_ data: Data, skipFirst: Bool, after before: [AgentChatEntry] = []) -> (entries: [AgentChatEntry], isOpen: Bool) {
+        var entries = before, starts = [Int](repeating: -1, count: before.count), failed = Set<String>(), isOpen = false
         var lines = data.split(separator: 0x0A, omittingEmptySubsequences: true)[...]
         // The window starts in the middle of a line.
         if skipFirst { lines = lines.dropFirst() }
@@ -282,15 +286,27 @@ enum ClaudeTranscript {
                 if line.range(of: failure) != nil { failed.formUnion(failures(Data(line))) }
                 continue
             }
-            guard isAgent || line.range(of: queued) != nil || line.range(of: user) != nil else { continue }
-            entries += self.entries(Data(line))
+            let isPerson = !isAgent && line.range(of: user) != nil
+            guard isAgent || isPerson || line.range(of: queued) != nil else { continue }
+            let new = self.entries(Data(line))
+            if isPerson, new.first?.message?.role == .user, let last = entries.lastIndex(where: { $0.message?.role == .user }) {
+                switch self.before(line, in: data) {
+                // A line above this data counts as before all of it. A whole file without the line says nothing.
+                case .unknown where !skipFirst: if !before.isEmpty { isOpen = true }
+                case let found:
+                    var place = Int.min
+                    if case .line(let line) = found { place = line.startIndex }
+                    if starts[last] > place, let cut = starts.firstIndex(where: { $0 > place }) { entries.removeSubrange(cut...); starts.removeSubrange(cut...) }
+                }
+            }
+            entries += new; starts += Array(repeating: line.startIndex, count: new.count)
         }
-        guard !failed.isEmpty else { return entries }
-        return entries.map { entry in
+        guard !failed.isEmpty else { return (entries, isOpen) }
+        return (entries.map { entry in
             guard case .step(var step) = entry, failed.contains(step.id) else { return entry }
             step.failed = true
             return .step(step)
-        }
+        }, isOpen)
     }
     private static func failures(_ line: Data) -> [String] {
         let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any]
@@ -408,6 +424,7 @@ struct AgentChatSource {
         switch thread.source {
         case .codex: CodexThreadMirrorAdapter().chat(thread.id, limit: limit)
         case .claudeApp: transcript.flatMap { tail?.page(in: $0, limit: limit) ?? ClaudeTranscript.page(in: $0, limit: limit) }
+        case .openCode: OpenCodeChats.shared.chat(thread.id, limit: limit)
         }
     }
     /// The model and the mode of the next turn, in the words of the app.
@@ -419,6 +436,10 @@ struct AgentChatSource {
         case .claudeApp:
             guard let record = ClaudeChatRecord.read(thread.id) else { return AgentChatFacts() }
             return AgentChatFacts(settings: AgentTurnSettings(model: record.model, effort: record.effort, mode: record.mode), models: Self.with(record.model, Self.claudeModels()), bypassBlock: record.bypassBlock)
+        case .openCode:
+            let settings = OpenCodeChats.shared.settings(thread.id), models = OpenCodeChats.shared.modelChoices()
+            guard let model = settings.model, !models.contains(where: { $0.id == model }) else { return AgentChatFacts(settings: settings, models: models) }
+            return AgentChatFacts(settings: settings, models: [AgentModelChoice(id: model, name: OpenCodeChats.modelName(model), efforts: [])] + models)
         }
     }
     /// The model of the chat comes first, also when the list does not have it.
@@ -485,6 +506,9 @@ struct AgentChatSource {
             // Two programs that write one chat can lose messages, so cState never writes to a chat that Claude has open.
             if Self.isOpenInClaude(thread.id, transcripts: record.transcriptIDs) { return .paste("The Claude app has this chat open.") }
             return .run
+        case .openCode:
+            guard CStateAgentLauncher.executable("opencode") != nil else { return .paste("The opencode command is not on this Mac.") }
+            return OpenCodeChats.shared.isBusy(thread.id) ? .paste("OpenCode still works on this chat.") : .run
         }
     }
 
@@ -512,8 +536,8 @@ struct AgentChatSource {
     }
 
     /// The program, its arguments and its folder for one turn. The message itself goes in on standard input, so it does not show in the process list.
-    /// `choice` holds only what the person changed in cState.
-    func turn(_ choice: AgentTurnSettings = AgentTurnSettings()) throws -> AgentCommand {
+    /// `choice` holds only what the person changed in cState. `extra` comes from `goBack(before:undoesFiles:)`.
+    func turn(_ choice: AgentTurnSettings = AgentTurnSettings(), extra: [String] = []) throws -> AgentCommand {
         switch thread.source {
         case .codex:
             guard let codex = CStateAgentLauncher.executable("codex") else { throw AgentChatFailure.message("The codex command is not on this Mac.") }
@@ -527,7 +551,7 @@ struct AgentChatSource {
             guard let claude = CStateAgentLauncher.executable("claude"), let record = ClaudeChatRecord.read(thread.id), let id = record.transcriptIDs.first else {
                 throw AgentChatFailure.message("cState did not find this chat.")
             }
-            var arguments = ["-p", "--resume", id, "--output-format", "json"]
+            var arguments = ["-p", "--resume", id, "--output-format", "json"] + extra
             // The settings can change after the person chose, so this asks again.
             if choice.mode == .bypass, let block = record.bypassBlock { throw AgentChatFailure.message("Claude cannot skip its checks here. \(block).") }
             if let mode = choice.mode ?? record.mode { arguments += ["--permission-mode", mode.rawValue] }
@@ -535,9 +559,18 @@ struct AgentChatSource {
             if let model, AgentTurnSettings.isSafe(model) { arguments += ["--model", model] }
             if let effort = AgentChatFacts(models: Self.claudeModels()).model(model).map({ $0.effort(wanted) }) ?? wanted, AgentChatFacts.efforts.contains(effort) { arguments += ["--effort", effort] }
             return AgentCommand(executable: claude, arguments: arguments, folder: try folder(record.cwd))
+        case .openCode:
+            guard let program = CStateAgentLauncher.executable("opencode"), OpenCodeChats.isSession(thread.id) else { throw AgentChatFailure.message("The opencode command is not on this Mac.") }
+            // Without a model, OpenCode takes its default one and not the one of the chat.
+            var arguments = ["run", "--session", thread.id, "--format", "json"]
+            let settings = OpenCodeChats.shared.settings(thread.id)
+            if let model = choice.model ?? settings.model, OpenCodeChats.isModel(model) { arguments += ["--model", model] }
+            // An effort belongs to one model, so a new model starts without it.
+            if let effort = choice.effort ?? (choice.model == nil ? settings.effort : nil), AgentTurnSettings.isSafe(effort) { arguments += ["--variant", effort] }
+            return AgentCommand(executable: program, arguments: arguments, folder: try folder(thread.cwd))
         }
     }
-    private func folder(_ path: String) throws -> URL {
+    func folder(_ path: String) throws -> URL {
         var isFolder: ObjCBool = false
         guard !path.isEmpty, FileManager.default.fileExists(atPath: path, isDirectory: &isFolder), isFolder.boolValue else {
             throw AgentChatFailure.message("The folder of this chat is not on this Mac.")
@@ -562,6 +595,12 @@ struct AgentChatSource {
         case .claudeApp:
             if let last = objects.last, last["is_error"] as? Bool == true { return (last["result"] as? String).map { String($0.prefix(300)) } ?? "Claude did not finish this turn." }
             if status == 0 { return nil }
+            if errors.contains("No message found with message.uuid") { return Self.isShortened }
+        case .openCode:
+            if let error = objects.last(where: { $0["type"] as? String == "error" })?["error"] as? [String: Any] {
+                return ((error["data"] as? [String: Any])?["message"] as? String ?? error["name"] as? String).map { String($0.prefix(300)) } ?? "OpenCode did not finish this turn."
+            }
+            if status == 0 { return nil }
         }
         let line = errors.split(separator: "\n").last { !$0.contains(" WARN ") && !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         return line.map { String($0.prefix(300)) } ?? "\(thread.source.appName) did not take the message."
@@ -579,6 +618,8 @@ struct AgentChatSource {
         case .claudeApp:
             guard let claude = CStateAgentLauncher.executable("claude") else { throw AgentChatFailure.message("The claude command is not on this Mac.") }
             return AgentCommand(executable: claude, arguments: ["-p", "--safe-mode", "--no-session-persistence", "--model", "haiku", "--tools", ""], folder: folder)
+        // OpenCode keeps every question as a chat, so the summary would show up in the list.
+        case .openCode: throw AgentChatFailure.message("OpenCode cannot sum up a chat without a new chat.")
         }
     }
 
@@ -661,7 +702,8 @@ struct AgentCommand {
         do {
             let out = try file("out"), err = try file("err"), process = Process()
             process.executableURL = executable; process.arguments = arguments; process.currentDirectoryURL = folder
-            process.environment = Self.environment
+            // OpenCode takes its folder from here and not from the place where it runs.
+            process.environment = Self.environment.merging(["PWD": folder.path]) { $1 }
             process.standardInput = input == nil ? FileHandle.nullDevice : try FileHandle(forReadingFrom: file("in", input ?? ""))
             process.standardOutput = try FileHandle(forWritingTo: out); process.standardError = try FileHandle(forWritingTo: err)
             process.terminationHandler = { process in

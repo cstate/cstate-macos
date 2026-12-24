@@ -209,8 +209,8 @@ final class OperatorViewModel: ObservableObject {
     }
 
     var boardHarnesses: [String] {
-        let claude = snapshot.codexThreads.contains { $0.source == .claudeApp }
-        return ["All harnesses", BoardChatSource.codex.appName] + (claude ? [BoardChatSource.claudeApp.appName] : [])
+        let others = [BoardChatSource.claudeApp, .openCode].filter { source in snapshot.codexThreads.contains { $0.source == source } }
+        return ["All harnesses", BoardChatSource.codex.appName] + others.map(\.appName)
     }
 
     var boardProjects: [String] {
@@ -358,6 +358,9 @@ final class OperatorViewModel: ObservableObject {
         switch thread.source {
         case .codex: openInCodex(thread)
         case .claudeApp: ClaudeAppSessionMirrorAdapter.open(sessionID: thread.id)
+        case .openCode:
+            guard OpenCodeChats.isSession(thread.id), let program = CStateAgentLauncher.executable("opencode") else { return }
+            try? CStateAgentLauncher.open(program, ["--session", thread.id], directory: URL(fileURLWithPath: thread.cwd, isDirectory: true))
         }
     }
 

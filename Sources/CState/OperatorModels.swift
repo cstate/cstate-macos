@@ -35,17 +35,19 @@ struct CodexThreadMessage: Equatable, Identifiable {
     let createdAt: Date
 }
 
-/// The desktop app that keeps a chat on the board. Codex threads and the
-/// sessions of the Claude app share one board and one model.
+/// The agent that keeps a chat on the board. Codex threads, the sessions of
+/// the Claude app and the ones of OpenCode share one board and one model.
 enum BoardChatSource: String, Equatable, CaseIterable {
     case codex
     case claudeApp
+    case openCode
 
     /// The name in the agent filter and in "Open in …".
     var appName: String {
         switch self {
         case .codex: "Codex"
         case .claudeApp: "Claude"
+        case .openCode: "OpenCode"
         }
     }
 
@@ -54,6 +56,7 @@ enum BoardChatSource: String, Equatable, CaseIterable {
         switch self {
         case .codex: "codex"
         case .claudeApp: "claude-code"
+        case .openCode: "opencode"
         }
     }
 

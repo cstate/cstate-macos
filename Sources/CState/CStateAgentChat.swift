@@ -30,6 +30,12 @@ import SwiftUI
     @Published private(set) var startedAt: Date?
     /// What the person is typing. It stays when the chat closes, until cState quits.
     @Published var draft = ""
+    /// The earlier message that the person changes now. It and all after it leave the chat when the new text goes out.
+    @Published private(set) var rewind: AgentRewind?
+    /// What the field held before that.
+    private var aside = ""
+    /// The first message that is out of the chat already, while the agent still writes the new one.
+    private var cut: String?
     /// When the last answer from here went out, once its turn is over. The app's own record still shows the old question for a while.
     @Published private(set) var answeredAt: Date?
     private var limit = 40
@@ -71,7 +77,7 @@ import SwiftUI
     /// The views that show the chat now.
     var viewers = 0
     /// Nobody looks, nothing runs and nothing of the person would get lost.
-    var isIdle: Bool { viewers <= 0 && draft.isEmpty && sending == .no && pending == nil && !summarizing && answeredAt == nil && choice == AgentTurnSettings() }
+    var isIdle: Bool { viewers <= 0 && draft.isEmpty && rewind == nil && sending == .no && pending == nil && !summarizing && answeredAt == nil && choice == AgentTurnSettings() }
 
     /// Reads the chat when it changed. Who has it open costs more to find out, so that is asked every 15 seconds, and again right before a message goes out.
     /// The models and the settings change less often, so they are read once a minute.
@@ -97,7 +103,8 @@ import SwiftUI
         // The App Store version reads only the last messages that the board already has.
         let page = next.page ?? (thread.messages.isEmpty ? nil : AgentChatPage(entries: thread.messages.map { .message($0) }, hasEarlier: false))
         if let page {
-            if page.entries != entries { entries = page.entries }
+            let shown = cut.flatMap { cut in page.entries.firstIndex { $0.id == cut } }.map { Array(page.entries[..<$0]) } ?? page.entries
+            if shown != entries { entries = shown }
             if page.hasEarlier != hasEarlier { hasEarlier = page.hasEarlier }
             if let pending, page.messages.contains(where: { $0.role == .user && $0.createdAt >= pending.createdAt.addingTimeInterval(-2) && $0.text == pending.text }) { self.pending = nil }
         }
@@ -111,7 +118,42 @@ import SwiftUI
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, sending == .no else { return }
         isRemote = false
-        await start(text, route: await nextRoute(), open: open)
+        let route = await nextRoute()
+        // Only cState can send an old message again, and only while no app has the chat open.
+        if rewind != nil, route != .run { sending = .no; problem = Self.closed(route, in: thread.source); return }
+        await start(text, route: route, from: rewind, open: open)
+    }
+
+    // MARK: Going back
+
+    /// Why an earlier message cannot change now. Nil when it can.
+    private static func closed(_ route: AgentChatRoute?, in source: BoardChatSource) -> String? {
+        switch route {
+        case .run: nil
+        case .queue: "Codex has this chat open. Close it in Codex first, then edit the message here."
+        case .paste(let why): why + " Close it there first, then edit the message here."
+        case nil: "cState still looks at this chat. Try again in a moment."
+        }
+    }
+    /// Puts an earlier message in the field. Nothing changes until the person sends it.
+    func edit(_ message: CodexThreadMessage, images: Int) {
+        guard sending == .no, pending == nil, let place = entries.firstIndex(where: { $0.id == message.id }) else { return }
+        problem = nil; note = nil
+        if let why = Self.closed(route, in: thread.source) { note = why; return }
+        if rewind == nil { aside = draft }
+        rewind = AgentRewind(message: message, images: images, later: entries[(place + 1)...].count { $0.message != nil })
+        draft = message.text
+        let source = source
+        // The agent can still have a reason against it, and the person hears that before the new text is there.
+        Task {
+            guard let why = await Task.detached(priority: .userInitiated, operation: { source.block(before: message.id) }).value, rewind?.message.id == message.id, sending == .no else { return }
+            stopEditing(); note = why
+        }
+    }
+    func undoesFiles(_ on: Bool) { rewind?.undoesFiles = on }
+    func stopEditing() {
+        guard rewind != nil, sending == .no else { return }
+        rewind = nil; draft = aside; aside = ""; problem = nil
     }
     /// The app can open the chat at any time, so this asks again right before a message goes out.
     private func nextRoute() async -> AgentChatRoute {
@@ -149,8 +191,9 @@ import SwiftUI
         return content
     }
 
-    private func start(_ text: String, route: AgentChatRoute, open: @escaping () -> Void) async {
+    private func start(_ text: String, route: AgentChatRoute, from rewind: AgentRewind? = nil, open: @escaping () -> Void) async {
         let source = source
+        turnRewind = rewind
         do {
             switch route {
             case .paste:
@@ -165,9 +208,15 @@ import SwiftUI
                     Task { @MainActor in self?.finish(result, text: text, sent: "Sent. \(source.thread.source.appName) reads it when its turn ends.") }
                 }
             case .run:
+                if let rewind {
+                    cut = rewind.message.id
+                    if let place = entries.firstIndex(where: { $0.id == rewind.message.id }) { entries = Array(entries[..<place]) }
+                }
                 show(text)
                 let choice = choice
-                let command = try await Task.detached { try source.turn(choice) }.value
+                let command = try await Task.detached(priority: .userInitiated) {
+                    try source.turn(choice, extra: rewind.map { try source.goBack(before: $0.message.id, undoesFiles: $0.undoesFiles) } ?? [])
+                }.value
                 process = try command.start(input: text) { [weak self] result in Task { @MainActor in self?.finish(result, text: text, sent: nil) } }
                 sending = .running
             }
@@ -179,22 +228,36 @@ import SwiftUI
         pending = CodexThreadMessage(id: "pending", role: .user, text: text, createdAt: Date())
         startedAt = pending?.createdAt
         // What the person types on this Mac stays when the answer comes from the iPhone.
-        if !isRemote { draft = "" }
+        if !isRemote { draft = aside; aside = ""; rewind = nil }
+    }
+    /// The message that this turn took out of the chat.
+    private var turnRewind: AgentRewind?
+    /// Reads the chat as the agent has it now, with no message held back.
+    private func settle() async {
+        cut = nil; stamp = nil
+        await reload()
     }
     private func finish(_ result: AgentCommand.Result, text: String, sent: String?) {
         process = nil
         // A stopped turn is in the chat already. Its message must not come back as a draft.
-        if stopped { sending = .no; note = "Stopped."; answeredAt = startedAt; Task { await reload(); pending = nil }; return }
+        if stopped { sending = .no; note = "Stopped."; answeredAt = startedAt; Task { await settle(); pending = nil }; return }
         if let problem = source.problem(status: result.status, output: result.output, errors: result.errors) { fail(problem, text: text); return }
         sending = .no; note = sent; answeredAt = startedAt
-        Task { await reload(); if sent == nil { pending = nil } }
+        Task { await settle(); if sent == nil { pending = nil } }
     }
     private func fail(_ text: String, text message: String) {
         sending = .no; process = nil; problem = text
         Task {
-            await reload()
+            await settle()
             // The agent can fail after it took the message. Then the message is in the chat and does not come back.
-            if pending != nil { pending = nil; if draft.isEmpty, !isRemote { draft = message } }
+            if pending != nil {
+                pending = nil
+                if !isRemote, draft.isEmpty || turnRewind != nil {
+                    // The old message is still there when the agent did not go back, so the person goes on with its change.
+                    if let old = turnRewind, entries.contains(where: { $0.id == old.message.id }) { rewind = old; aside = draft }
+                    draft = message
+                }
+            }
         }
     }
 
@@ -317,7 +380,7 @@ struct AgentChatHeader: View {
 
     // MARK: Summary
 
-    private var canSummarize: Bool { CStateAgentLauncher.canStart && chat.entries.contains { $0.message != nil } }
+    private var canSummarize: Bool { CStateAgentLauncher.canStart && thread.source != .openCode && chat.entries.contains { $0.message != nil } }
     /// What the app itself wrote about the last turn.
     private var turn: String { thread.source == .claudeApp ? aiPreview(thread.preview) : "" }
     private var summary: some View {
@@ -359,7 +422,8 @@ struct AgentChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             AgentTranscript(entries: chat.entries, pending: chat.pending, asked: chat.asked, isLive: chat.isLive, startedAt: chat.sending == .running ? chat.startedAt : nil,
-                            hasEarlier: chat.hasEarlier, loaded: chat.loaded, readable: chat.readable, source: thread.source, folder: thread.cwd) { await chat.showEarlier() }
+                            hasEarlier: chat.hasEarlier, loaded: chat.loaded, readable: chat.readable, source: thread.source, folder: thread.cwd, editing: chat.rewind?.message.id,
+                            edit: CStateAgentLauncher.canStart ? { chat.edit($0, images: $1) } : nil) { await chat.showEarlier() }
                 .equatable()
             composer
         }
@@ -387,11 +451,12 @@ struct AgentChatView: View {
         let empty = chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let running = chat.sending == .running, ready = !empty && chat.sending == .no && chat.route != nil
         return VStack(alignment: .leading, spacing: 8) {
-            if let options = chat.options { answers(options) }
+            if let options = chat.options, chat.rewind == nil { answers(options) }
             if let problem = chat.problem { notice(problem, icon: "warning-circle", tone: .red) }
             else if let note = thread.remoteWorkNote, !chat.isAnswered { notice(note, icon: "warning", tone: aiTone(thread.remoteWorkState())) }
             VStack(alignment: .leading, spacing: 6) {
-                AgentComposerField(text: $chat.draft, placeholder: chat.asked == nil ? "Message \(thread.source.appName)" : "Answer \(thread.source.appName)", onSend: send)
+                if let rewind = chat.rewind { AgentRewindLine(chat: chat, rewind: rewind) }
+                AgentComposerField(text: $chat.draft, placeholder: chat.rewind != nil ? "Your new message" : chat.asked == nil ? "Message \(thread.source.appName)" : "Answer \(thread.source.appName)", editing: chat.rewind?.message.id, onSend: send)
                     .padding(.horizontal, 8).padding(.top, 6)
                 HStack(spacing: 8) {
                     AgentTurnMenus(chat: chat, folder: viewModel.boardProjectName(thread))
@@ -435,6 +500,38 @@ struct AgentChatView: View {
     private func send() {
         guard chat.route != nil else { return }
         Task { await chat.send { viewModel.openInApp(thread) } }
+    }
+}
+
+/// Over the field while an earlier message changes: what leaves the chat, what stays, and the way out.
+private struct AgentRewindLine: View {
+    @ObservedObject var chat: AgentChat
+    let rewind: AgentRewind
+    private var source: BoardChatSource { chat.thread.source }
+
+    private var words: String {
+        let later = rewind.later == 0 ? "It replaces the old message." : rewind.later == 1 ? "The message after it leaves the chat." : "The \(rewind.later) messages after it leave the chat."
+        let images = rewind.images == 0 ? "" : rewind.images == 1 ? " Its image does not go out again." : " Its images do not go out again."
+        return later + images + (rewind.undoesFiles ? "" : " Files stay as they are.")
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 10) {
+                CSIcon("pencil-simple", .bold, size: 14).foregroundStyle(CSMac.icon).csWidth(20).padding(.top, 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Edit an earlier message").csFont(.callout, .semibold)
+                    Text(words).csFont(.callout).foregroundStyle(CSColor.secondary).fixedSize(horizontal: false, vertical: true)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Button("Cancel") { chat.stopEditing() }.csButton().fixedSize()
+            }
+            if source.canUndoFiles {
+                Toggle(isOn: Binding(get: { rewind.undoesFiles }, set: { chat.undoesFiles($0) })) {
+                    Text("Also undo the file changes that \(source.appName) made since then").csFont(.callout).fixedSize(horizontal: false, vertical: true)
+                }.toggleStyle(CSMacCheckStyle()).padding(.leading, 30)
+            }
+        }
+        .padding(.leading, 8).padding(.trailing, 4).padding(.top, 4).padding(.bottom, 6)
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -814,6 +911,9 @@ private struct AgentTranscript: View, Equatable {
     let readable: Bool
     let source: BoardChatSource
     let folder: String
+    /// The message that the person changes. It and the ones after it are pale, because they leave the chat.
+    let editing: String?
+    let edit: ((CodexThreadMessage, Int) -> Void)?
     let earlier: () async -> Void
 
     @State private var atEnd = true
@@ -825,12 +925,13 @@ private struct AgentTranscript: View, Equatable {
 
     static func == (a: Self, b: Self) -> Bool {
         a.entries == b.entries && a.pending == b.pending && a.asked == b.asked && a.isLive == b.isLive && a.startedAt == b.startedAt && a.hasEarlier == b.hasEarlier
-            && a.loaded == b.loaded && a.readable == b.readable && a.source == b.source && a.folder == b.folder
+            && a.loaded == b.loaded && a.readable == b.readable && a.source == b.source && a.folder == b.folder && a.editing == b.editing
     }
 
     var body: some View {
         let parts = AgentChatPart.parts(entries, isLive: isLive)
         let lastAnswer = parts.last { if case .agent = $0 { return true }; return false }?.id
+        let leaves = editing.flatMap { id in parts.firstIndex { $0.id == id } } ?? .max
         GeometryReader { area in
             ScrollViewReader { scroll in
                 ScrollView {
@@ -839,6 +940,7 @@ private struct AgentTranscript: View, Equatable {
                         if hasEarlier { earlierButton(scroll, first: parts.first?.id) }
                         ForEach(Array(parts.enumerated()), id: \.element.id) { index, part in
                             row(part, isLast: part.id == lastAnswer && !isLive, endsTurn: endsTurn(parts, index)).id(part.id)
+                                .opacity(index >= leaves ? 0.35 : 1).animation(CSMac.ease(0.16), value: leaves)
                                 .padding(.top, index == 0 ? 0 : gap(parts[index - 1], part))
                         }
                         if let pending {
@@ -885,7 +987,7 @@ private struct AgentTranscript: View, Equatable {
     }
     @ViewBuilder private func row(_ part: AgentChatPart, isLast: Bool, endsTurn: Bool) -> some View {
         switch part {
-        case .person(let message, let images): AgentPersonMessage(text: message.text, images: images, date: message.createdAt)
+        case .person(let message, let images): AgentPersonMessage(text: message.text, images: images, date: message.createdAt, edit: message.text.isEmpty ? nil : edit.map { edit in { edit(message, images) } })
         case .agent(let message): AgentAnswer(message: message, folder: folder, isLast: isLast, hasTools: endsTurn).equatable()
         case .work(_, let entries, let seconds): AgentWork(entries: entries, seconds: seconds, folder: folder)
         }
@@ -962,6 +1064,7 @@ private struct AgentPersonMessage: View {
     let text: String
     let images: Int
     var date: Date = .distantPast
+    var edit: (() -> Void)?
     @State private var isOpen = false
     @State private var hover = false
     @CSScale private var scale
@@ -985,9 +1088,9 @@ private struct AgentPersonMessage: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 9)
             .background(CSMac.fill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .contextMenu { if !text.isEmpty { Button("Copy Message") { CSClipboard.copy(text) } } }
+            .contextMenu { if !text.isEmpty { Button("Copy Message") { CSClipboard.copy(text) }; if let edit { Button("Edit Message…", action: edit) } } }
             .padding(.leading, 56)
-            AgentMessageTools(text: text, date: date, isShown: hover, isTrailing: true)
+            AgentMessageTools(text: text, date: date, isShown: hover, isTrailing: true, edit: edit)
         }
         .frame(maxWidth: .infinity, alignment: .trailing).contentShape(Rectangle()).onHover { hover = $0 }
         .accessibilityElement(children: .contain).accessibilityLabel("You")
@@ -1020,10 +1123,15 @@ private struct AgentMessageTools: View {
     let date: Date
     let isShown: Bool
     let isTrailing: Bool
+    var edit: (() -> Void)?
     @StateObject private var copied = CSMacFlash()
     var body: some View {
         HStack(spacing: 6) {
             if isTrailing { time }
+            if let edit {
+                Button(action: edit) { CSIcon("pencil-simple", size: 15) }
+                    .buttonStyle(CSMacIconButtonStyle()).help("Edit this message and go on from here").accessibilityLabel("Edit message").padding(.horizontal, -6)
+            }
             Button { CSClipboard.copy(text); copied.fire("Copied") } label: { CSMacSwapIcon("copy", "check", on: copied.on, weight: .regular, toWeight: .bold, size: 15) }
                 .buttonStyle(CSMacIconButtonStyle()).help("Copy message").accessibilityLabel("Copy message").padding(.horizontal, -6)
             if !isTrailing { time }
@@ -1661,12 +1769,15 @@ private final class AgentCodeLayout: NSLayoutManager {
 private struct AgentComposerField: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
+    /// The earlier message in the field. A new one takes the keys, with the cursor at its end.
+    var editing: String?
     let onSend: () -> Void
     @AppStorage(CSTypeface.key) private var typeface = CSTypeface.acari.rawValue
     @AppStorage(CSTextSize.key) private var step = 0
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: AgentComposerField
+        var editing: String?
         init(_ parent: AgentComposerField) { self.parent = parent }
         func textDidChange(_ notification: Notification) {
             guard let view = notification.object as? NSTextView else { return }
@@ -1714,6 +1825,10 @@ private struct AgentComposerField: NSViewRepresentable {
         if view.placeholder != placeholder { view.placeholder = placeholder; view.setAccessibilityLabel(placeholder); view.needsDisplay = true }
         // Text in the middle of an input method stays alone.
         if view.string != text, !view.hasMarkedText() { view.string = text; view.needsDisplay = true }
+        if context.coordinator.editing != editing {
+            context.coordinator.editing = editing
+            if editing != nil { DispatchQueue.main.async { view.window?.makeFirstResponder(view); view.setSelectedRange(NSRange(location: (view.string as NSString).length, length: 0)); view.scrollRangeToVisible(view.selectedRange()) } }
+        }
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView scroll: NSScrollView, context: Context) -> CGSize? {
         guard let view = scroll.documentView as? NSTextView, let font = view.font else { return nil }

@@ -54,7 +54,7 @@ struct CodexThreadMirrorAdapter {
         let sql = """
         SELECT t.id, COALESCE(NULLIF(TRIM(t.name), ''), t.title), t.preview, t.first_user_message, t.cwd,
                t.archived, t.is_pinned, t.thread_section_id, s.name,
-               t.section_position, p.name, t.recency_at_ms
+               t.section_position, p.name, t.recency_at_ms, t.rollout_path
         FROM threads t
         LEFT JOIN thread_sections s ON s.id = t.thread_section_id
         LEFT JOIN projects p ON p.id = t.project_id
@@ -72,7 +72,7 @@ struct CodexThreadMirrorAdapter {
 
         // One statement for all chats, so SQLite does not read the question again for each one.
         let turns = history.flatMap { prepare(Self.turnQuestion, $0) }, items = history.flatMap { prepare(Self.messageQuestion, $0) }
-        let ends = history.flatMap { prepare("SELECT MAX(rollout_ordinal) FROM thread_items WHERE thread_id = ?;", $0) }
+        let ends = history.flatMap { prepare("SELECT MAX(rollout_ordinal) FROM thread_items WHERE thread_id = ? AND rollout_ordinal < ?;", $0) }
         defer { for statement in [turns, items, ends] { sqlite3_finalize(statement) } }
 
         var threads: [CodexThreadMirror] = []
@@ -80,20 +80,21 @@ struct CodexThreadMirrorAdapter {
         while sqlite3_step(statement) == SQLITE_ROW {
             let id = text(statement, 0)
             guard !id.isEmpty else { continue }
-            let latestTurn = turns.flatMap { self.latestTurn(for: id, statement: $0) }
+            let pieces = pieces(of: id, path: text(statement, 12), history: history)
+            let latestTurn = turns.flatMap { statement in pieces.lazy.compactMap { self.latestTurn(for: $0, statement: statement) }.first }
             let completedAt = latestTurn?.completedAt
             let threadStatus = status(latestTurn?.status, completedAt: completedAt)
             // The messages stay the same while the chat has no new item and no turn runs.
-            let end = ends.flatMap { lastItem(of: id, statement: $0) }
+            let end = ends.flatMap { statement in pieces.lazy.compactMap { self.lastItem(of: $0, statement: statement) }.first }
             let messages: [CodexThreadMessage]
             if threadStatus != .running, let end, let old = cache?.messages[id], old.end == end, old.completedAt == completedAt {
                 messages = old.messages
             } else {
-                messages = items.map { statement in autoreleasepool { recentMessages(for: id, statement: statement) } } ?? []
+                messages = items.map { statement in autoreleasepool { recentMessages(for: pieces, statement: statement) } } ?? []
             }
             if threadStatus != .running, let end { kept[id] = CodexMirrorCache.Messages(end: end, completedAt: completedAt, messages: messages) }
             let recentActivity: CompanionWorkActivity? = threadStatus == .running
-                ? history.flatMap { self.recentActivity(for: id, database: $0) }
+                ? history.flatMap { self.recentActivity(for: pieces[0].id, database: $0) }
                 : nil
             threads.append(CodexThreadMirror(
                 id: id,
@@ -126,13 +127,13 @@ struct CodexThreadMirrorAdapter {
     private static let messageQuestion = """
         SELECT item_id, item_type, item_json, created_at_ms
         FROM thread_items
-        WHERE thread_id = ? AND item_type IN ('userMessage', 'agentMessage')
+        WHERE thread_id = ? AND rollout_ordinal < ? AND item_type IN ('userMessage', 'agentMessage')
         ORDER BY rollout_ordinal DESC LIMIT 4;
         """
     private static let turnQuestion = """
         SELECT status, error_json, started_at, completed_at
         FROM thread_turns
-        WHERE thread_id = ?
+        WHERE thread_id = ? AND rollout_ordinal < ?
         ORDER BY rollout_ordinal DESC LIMIT 1;
         """
 
@@ -143,52 +144,108 @@ struct CodexThreadMirrorAdapter {
     }
 
     /// The place of the newest item of a chat. The index holds it, so SQLite reads no item for it.
-    private func lastItem(of threadID: String, statement: OpaquePointer) -> Int64? {
+    private func lastItem(of piece: Piece, statement: OpaquePointer) -> Int64? {
         sqlite3_reset(statement)
-        bind(statement, 1, threadID)
+        bind(statement, 1, piece.id); sqlite3_bind_int64(statement, 2, piece.end)
         guard sqlite3_step(statement) == SQLITE_ROW, sqlite3_column_type(statement, 0) != SQLITE_NULL else { return nil }
         return sqlite3_column_int64(statement, 0)
     }
 
-    private func recentMessages(for threadID: String, statement: OpaquePointer) -> [CodexThreadMessage] {
-        sqlite3_reset(statement)
-        bind(statement, 1, threadID)
+    private func recentMessages(for pieces: [Piece], statement: OpaquePointer) -> [CodexThreadMessage] {
         var messages: [CodexThreadMessage] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
-            let kind = text(statement, 1)
-            let role: CodexThreadMessage.Role
-            switch kind {
-            case "userMessage": role = .user
-            case "agentMessage": role = .agent
-            default: continue
+        for piece in pieces where messages.count < 4 {
+            sqlite3_reset(statement)
+            bind(statement, 1, piece.id); sqlite3_bind_int64(statement, 2, piece.end)
+            while messages.count < 4, sqlite3_step(statement) == SQLITE_ROW {
+                let kind = text(statement, 1)
+                let role: CodexThreadMessage.Role
+                switch kind {
+                case "userMessage": role = .user
+                case "agentMessage": role = .agent
+                default: continue
+                }
+                guard let body = messageText(text(statement, 2)), !body.isEmpty else { continue }
+                messages.append(CodexThreadMessage(
+                    id: text(statement, 0),
+                    role: role,
+                    text: body,
+                    createdAt: date(statement, 3) ?? Date.distantPast
+                ))
             }
-            guard let body = messageText(text(statement, 2)), !body.isEmpty else { continue }
-            messages.append(CodexThreadMessage(
-                id: text(statement, 0),
-                role: role,
-                text: body,
-                createdAt: date(statement, 3) ?? Date.distantPast
-            ))
         }
         return messages.reversed()
+    }
+
+    // MARK: Pieces
+
+    /// One file of a chat. A chat that went back to an earlier message, or that came from another chat, goes on in a new file.
+    /// The history has the items of each file under the id of that file, so a chat is read piece by piece, the newest first.
+    struct Piece: Equatable {
+        let id: String
+        /// The items from this place on are not in the chat any more.
+        var end = Int64.max
+    }
+    /// What the first line of a file says about the file before it. That line never changes.
+    private static var bases: [String: Piece?] = [:]
+    private static let basesLock = NSLock()
+
+    private func pieces(of threadID: String, path: String, history: OpaquePointer?) -> [Piece] {
+        // "rollout-<date>-<chat>.jsonl", or "rollout-<date>-<chat>_<file>.jsonl" after the chat went back.
+        let name = (path as NSString).lastPathComponent, own = name.components(separatedBy: "_").dropFirst().last.map { String($0.prefix(36)) }
+        var pieces = [Piece(id: own ?? threadID)], file: String? = path
+        while pieces.count < 24, let next = file {
+            guard FileManager.default.fileExists(atPath: next) else {
+                // Codex packs old files. The items themselves then tell where the new file starts.
+                if pieces.count == 1, own != nil, let history, let first = prepare("SELECT MIN(rollout_ordinal) FROM thread_items WHERE thread_id = ?;", history) {
+                    bind(first, 1, pieces[0].id)
+                    if sqlite3_step(first) == SQLITE_ROW, sqlite3_column_type(first, 0) != SQLITE_NULL { pieces.append(Piece(id: threadID, end: sqlite3_column_int64(first, 0))) }
+                    sqlite3_finalize(first)
+                }
+                break
+            }
+            guard let base = Self.base(of: next), !pieces.contains(where: { $0.id == base.id }) else { break }
+            pieces.append(base)
+            file = Self.file(of: base.id, beside: path)
+        }
+        return pieces
+    }
+    private static func base(of path: String) -> Piece? {
+        basesLock.lock(); defer { basesLock.unlock() }
+        if let known = bases[path] { return known }
+        guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? handle.close() }
+        var line = Data()
+        while line.count < 4 << 20, let more = try? handle.read(upToCount: 64 << 10), !more.isEmpty {
+            line.append(more)
+            if let end = more.firstIndex(of: 0x0A) { line.removeLast(more.endIndex - end); break }
+        }
+        // A file that is new can still wait for its first line.
+        guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return nil }
+        let base = (object["payload"] as? [String: Any])?["history_base"] as? [String: Any]
+        let found = (base?["thread_id"] as? String).flatMap { id in (base?["end_ordinal_exclusive"] as? NSNumber).map { Piece(id: id, end: $0.int64Value) } }
+        bases[path] = .some(found)
+        return found
+    }
+    /// The file with this id. The id starts with the time it was made, and Codex keeps the files in a folder for each day.
+    private static func file(of id: String, beside path: String) -> String? {
+        guard UUID(uuidString: id) != nil, let time = UInt64(id.replacingOccurrences(of: "-", with: "").prefix(12), radix: 16), let sessions = path.range(of: "/sessions/") else { return nil }
+        let day = Calendar.current.dateComponents([.year, .month, .day], from: Date(timeIntervalSince1970: Double(time) / 1_000))
+        let folder = String(path[..<sessions.upperBound]) + String(format: "%04d/%02d/%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
+        return names.first { $0.hasSuffix("-\(id).jsonl") && !$0.contains("_") || $0.hasSuffix("_\(id).jsonl") }.map { folder + "/" + $0 }
     }
 
     /// The newest messages of one chat with their whole text and the steps between them, oldest first, for the chat view.
     func chat(_ threadID: String, limit: Int) -> AgentChatPage? {
         guard let database = openReadOnly(historyDatabaseURL) else { return nil }
         defer { sqlite3_close(database) }
-        // The message just before the page. With none, the page holds the whole chat.
-        var edge: OpaquePointer?
-        guard sqlite3_prepare_v2(database, """
+        // The message just before the page. With none, the page holds the whole piece.
+        guard let edge = prepare("""
         SELECT rollout_ordinal FROM thread_items
-        WHERE thread_id = ? AND item_type IN ('userMessage', 'agentMessage')
+        WHERE thread_id = ? AND rollout_ordinal < ? AND item_type IN ('userMessage', 'agentMessage')
         ORDER BY rollout_ordinal DESC LIMIT 1 OFFSET ?;
-        """, -1, &edge, nil) == SQLITE_OK, let edge else { return nil }
+        """, database) else { return nil }
         defer { sqlite3_finalize(edge) }
-        bind(edge, 1, threadID)
-        sqlite3_bind_int(edge, 2, Int32(limit))
-        let hasEarlier = sqlite3_step(edge) == SQLITE_ROW
-        let after = hasEarlier ? sqlite3_column_int64(edge, 0) : -1
 
         // The output of a command and the bytes of a picture can be very large, so they stay in the database.
         let sql = """
@@ -202,18 +259,27 @@ struct CodexThreadMirrorAdapter {
             WHEN item_type = 'imageGeneration' THEN json_object('status', json_extract(item_json, '$.status'))
             ELSE item_json END, created_at_ms
         FROM thread_items
-        WHERE thread_id = ? AND rollout_ordinal > ? AND item_type IN ('userMessage', 'agentMessage', 'plan', 'commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall', 'webSearch', 'imageView', 'imageGeneration')
+        WHERE thread_id = ? AND rollout_ordinal > ? AND rollout_ordinal < ? AND item_type IN ('userMessage', 'agentMessage', 'plan', 'commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall', 'webSearch', 'imageView', 'imageGeneration')
         ORDER BY rollout_ordinal DESC LIMIT 4000;
         """
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return nil }
         defer { sqlite3_finalize(statement) }
-        bind(statement, 1, threadID)
-        sqlite3_bind_int64(statement, 2, after)
-        var entries: [AgentChatEntry] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
-            guard let object = try? JSONSerialization.jsonObject(with: Data(text(statement, 2).utf8)) as? [String: Any] else { continue }
-            if let entry = Self.entry(text(statement, 0), type: text(statement, 1), object: object, at: date(statement, 3) ?? .distantPast) { entries.append(entry) }
+        var entries: [AgentChatEntry] = [], left = limit, hasEarlier = false
+        let pieces = pieces(of: threadID, path: rolloutPath(threadID) ?? "", history: database)
+        for (index, piece) in pieces.enumerated() {
+            sqlite3_reset(edge)
+            bind(edge, 1, piece.id); sqlite3_bind_int64(edge, 2, piece.end); sqlite3_bind_int(edge, 3, Int32(left))
+            let isCut = sqlite3_step(edge) == SQLITE_ROW
+            sqlite3_reset(statement)
+            bind(statement, 1, piece.id); sqlite3_bind_int64(statement, 2, isCut ? sqlite3_column_int64(edge, 0) : -1); sqlite3_bind_int64(statement, 3, piece.end)
+            while sqlite3_step(statement) == SQLITE_ROW {
+                let type = text(statement, 1)
+                if type == "userMessage" || type == "agentMessage" { left -= 1 }
+                guard let object = try? JSONSerialization.jsonObject(with: Data(text(statement, 2).utf8)) as? [String: Any] else { continue }
+                if let entry = Self.entry(text(statement, 0), type: type, object: object, at: date(statement, 3) ?? .distantPast) { entries.append(entry) }
+            }
+            if isCut || left <= 0 { hasEarlier = isCut || index + 1 < pieces.count; break }
         }
         return AgentChatPage(entries: entries.reversed(), hasEarlier: hasEarlier)
     }
@@ -272,6 +338,23 @@ struct CodexThreadMirrorAdapter {
         }
     }
 
+    /// The turn that a message of the person belongs to, and whether it started the turn.
+    func turn(of itemID: String, in threadID: String) -> (id: String, isFirst: Bool)? {
+        guard let database = openReadOnly(historyDatabaseURL) else { return nil }
+        defer { sqlite3_close(database) }
+        guard let statement = prepare("""
+        SELECT i.turn_id, t.first_user_item_id FROM thread_items i JOIN thread_turns t ON t.thread_id = i.thread_id AND t.turn_id = i.turn_id
+        WHERE i.thread_id = ? AND i.rollout_ordinal < ? AND i.item_id = ? AND i.item_type = 'userMessage';
+        """, database) else { return nil }
+        defer { sqlite3_finalize(statement) }
+        for piece in pieces(of: threadID, path: rolloutPath(threadID) ?? "", history: database) {
+            sqlite3_reset(statement)
+            bind(statement, 1, piece.id); sqlite3_bind_int64(statement, 2, piece.end); bind(statement, 3, itemID)
+            if sqlite3_step(statement) == SQLITE_ROW { return (text(statement, 0), optionalText(statement, 1).map { $0 == itemID } ?? true) }
+        }
+        return nil
+    }
+
     /// The model and the effort the chat uses.
     func settings(_ threadID: String) -> AgentTurnSettings {
         guard let database = openReadOnly(stateDatabaseURL) else { return AgentTurnSettings() }
@@ -296,11 +379,11 @@ struct CodexThreadMirrorAdapter {
     }
 
     private func latestTurn(
-        for threadID: String,
+        for piece: Piece,
         statement: OpaquePointer
     ) -> (status: String?, errorJSON: String?, startedAt: Date?, completedAt: Date?)? {
         sqlite3_reset(statement)
-        bind(statement, 1, threadID)
+        bind(statement, 1, piece.id); sqlite3_bind_int64(statement, 2, piece.end)
         guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
         return (
             optionalText(statement, 0),

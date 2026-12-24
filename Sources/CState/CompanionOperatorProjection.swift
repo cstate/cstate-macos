@@ -42,7 +42,7 @@ enum CompanionOperatorProjection {
                 updatedAt: thread.updatedAt, activity: thread.recentActivity,
                 folderID: thread.cwd.isEmpty ? nil : key("folder", thread.cwd),
                 folderName: thread.cwd.isEmpty ? nil : String(URL(fileURLWithPath: thread.cwd).lastPathComponent.prefix(100)),
-                source: thread.source == .claudeApp ? "claude" : "codex",
+                source: thread.source == .claudeApp ? "claude" : thread.source == .openCode ? "opencode" : "codex",
                 question: isOpen(thread) ? thread.question.map { String($0.summary.prefix(300)) } : nil,
                 questionText: isOpen(thread) ? thread.question.map { String($0.text.prefix(8_000)) } : nil)
         } : []
