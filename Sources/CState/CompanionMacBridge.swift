@@ -1,3 +1,4 @@
+import AppKit
 import CloudKit
 import Combine
 import Foundation
@@ -115,6 +116,11 @@ final class CompanionMacBridge {
     private var iCloudObserver: AnyCancellable?
     private var removalTask: Task<Void, Never>?
     private var lastRemovalAt: Date?
+    // The direct link to the person's own devices, and the sealed items on their computers.
+    private var directTask: Task<Void, Never>?
+    private var sleepObserver: AnyCancellable?
+    private var meshStatusSentAt = Date.distantPast
+    private var takenFiles: Set<UUID> = []
 
     private(set) var diagnostics = CompanionSyncDiagnostics() {
         didSet { if diagnostics != oldValue { onDiagnosticsChange?(diagnostics) } }
@@ -174,6 +180,9 @@ final class CompanionMacBridge {
             Task { @MainActor in self?.relayTick() }
         }
         relayTimer?.tolerance = 1.5
+        directTask = Task { @MainActor [weak self] in await self?.serveDirect() }
+        sleepObserver = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)
+            .sink { [weak self] _ in Task { @MainActor in await self?.leaveStatus(always: true) } }
         iCloudObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.followICloudSwitch() } }
@@ -273,6 +282,154 @@ final class CompanionMacBridge {
         relayTask = nil
         iCloudObserver = nil
         removalTask?.cancel()
+        sleepObserver = nil
+        if directTask != nil { Task { @MainActor in _ = try? await CSLink.send(CSLocation.hereID, "DELETE", "v1/mac") } }
+        directTask?.cancel()
+        directTask = nil
+    }
+
+    // MARK: Direct link and mesh
+
+    /// The person's iPhone can ask this Mac itself, without iCloud or cState Cloud. The program `cstate-monitor` carries
+    /// the connection, which is encrypted from end to end. Here the app hands it the status and takes what the iPhone asks.
+    private func serveDirect() async {
+        var open = false, historySentAt = Date.distantPast, inboxAt = Date.distantPast
+        while !Task.isCancelled {
+            let usable = CSDirect.available && CSEngine.isUsed
+            // The person turned it off: the program forgets the status, the history and the files.
+            if open, !usable || !CSLink.directOn {
+                _ = try? await CSLink.send(CSLocation.hereID, "DELETE", "v1/mac")
+                open = false
+                historySentAt = .distantPast
+            }
+            guard usable, CSLink.directOn || CSLink.meshOn else { try? await Task.sleep(for: .seconds(10)); continue }
+            if CSLink.meshOn {
+                _ = await CSMesh.key()
+                try? await CSMesh.takeKey(from: CSLocation.hereID)
+                await leaveStatus()
+                if Date().timeIntervalSince(inboxAt) >= 60 { inboxAt = Date(); await takeWaitingFiles() }
+            }
+            guard CSLink.directOn else { try? await Task.sleep(for: .seconds(20)); continue }
+            do {
+                open = true
+                let data = try await CSLink.send(CSLocation.hereID, "GET", "v1/mac/work?wait=20", timeout: 40)
+                guard let answer = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw CSDirectError("The program answered with something else.") }
+                if answer["fresh"] as? Bool == true {
+                    let now = Date()
+                    try await CSLink.send(CSLocation.hereID, "PUT", "v1/mac/status", json: CompanionJSON.encoder.encode(statusProvider().refreshingLastSeen(at: now)))
+                    if now.timeIntervalSince(historySentAt) >= 300 {
+                        try await CSLink.send(CSLocation.hereID, "PUT", "v1/mac/history", json: CompanionJSON.encoder.encode(historyProvider()), timeout: 30)
+                        historySentAt = now
+                    }
+                }
+                for work in answer["work"] as? [[String: Any]] ?? [] { await run(directWork: work) }
+            } catch {
+                // The program is older, or it starts again.
+                try? await Task.sleep(for: .seconds(10))
+            }
+        }
+    }
+
+    private func run(directWork work: [String: Any]) async {
+        guard let id = work["id"] as? String, let kind = work["kind"] as? String, let fields = work["data"] as? [String: Any] else { return }
+        func read<Value: Decodable>(_ type: Value.Type, _ object: Any) -> Value? {
+            (try? JSONSerialization.data(withJSONObject: object)).flatMap { try? CompanionJSON.decoder.decode(type, from: $0) }
+        }
+        var answer: Data?
+        if kind == "command", let command = read(CompanionRemoteCommand.self, fields), command.targetDeviceID == deviceIDValue {
+            phoneWasActive()
+            let result: CompanionRemoteResult
+            if Date() >= command.expiresAt {
+                result = CompanionRemoteResult(commandID: command.id, accepted: false, executed: false, completedAt: Date(), message: "This command arrived too late. cState did not run it.")
+            } else {
+                result = await once(command) { $0.status = statusProvider().refreshingLastSeen(at: $0.completedAt) }
+                diagnostics.processedCommandCount += 1
+                diagnostics.lastCommandAt = Date()
+                relayStatusChanged()
+            }
+            answer = try? CompanionJSON.encoder.encode(result)
+        } else if kind == "file", let fileID = fields["file"] as? String, let transfer = fields["transfer"].flatMap({ read(CompanionContextTransfer.self, $0) }), transfer.targetDeviceID == deviceIDValue {
+            phoneWasActive()
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("cstate-direct-\(transfer.id.uuidString)")
+            defer { try? FileManager.default.removeItem(at: file) }
+            do {
+                try await CSLink.download(fileID, from: CSLocation.hereID, to: file)
+                answer = try? CompanionJSON.encoder.encode(receive(transfer, file: file))
+            } catch { Self.logger.error("A direct file did not arrive: \(error.localizedDescription, privacy: .public)") }
+            _ = try? await CSLink.send(CSLocation.hereID, "DELETE", "v1/mac/files/\(fileID)")
+        }
+        if let answer { _ = try? await CSLink.send(CSLocation.hereID, "PUT", "v1/mac/work/\(id)", json: answer, timeout: 30) }
+    }
+
+    private func receive(_ transfer: CompanionContextTransfer, file: URL) -> CompanionContextTransferResult {
+        if transfer.isExpired { return CompanionContextTransferResult(transferID: transfer.id, accepted: false, deliveredAt: Date(), message: "This context item expired before delivery.") }
+        diagnostics.processedContextTransferCount += 1
+        return contextTransferHandler(transfer, file)
+    }
+
+    /// A sealed copy of the status on the person's other computers, for the iPhone while this Mac sleeps.
+    private func leaveStatus(always: Bool = false) async {
+        let now = Date()
+        guard CSLink.meshOn, !CSMesh.computers.isEmpty, always || now.timeIntervalSince(meshStatusSentAt) >= 300 else { return }
+        meshStatusSentAt = now
+        guard let data = try? CompanionJSON.encoder.encode(CompanionOperatorProjection.relayed(statusProvider().refreshingLastSeen(at: now))) else { return }
+        await CSMesh.put("status/\(deviceIDValue)", data, life: 7 * 86_400)
+    }
+
+    /// Files that the iPhone left with the person's computers while this Mac was asleep.
+    private func takeWaitingFiles() async {
+        guard let waiting = await CSMesh.read(prefix: "file/\(deviceIDValue)/") else { return }
+        for (slot, data) in waiting {
+            guard let item = try? CompanionJSON.decoder.decode(CSMesh.Waiting.self, from: data), item.transfer.targetDeviceID == deviceIDValue,
+                  (1...64).contains(item.parts) else { continue }
+            let id = item.transfer.id.uuidString
+            if !takenFiles.contains(item.transfer.id), !item.transfer.isExpired {
+                var content = Data()
+                for number in 0..<item.parts {
+                    let name = "part/\(id)/\(number)"
+                    guard let part = await CSMesh.read(prefix: name)?[name] else { break }
+                    content.append(part)
+                }
+                // Not all of it is here yet.
+                guard Int64(content.count) == item.transfer.byteCount else { continue }
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent("cstate-mesh-\(id)")
+                defer { try? FileManager.default.removeItem(at: file) }
+                guard (try? content.write(to: file, options: .atomic)) != nil else { continue }
+                _ = receive(item.transfer, file: file)
+                takenFiles.insert(item.transfer.id)
+            }
+            await CSMesh.put(slot, nil, life: CompanionContextTransferPolicy.lifetime)
+            for number in 0..<item.parts { await CSMesh.put("part/\(id)/\(number)", nil, life: CompanionContextTransferPolicy.lifetime) }
+        }
+    }
+
+    /// A file for the iPhone. The program on this Mac holds it for a direct connection, and iCloud for when this Mac is off.
+    func send(_ offer: CompanionArtifactOffer, file: URL) async throws {
+        var direct = false
+        if CSLink.directOn, CSDirect.available, CSEngine.isUsed {
+            do {
+                try await CSLink.upload(file, to: CSLocation.hereID, id: offer.id.uuidString)
+                try await CSLink.send(CSLocation.hereID, "POST", "v1/mac/offers", json: CSLink.body(["offer": try CSLink.object(offer), "file": offer.id.uuidString]))
+                direct = true
+            } catch { Self.logger.error("A file is not ready for a direct connection: \(error.localizedDescription, privacy: .public)") }
+        }
+        guard iCloudOn else {
+            if direct { return }
+            throw CSDirectError("Turn on “Direct to your computers” or iCloud, and try again.")
+        }
+        do { try await cloud.send(offer, assetURL: file) } catch { if !direct { throw error } }
+    }
+
+    /// Runs a command one time, whichever way it came: the ledger goes by the nonce of the command.
+    private func once(_ command: CompanionRemoteCommand, finishing: (inout CompanionRemoteResult) -> Void) async -> CompanionRemoteResult {
+        if let entry = commandLedger[command.nonce] {
+            return entry.result ?? CompanionRemoteResult(commandID: command.id, accepted: false, executed: false, completedAt: Date(), message: "A previous attempt may have run. cState did not repeat it.")
+        }
+        markCommandExecuting(command)
+        var result = await commandHandler(command)
+        finishing(&result)
+        markCommandCompleted(command, result: result)
+        return result
     }
 
     // MARK: cState Cloud link
@@ -347,18 +504,9 @@ final class CompanionMacBridge {
                 try? await cloud.finishMacCommand(mac: deviceIDValue, id: item.id, done: false, json: nil)
                 continue
             }
-            var result: CompanionRemoteResult
-            if let entry = commandLedger[command.nonce] {
-                result = entry.result ?? CompanionRemoteResult(
-                    commandID: command.id, accepted: false, executed: false, completedAt: Date(),
-                    message: "A previous attempt may have run. cState did not repeat it."
-                )
-            } else {
-                markCommandExecuting(command)
-                result = await commandHandler(command)
-                // The messages of a chat fill most of the space that cState Cloud has for a result. The status follows on the next tick.
-                if result.operatorContent == nil { result.status = CompanionOperatorProjection.relayed(statusProvider().refreshingLastSeen(at: result.completedAt)) }
-                markCommandCompleted(command, result: result)
+            // The messages of a chat fill most of the space that cState Cloud has for a result. The status follows on the next tick.
+            let result = await once(command) {
+                if $0.operatorContent == nil { $0.status = CompanionOperatorProjection.relayed(statusProvider().refreshingLastSeen(at: $0.completedAt)) }
             }
             let json = (try? CompanionJSON.encoder.encode(result)).flatMap { String(data: $0, encoding: .utf8) }
             try? await cloud.finishMacCommand(mac: deviceIDValue, id: item.id, done: true, json: json)
@@ -662,32 +810,7 @@ final class CompanionMacBridge {
                 continue
             }
 
-            var result: CompanionRemoteResult
-            if let entry = commandLedger[commandValue.nonce] {
-                switch entry.phase {
-                case .completed:
-                    result = entry.result ?? CompanionRemoteResult(
-                        commandID: commandValue.id,
-                        accepted: false,
-                        executed: false,
-                        completedAt: Date(),
-                        message: "The previous command result was unavailable. cState did not repeat it."
-                    )
-                case .executing:
-                    result = CompanionRemoteResult(
-                        commandID: commandValue.id,
-                        accepted: false,
-                        executed: false,
-                        completedAt: Date(),
-                        message: "A previous attempt may have run. cState did not repeat it."
-                    )
-                }
-            } else {
-                markCommandExecuting(commandValue)
-                result = await commandHandler(commandValue)
-                result.status = statusProvider().refreshingLastSeen(at: result.completedAt)
-                markCommandCompleted(commandValue, result: result)
-            }
+            let result = await once(commandValue) { $0.status = statusProvider().refreshingLastSeen(at: $0.completedAt) }
 
             try await cloud.finish(command: command, result: result)
             diagnostics.processedCommandCount += 1

@@ -1447,7 +1447,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         capabilities.canSetCoolingProfile = (coolingStatus?.availableProfiles?.count ?? 0) > 1
 #endif
         capabilities.canSetSafetyPreferences = AppDistribution.supportsLidClosedAwake
-        capabilities.canReceiveContextTransfers = capabilities.supportsCloudKit
+        capabilities.canReceiveContextTransfers = capabilities.supportsCloudKit || CSLink.takesDirect
         capabilities.canUseOperator = true
         // This Mac can send a wake packet for another Mac on its network.
         capabilities.canWakeMac = true
@@ -3849,10 +3849,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task { @MainActor in
             defer { try? FileManager.default.removeItem(at: stagingDirectory) }
             do {
-                try await CompanionCloudStore().send(offer, assetURL: stagingFile)
+                try await companionBridge.send(offer, file: stagingFile)
                 presentSendFileAlert(title: "The file is in the Inbox of your iPhone", message: "You can open it there for 24 hours.")
             } catch {
-                presentSendFileAlert(title: "The file was not sent", message: "cState could not reach your private iCloud. Check that this Mac is signed in to iCloud, then try again.")
+                presentSendFileAlert(title: "The file was not sent", message: (error as? CSDirectError)?.text ?? "cState could not reach your private iCloud. Check that this Mac is signed in to iCloud, then try again.")
             }
         }
     }
