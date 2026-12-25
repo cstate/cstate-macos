@@ -9,6 +9,12 @@
 - **Vendors:** your own check runs next to the status page of GitHub, Cloudflare, Claude and 24 others. One tap writes the post. Export the outages of a month.
 
 
+## Unreleased faster board — 2026-12-24
+
+- **AI → Board** opens much faster. Chats of Codex show first, and the chats of the Claude app follow.
+- The board, the sessions and the agents show the shape of their content while they load. Before, the board looked empty and Sessions said "No sessions yet".
+- Cards slide when they change column or order, and columns come in one after the other. Reduce Motion turns this off.
+
 ## Unreleased new license — 2026-12-24
 
 - The source of cState for the Mac has the MPL-2.0 license in place of MIT. If you pass on a changed version, you share the files that you changed.

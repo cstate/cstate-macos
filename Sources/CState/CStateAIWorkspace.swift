@@ -21,11 +21,11 @@ struct OperatorAIWorkspace: View {
                 .padding(.horizontal, CSMac.margin).padding(.top, 4).padding(.bottom, 12)
             ZStack(alignment: .topLeading) {
                 switch tab {
-                case "usage": AIUsage(viewModel: viewModel).transition(.opacity)
-                case "sessions": AISessions(viewModel: viewModel).transition(.opacity)
-                case "board": AIBoard(viewModel: viewModel).transition(.opacity)
-                case "automation": AIAutomation(viewModel: viewModel).transition(.opacity)
-                default: AIAgents(viewModel: viewModel, history: history) { stored = "sessions" }.transition(.opacity)
+                case "usage": AIUsage(viewModel: viewModel).transition(.csMacSwap)
+                case "sessions": AISessions(viewModel: viewModel).transition(.csMacSwap)
+                case "board": AIBoard(viewModel: viewModel).transition(.csMacSwap)
+                case "automation": AIAutomation(viewModel: viewModel).transition(.csMacSwap)
+                default: AIAgents(viewModel: viewModel, history: history) { stored = "sessions" }.transition(.csMacSwap)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -158,7 +158,7 @@ private struct AIAgents: View {
                             Text("Checked \(date, style: .relative) ago").csFont(.callout).foregroundStyle(CSColor.secondary).monospacedDigit()
                         }
                     }
-                    if rows.isEmpty { CSMacLoading("Looking for agents…") } else {
+                    if rows.isEmpty { CSMacSkeleton(text: "Looking for agents", rows: 4, tile: 20, height: 50) } else {
                         VStack(spacing: 0) {
                             CSMacRows(data: rows) { row in AIAgentRow(row: row) { viewModel.actions.connectCodex() } }
                             if sessions > 0 {
@@ -260,7 +260,10 @@ private struct AISessions: View {
                 Spacer(minLength: 8)
                 if !list.isEmpty { Text(list.count == 1 ? "1 session" : "\(list.count) sessions").csFont(.callout).foregroundStyle(CSColor.secondary).monospacedDigit() }
             }.padding(.horizontal, CSMac.margin).padding(.bottom, 10)
-            if list.isEmpty {
+            if list.isEmpty && viewModel.snapshot.refreshedAt == nil {
+                // The first read is not done, so an empty list says nothing yet.
+                CSMacSkeleton(text: "Reading your sessions", tile: 8, height: 50).padding(.horizontal, CSMac.margin).frame(maxHeight: .infinity, alignment: .top).clipped()
+            } else if list.isEmpty {
                 let names = viewModel.snapshot.automations.agentNames
                 CSMacEmpty(icon: "terminal-window", title: live ? "No live sessions" : "No sessions yet",
                            text: !live ? "Sessions show here after Codex or Hermes has worked on this Mac."
@@ -347,9 +350,12 @@ private struct AIBoard: View {
             let text = [thread.title, viewModel.boardProjectName(thread), thread.preview, thread.question?.summary ?? ""].joined(separator: " ").lowercased()
             return words.allSatisfy { text.contains($0) }
         }
-        if viewModel.snapshot.codexThreads.isEmpty {
-            CSMacEmpty(icon: "chat-circle-text", title: viewModel.snapshot.adapterSnapshots.isEmpty ? "Looking for chats" : "No chats yet",
-                       text: viewModel.snapshot.adapterSnapshots.isEmpty ? "" : "The board shows the chats of Codex and the Claude app on this Mac. Start a chat in either app and it shows here.", behind: ["robot", "squares-four"]) {
+        let isReading = viewModel.snapshot.refreshedAt == nil
+        if viewModel.snapshot.codexThreads.isEmpty && isReading {
+            CSMacBoardSkeleton(text: "Reading your chats").transition(.csMacSwap)
+        } else if viewModel.snapshot.codexThreads.isEmpty {
+            CSMacEmpty(icon: "chat-circle-text", title: "No chats yet",
+                       text: "The board shows the chats of Codex and the Claude app on this Mac. Start a chat in either app and it shows here.", behind: ["robot", "squares-four"]) {
                 if viewModel.claudeAppNeedsAccess { allowClaudeApp }
             }.padding(.horizontal, CSMac.margin).padding(.bottom, 40).frame(maxHeight: .infinity)
         } else {
@@ -365,7 +371,7 @@ private struct AIBoard: View {
                 // The search and the menus always show. In a narrow pane the number goes first, then the names of the menus.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
-                        Text(threads.count == 1 ? "1 chat" : "\(threads.count) chats").csFont(.callout).foregroundStyle(CSColor.secondary).monospacedDigit().lineLimit(1).fixedSize()
+                        Text((threads.count == 1 ? "1 chat" : "\(threads.count) chats") + (isReading ? ", reading more…" : "")).csFont(.callout).foregroundStyle(CSColor.secondary).monospacedDigit().lineLimit(1).fixedSize()
                         Spacer(minLength: 8)
                         CSMacSearchField(text: $query, prompt: "Search chats")
                         menus(compact: false)
@@ -375,20 +381,21 @@ private struct AIBoard: View {
                 }.padding(.horizontal, CSMac.margin).padding(.bottom, 10)
                 if let issue = viewModel.boardMoveIssue {
                     HStack(spacing: 6) { CSIcon("warning", .fill, size: 14); Text(issue).lineLimit(2) }
-                        .csFont(.callout).foregroundStyle(CSTone.amber.text).padding(.horizontal, CSMac.margin).padding(.bottom, 8)
+                        .csFont(.callout).foregroundStyle(CSTone.amber.text).padding(.horizontal, CSMac.margin).padding(.bottom, 8).transition(.opacity)
                 }
                 if threads.isEmpty {
-                    CSMacEmpty(icon: "funnel", title: query.isEmpty ? "No chat matches the filter" : "No chat matches the search", text: "") {
+                    CSMacEmpty(icon: query.isEmpty ? "funnel" : "magnifying-glass", title: query.isEmpty ? "No chat matches the filter" : "No chat matches the search", behind: ["chat-circle-text", "squares-four"]) {
                         Button { clearFilters(); query = "" } label: { CSLabel("Show all chats", icon: "x") }.csButton()
-                    }.padding(.horizontal, CSMac.margin)
+                    }.padding(.horizontal, CSMac.margin).padding(.bottom, 40).frame(maxHeight: .infinity)
                 } else {
                     // Columns scroll sideways. Each column scrolls its own cards, so its title stays in view.
                     let lanes = viewModel.boardLanes.filter { lane in query.isEmpty || threads.contains { viewModel.boardLane(for: $0) == lane } }
                     GeometryReader { area in
                         ScrollView(.horizontal) {
                             HStack(alignment: .top, spacing: 8) {
-                                ForEach(lanes, id: \.self) { lane in
-                                    AILane(name: lane, threads: waitingFirst(threads.filter { viewModel.boardLane(for: $0) == lane }), width: laneWidth(area.size.width, lanes), viewModel: viewModel)
+                                ForEach(Array(lanes.enumerated()), id: \.element) { index, lane in
+                                    AILane(name: lane, threads: waitingFirst(threads.filter { viewModel.boardLane(for: $0) == lane }), width: laneWidth(area.size.width, lanes), searches: !query.isEmpty, viewModel: viewModel)
+                                        .modifier(CSMacStagger(index: index * 2))
                                 }
                             }
                             .padding(.horizontal, CSMac.margin - 8).padding(.bottom, 12)
@@ -398,6 +405,8 @@ private struct AIBoard: View {
                     }
                 }
             }
+            .animation(reduceMotion ? nil : CSMac.ease(0.2), value: viewModel.boardMoveIssue)
+            .transition(.csMacSwap)
         }
     }
 
@@ -459,8 +468,11 @@ private struct AILane: View {
     let name: String
     let threads: [CodexThreadMirror]
     let width: CGFloat
+    /// While the person types a search, the cards change at once.
+    let searches: Bool
     @ObservedObject var viewModel: OperatorViewModel
     @State private var targeted = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var collapsed: Bool { viewModel.collapsedBoardLanes.contains(name) }
     /// A drop changes the section of a Codex chat, or the lane cState keeps itself.
@@ -472,6 +484,7 @@ private struct AILane: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(targeted && moves ? CSMac.fill : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .animation(.easeOut(duration: 0.12), value: targeted)
         .onDrop(of: [UTType.text.identifier], isTargeted: $targeted) { providers in
             guard moves, let provider = providers.first else { return false }
             provider.loadObject(ofClass: NSString.self) { object, _ in
@@ -494,10 +507,17 @@ private struct AILane: View {
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(spacing: 6) {
                     if threads.isEmpty {
-                        Text(moves ? "Drop a chat here" : "No chats").csFont(.callout).foregroundStyle(CSMac.faint).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.top, 6)
+                        // It has the shape and the text edge of a card, so the first chat takes its place.
+                        Text(moves ? "Drop a chat here" : "No chats").csFont(.callout).foregroundStyle(CSColor.secondary)
+                            .padding(.horizontal, 12).csHeight(44).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(CSMac.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous)).transition(.opacity)
                     }
-                    ForEach(threads) { thread in AICard(thread: thread, viewModel: viewModel) }
+                    ForEach(threads) { thread in
+                        AICard(thread: thread, viewModel: viewModel).transition(reduceMotion ? .opacity : .scale(scale: 0.97).combined(with: .opacity))
+                    }
                 }.padding(.bottom, 8)
+                    // A card slides to its new place when its state or its order changes.
+                    .animation(reduceMotion || searches ? nil : CSMac.ease(0.24), value: threads.map(\.id))
             }
         }
         .padding(.horizontal, 8).frame(width: width, alignment: .leading)

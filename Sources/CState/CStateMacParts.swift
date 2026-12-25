@@ -77,6 +77,66 @@ struct CSMacCrumbs<Item: Identifiable>: View {
     }
 }
 
+/// Grey shapes breathe while something loads. The motion runs only while the person can see it, because it has no end.
+struct CSMacBreathe: ViewModifier {
+    @State private var low = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content.opacity(low ? 0.5 : 1).csMacSeen(needsFront: true) { seen in
+            if seen && !reduceMotion { withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { low = true } }
+            else { withAnimation(.linear(duration: 0.1)) { low = false } }
+        }
+    }
+}
+
+/// The shape of a board that loads: a row of controls, then columns with cards. The parts stand where the real ones will be.
+struct CSMacBoardSkeleton: View {
+    /// What loads, for VoiceOver.
+    let text: String
+    @CSScale private var scale
+    /// The lines of text in each card, column by column.
+    private static let lanes = [[2, 3, 1, 2, 3], [3, 1, 2], [1, 2, 3, 1], [2, 1], [3, 2, 1]]
+    private static let widths: [CGFloat] = [0.82, 0.64, 0.9, 0.72, 0.56]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                line(64, 9)
+                Spacer(minLength: 8)
+                ForEach([180, 124, 76], id: \.self) { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(CSMac.card).frame(width: CGFloat($0) * scale) }
+            }.csHeight(28).padding(.bottom, 10)
+            GeometryReader { area in
+                let count = min(Self.lanes.count, max(1, Int((area.size.width + 24) / 268)))
+                let width = min(404, (area.size.width - CGFloat(count - 1) * 24) / CGFloat(count))
+                HStack(alignment: .top, spacing: 24) {
+                    ForEach(0..<count, id: \.self) { lane in column(lane, width: width).modifier(CSMacStagger(index: lane * 2)) }
+                }
+            }.clipped()
+        }
+        .padding(.horizontal, CSMac.margin)
+        .modifier(CSMacBreathe())
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .ignore).accessibilityLabel(text)
+    }
+    private func column(_ lane: Int, width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            line(88, 10).csHeight(28)
+            VStack(spacing: 6) {
+                ForEach(Array(Self.lanes[lane].enumerated()), id: \.offset) { index, lines in card(lines, seed: lane + index, width: width - 24) }
+            }
+        }.frame(width: width, alignment: .leading)
+    }
+    private func card(_ lines: Int, seed: Int, width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            line(width * Self.widths[seed % 5] / scale, 9)
+            ForEach(0..<lines, id: \.self) { line(width * Self.widths[(seed + $0 + 2) % 5] / scale, 7) }
+            line(72, 7).padding(.top, 3)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 13).frame(maxWidth: .infinity, alignment: .leading)
+        .background(CSMac.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+    private func line(_ width: CGFloat, _ height: CGFloat) -> some View { Capsule().fill(CSMac.fillHover).frame(width: max(0, width) * scale, height: height * scale) }
+}
+
 /// A bar at the foot of a page, for what the person picked. It stays while the page scrolls.
 struct CSMacTray<Words: View, Actions: View>: View {
     @ViewBuilder var words: Words

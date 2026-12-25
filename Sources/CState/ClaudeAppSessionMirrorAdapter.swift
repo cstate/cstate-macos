@@ -68,6 +68,7 @@ final class ClaudeAppSessionMirrorAdapter {
         let selected = byDate.filter { !archived.contains($0.sessionID) }.prefix(maximumSessions)
             + byDate.filter { archived.contains($0.sessionID) }.prefix(maximumArchivedSessions)
 
+        let fresh = Self.read(selected.filter { records[$0.url.path]?.stamp != $0.stamp })
         var parsed: [SessionRecord] = []
         var keep: [String: Cached<SessionRecord?>] = [:]
         for file in selected {
@@ -77,8 +78,7 @@ final class ClaudeAppSessionMirrorAdapter {
                 if let record = cached.value { parsed.append(record) }
                 continue
             }
-            // A record can be megabytes of JSON, so its objects go before the next one.
-            if let record = autoreleasepool(invoking: { Self.record(at: file.url) }) {
+            if let record = fresh[key] {
                 keep[key] = Cached(stamp: file.stamp, value: record)
                 parsed.append(record)
             } else if let old = records[key]?.value {
@@ -285,6 +285,29 @@ final class ClaudeAppSessionMirrorAdapter {
         }
         sidebars = Cached(stamp: stamp, value: value)
         return value
+    }
+
+    /// Reads the records on a few cores. The first read after launch has hundreds of megabytes, and the board waits for it.
+    private static func read(_ files: [SessionFile]) -> [String: SessionRecord] {
+        let workers = min(files.count, max(1, min(6, ProcessInfo.processInfo.activeProcessorCount - 2)))
+        guard workers > 0 else { return [:] }
+        let lock = NSLock()
+        var next = 0, found: [String: SessionRecord] = [:]
+        DispatchQueue.concurrentPerform(iterations: workers) { _ in
+            while true {
+                lock.lock()
+                let index = next
+                next += 1
+                lock.unlock()
+                guard index < files.count else { return }
+                // A record can be megabytes of JSON, so its objects go before the next one.
+                guard let record = autoreleasepool(invoking: { record(at: files[index].url) }) else { continue }
+                lock.lock()
+                found[files[index].url.path] = record
+                lock.unlock()
+            }
+        }
+        return found
     }
 
     private static func record(at url: URL) -> SessionRecord? {

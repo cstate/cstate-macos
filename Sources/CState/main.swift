@@ -259,6 +259,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         label: "com.uncascade.cstate.macos.agent-scan",
         qos: .utility
     )
+    /// The chats and sessions have a queue of their own, so the board does not wait for the agent scan.
+    private let operatorQueue = DispatchQueue(label: "com.uncascade.cstate.macos.operator", qos: .utility)
     private let launchAtLoginConfiguredKey = "launchAtLoginConfigured"
     private let keepDisplayAwakeKey = "keepDisplayAwake"
     private let activateOnLaunchKey = "activateOnLaunch"
@@ -288,6 +290,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var operatorRefreshInFlight = false
     private var lastOperatorRefreshAt: Date?
     private var lastOperatorRefreshResult: OperatorRefreshResult?
+    /// The Codex chats of the first refresh, until the whole refresh is done.
+    private var earlyBoardThreads: [CodexThreadMirror] = []
     private var lastAgentScanAt: Date?
     private var lastCodexSessionCount: Int?
     private var refreshTimer: Timer?
@@ -1303,10 +1307,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         operatorRefreshInFlight = true
         let coordinator = operatorCoordinator
-        agentScanQueue.async { [weak self] in
-            let result = coordinator.refresh(force: force)
+        // A person can wait for the first refresh and for one they ask for. The others are not urgent.
+        let isFirst = lastOperatorRefreshResult == nil
+        operatorQueue.async(qos: isFirst || force ? .userInitiated : .utility, flags: .enforceQoS) { [weak self] in
+            let result = coordinator.refresh(force: force, early: !isFirst ? nil : { threads in
+                DispatchQueue.main.async {
+                    self?.earlyBoardThreads = threads
+                    self?.sharedOperatorViewModel?.reloadAfterBackgroundRefresh()
+                }
+            })
             DispatchQueue.main.async { [weak self] in
                 self?.operatorRefreshInFlight = false
+                self?.earlyBoardThreads = []
                 self?.lastOperatorRefreshAt = result.refreshedAt
                 self?.lastOperatorRefreshResult = result
                 UsageCenter.shared.chatsChanged(result.boardThreads)
@@ -2859,7 +2871,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             refreshedAt: lastOperatorRefreshResult?.refreshedAt,
             adapterSnapshots: lastOperatorRefreshResult?.adapters ?? [],
             sessions: operatorCoordinator.sessions(),
-            codexThreads: lastOperatorRefreshResult?.boardThreads ?? [],
+            codexThreads: lastOperatorRefreshResult?.boardThreads ?? earlyBoardThreads,
             threadWorkflowLanes: operatorCoordinator.threadWorkflowLanes(),
             skills: operatorCoordinator.skills(),
             machine: localMachineSnapshot,

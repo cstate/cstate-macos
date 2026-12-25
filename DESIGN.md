@@ -292,6 +292,8 @@ A subject is a `CSMacPoster`: a flat field of a label color, the name at the top
 
 When the empty list is the main thing on the page, give `CSMacEmpty` two icons in `behind`. It then stands in the middle of the pane, with a larger title and `CSMacFan`: an orange tile with two more that open behind it. An empty part inside a page keeps the small line.
 
+An empty list and a list that still loads are not the same. Until the first read is done (`refreshedAt` is nil), show the shape of the content: `CSMacSkeleton` for rows, `CSMacBoardSkeleton` for the board. `CSMacBreathe` is the slow motion of such shapes, and stops when nobody can see it. On the board a card slides to its new place, except while the person types a search.
+
 A page that needs an account or a paid workspace is a `CSMacGate`: three cards, a large title, one sentence, three points and the buttons, in the middle of the pane. Hide the search while the gate shows. `CSMacPosterChoice` is one choice of a few: the chosen tile has the color and a check, the others are grey. `CSLabelField` turns text into label chips. `CSMacTabsAndSearch` puts the search under the tabs when they do not fit in one line. `CSMacMenuButton` has a `compact` form with the icon only. `CSMacBattery` draws a battery with its real charge. Use it in place of a battery icon when the number is known.
 
 ### This Mac readings

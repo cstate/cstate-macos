@@ -91,6 +91,8 @@ struct CStateOtherMacPage: View {
     @ObservedObject private var remote = CStateMacRemote.shared
     @AppStorage("csKeepAwakeDurationV1") private var duration = "1 h"
     @State private var asking: CompanionRemoteAction?
+    /// Shut down asks a second time, because a Mac that is off cannot be woken from here.
+    @State private var confirmOff = false
     @State private var limits = false
     @State private var confirmRemove = false
     @State private var history: CompanionHistorySnapshot?
@@ -126,9 +128,13 @@ struct CStateOtherMacPage: View {
             if let safety = mac.safety { CStateLidLimitsSheet(name: mac.displayName, safety: safety) { send(.setSafetyPreferences, $0) } }
         }
         .confirmationDialog(asking.map { "\(Self.title($0)) \(mac.displayName)?" } ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { action in
-            Button(Self.title(action), role: action.isDestructive ? .destructive : nil) { send(action) }
+            Button(Self.title(action), role: action.isDestructive ? .destructive : nil) { if action == .shutdownMac { confirmOff = true } else { send(action) } }
             Button("Cancel", role: .cancel) {}
         } message: { action in Text(Self.warning(action)) }
+        .alert("Really shut down \(mac.displayName)?", isPresented: $confirmOff) {
+            Button("Shut Down", role: .destructive) { send(.shutdownMac) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("It stays off until someone presses its power button.") }
         .confirmationDialog("Remove \(mac.displayName)?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { remove() }
             Button("Cancel", role: .cancel) {}

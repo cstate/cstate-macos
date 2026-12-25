@@ -99,7 +99,8 @@ final class OperatorCoordinator {
     }
 
     /// `force` also reads the skill folders. Without it, they are read every 5 minutes.
-    func refresh(force: Bool = true) -> OperatorRefreshResult {
+    /// `early` gets the Codex chats as soon as they are read. The chats of the Claude app take longer.
+    func refresh(force: Bool = true, early: (([CodexThreadMirror]) -> Void)? = nil) -> OperatorRefreshResult {
         let refreshedAt = now()
         guard let store else {
             return OperatorRefreshResult(
@@ -139,6 +140,7 @@ final class OperatorCoordinator {
             adapter.cache = codexThreads
             return adapter.snapshot()
         } ?? .unavailable
+        if let early, !codexMirror.threads.isEmpty { early(codexMirror.threads) }
         let claudeAppMirror = claudeAppSessions.snapshot()
         let openCodeMirror = OpenCodeChats.shared.snapshot(now: refreshedAt)
 

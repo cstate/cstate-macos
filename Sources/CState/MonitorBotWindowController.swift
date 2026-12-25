@@ -16,7 +16,7 @@ final class MonitorBotWindowController:NSWindowController {
                     while true {
                         do{try await Task.sleep(for:.seconds(Self.restAfter),tolerance:.seconds(Self.restAfter/10))}catch{return}
                         guard let self,let window=self.window,!window.isVisible,!window.isMiniaturized else{return}
-                        if CSMacNavigation.main.dialog==nil,CSMacSide.shared.item?.isForm != true,window.attachedSheet==nil {rest(window.frame);return}
+                        if CSMacNavigation.main.dialog==nil,!CSMacSide.shared.holdsForm,window.attachedSheet==nil {rest(window.frame);return}
                     }
                 }
             }
