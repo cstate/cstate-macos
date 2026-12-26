@@ -47,7 +47,6 @@
 		210951CAAB0169D5208305E9 /* CStateMacWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F5591A13E2396FE7CB7D96C /* CStateMacWidgets.swift */; };
 		214D2A08E2F9F34D9728724F /* CSSecurityWorkScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94566BDF79CE97938177F31C /* CSSecurityWorkScreens.swift */; };
 		21A841DEEA0DBF5D5CAF0FB0 /* CoolingProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABEED5D80AD4021104DDAAAC /* CoolingProfile.swift */; };
-		2210421B78C84623B09F2442 /* CSAppIconArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1460F6FABBF7FB042E8174FD /* CSAppIconArt.swift */; };
 		2339196A3B921A75C2193AC5 /* NetworkBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DE47862ED15F6F4DEC8B334 /* NetworkBook.swift */; };
 		272772F520BB9E382574F2C1 /* AgentChatRewind.swift in Sources */ = {isa = PBXBuildFile; fileRef = D27635AF8E5D2C51B54173AD /* AgentChatRewind.swift */; };
 		28EAF0725146F64BE4B59C1D /* HistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CB9AFE84FB3E735E83C731A /* HistoryStore.swift */; };
@@ -161,7 +160,6 @@
 		9014429FC82AA7192265F1AF /* CSTeamDevices.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF916EB095E120D05A270F87 /* CSTeamDevices.swift */; };
 		91384064FA18850D1D23C6A9 /* MonitorBotWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DD1347EF9842670A7024B9 /* MonitorBotWindowController.swift */; };
 		92066204A50682753206FEFD /* CoolingCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64EDB6CD456A472634A736FB /* CoolingCoordinator.swift */; };
-		92B268A6B577AA75873BBA01 /* CStateDockTilePlugIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = E77EB4C0159F8B2852EDE65A /* CStateDockTilePlugIn.swift */; };
 		95A41CFC51E68C21D36D968D /* CSPhoneScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 951ABD31C23D21FD8C43373B /* CSPhoneScreens.swift */; };
 		9627FD437A5E241C86CBF1E0 /* CSPhoneLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1BAF41ED6B4F07577CD186 /* CSPhoneLibrary.swift */; };
 		96D37923E0098B6B67E72475 /* MacPowerMeter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05DD70F9750E2A4FD89D26AE /* MacPowerMeter.swift */; };
@@ -209,7 +207,6 @@
 		C2C3E1EA04B9EFD35568F829 /* CSVendors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CA8F3B2AF90491ACB5D279C /* CSVendors.swift */; };
 		C4C35D17DD14F3BD80F92D2C /* CompanionMacBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92690247AFC46C3400D19B55 /* CompanionMacBridge.swift */; };
 		C53AB300B5B02A26D90B9E7F /* NightRuns.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3977F95777251AA24B2E9F1 /* NightRuns.swift */; };
-		C57ABA01D5D87FE76064BF9E /* cStateDockTile.bundle in Embed Dependencies */ = {isa = PBXBuildFile; fileRef = D2280468A9B369E5C43FD851 /* cStateDockTile.bundle */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		C6072B8586CC0DD76BDF7E2D /* CSHotKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CE195C2CD0CE8BF21CC61C1 /* CSHotKey.swift */; };
 		C90CC29841BFBFFFE0FACCC8 /* CSSecurityThreatParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD774AB7D28661BC6C913B7F /* CSSecurityThreatParts.swift */; };
 		C9A3AB1B59E244F06F42CD25 /* AtkinsonHyperlegibleNext-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = AEFE8164E772E00A03A70757 /* AtkinsonHyperlegibleNext-Bold.ttf */; };
@@ -276,13 +273,6 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		09307360DE7A5B7CF5EEAFB5 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = C06325C421D194B6311826F9 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = ECCE94F47F871D03055BAF3D;
-			remoteInfo = cStateDockTile;
-		};
 		A3AC5724BD8BAD02E1814759 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = C06325C421D194B6311826F9 /* Project object */;
@@ -302,17 +292,6 @@
 				B529F54D24B574D2F28B8889 /* cState Widgets.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		7B327836FB317C413962BD87 /* Embed Dependencies */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 13;
-			files = (
-				C57ABA01D5D87FE76064BF9E /* cStateDockTile.bundle in Embed Dependencies */,
-			);
-			name = "Embed Dependencies";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -525,7 +504,6 @@
 		D00F27CB22FB6FC8F0CFD101 /* MonitorBotSecurity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorBotSecurity.swift; sourceTree = "<group>"; };
 		D19B656CEEC38E2A0122DDA3 /* CSSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSSummary.swift; sourceTree = "<group>"; };
 		D1C91DAD94FF104E5879717B /* CSSecurityScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSSecurityScreens.swift; sourceTree = "<group>"; };
-		D2280468A9B369E5C43FD851 /* cStateDockTile.bundle */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = cStateDockTile.bundle; sourceTree = BUILT_PRODUCTS_DIR; };
 		D245A4B7C9FEBB783E837DD5 /* CompanionOperatorRequestHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionOperatorRequestHandler.swift; sourceTree = "<group>"; };
 		D27635AF8E5D2C51B54173AD /* AgentChatRewind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentChatRewind.swift; sourceTree = "<group>"; };
 		D3470BA770FE87BA2D595968 /* DockIcons */ = {isa = PBXFileReference; lastKnownFileType = folder; name = DockIcons; path = Assets/DockIcons; sourceTree = SOURCE_ROOT; };
@@ -548,7 +526,6 @@
 		E5DBE5BA3AB210324321F5DD /* AppServiceStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppServiceStatus.swift; sourceTree = "<group>"; };
 		E6580872FD2726C3C70C02E2 /* MonitorBotIncidentEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorBotIncidentEditor.swift; sourceTree = "<group>"; };
 		E74A0A5E2962775F50EB42BF /* CompanionOperatorModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionOperatorModels.swift; sourceTree = "<group>"; };
-		E77EB4C0159F8B2852EDE65A /* CStateDockTilePlugIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CStateDockTilePlugIn.swift; sourceTree = "<group>"; };
 		EA21554F80BFF1F87DEE45AF /* InboxState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxState.swift; sourceTree = "<group>"; };
 		EA536BE4F7FAC28E393DC84D /* SharedContextIntake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedContextIntake.swift; sourceTree = "<group>"; };
 		EAAEE3EE79CC068E182838EB /* CStateDockIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CStateDockIcon.swift; sourceTree = "<group>"; };
@@ -899,15 +876,6 @@
 			path = Sources/CStateUI;
 			sourceTree = "<group>";
 		};
-		C4C5B8D399B93A1B1A41A244 /* CStateDockTile */ = {
-			isa = PBXGroup;
-			children = (
-				E77EB4C0159F8B2852EDE65A /* CStateDockTilePlugIn.swift */,
-			);
-			name = CStateDockTile;
-			path = Sources/CStateDockTile;
-			sourceTree = "<group>";
-		};
 		CF3961032D8E721F8FFA55B9 = {
 			isa = PBXGroup;
 			children = (
@@ -916,7 +884,6 @@
 				A37549A1F4092576F9E84223 /* AppStore */,
 				368BB7B8FF0CDF4CDC9BEB7E /* Assets */,
 				32FD51B929A6916ACAC3EC78 /* CState */,
-				C4C5B8D399B93A1B1A41A244 /* CStateDockTile */,
 				B93B85D5EF98CB77485E0F65 /* CStateFanProtocol */,
 				87AEA91CF529BC1C6CC8C02F /* CStatePowerProtocol */,
 				C47B40D3127391E33D701413 /* CStateUI */,
@@ -931,7 +898,6 @@
 			children = (
 				5BE718F9BA400FC32693C2C7 /* cState Widgets.appex */,
 				10BB3EBC81C65C582B339610 /* cState.app */,
-				D2280468A9B369E5C43FD851 /* cStateDockTile.bundle */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -957,23 +923,6 @@
 			productReference = 5BE718F9BA400FC32693C2C7 /* cState Widgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
-		ECCE94F47F871D03055BAF3D /* cStateDockTile */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = C3B04D5C2631A83B6AB8240E /* Build configuration list for PBXNativeTarget "cStateDockTile" */;
-			buildPhases = (
-				9FF8AB9C8798A6F84992FDE1 /* Sources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			name = cStateDockTile;
-			packageProductDependencies = (
-			);
-			productName = cStateDockTile;
-			productReference = D2280468A9B369E5C43FD851 /* cStateDockTile.bundle */;
-			productType = "com.apple.product-type.bundle";
-		};
 		EFFC32DB2FA5A48B6AAF9231 /* cState */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = AB3B340D8083CB36C45DDF59 /* Build configuration list for PBXNativeTarget "cState" */;
@@ -981,13 +930,11 @@
 				A10F9D83AB25C06B5C9B999E /* Sources */,
 				CDB3E8895181E9BC5EC7D711 /* Resources */,
 				587A010DF824E00E26271D0D /* Embed Foundation Extensions */,
-				7B327836FB317C413962BD87 /* Embed Dependencies */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				A19302024494BC9346B0D446 /* PBXTargetDependency */,
-				C849059FA245FC78F6559971 /* PBXTargetDependency */,
 			);
 			name = cState;
 			packageProductDependencies = (
@@ -1006,10 +953,6 @@
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
 					AB850AD0B28DAA06AB4EBFB6 = {
-						DevelopmentTeam = C43F5MKJF2;
-						ProvisioningStyle = Automatic;
-					};
-					ECCE94F47F871D03055BAF3D = {
 						DevelopmentTeam = C43F5MKJF2;
 						ProvisioningStyle = Automatic;
 					};
@@ -1034,7 +977,6 @@
 			projectRoot = "";
 			targets = (
 				EFFC32DB2FA5A48B6AAF9231 /* cState */,
-				ECCE94F47F871D03055BAF3D /* cStateDockTile */,
 				AB850AD0B28DAA06AB4EBFB6 /* cStateWidgets */,
 			);
 		};
@@ -1088,15 +1030,6 @@
 				7780993C7D498374FF161753 /* CSSummary.swift in Sources */,
 				E00FC1EDC26023DE6C30DF5D /* CSWorkspaceWidget.swift in Sources */,
 				210951CAAB0169D5208305E9 /* CStateMacWidgets.swift in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		9FF8AB9C8798A6F84992FDE1 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				2210421B78C84623B09F2442 /* CSAppIconArt.swift in Sources */,
-				92B268A6B577AA75873BBA01 /* CStateDockTilePlugIn.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1351,11 +1284,6 @@
 			target = AB850AD0B28DAA06AB4EBFB6 /* cStateWidgets */;
 			targetProxy = A3AC5724BD8BAD02E1814759 /* PBXContainerItemProxy */;
 		};
-		C849059FA245FC78F6559971 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = ECCE94F47F871D03055BAF3D /* cStateDockTile */;
-			targetProxy = 09307360DE7A5B7CF5EEAFB5 /* PBXContainerItemProxy */;
-		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -1536,31 +1464,6 @@
 			};
 			name = Release;
 		};
-		D6BB69E2A47AB5B0059152B3 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 45;
-				DEVELOPMENT_TEAM = C43F5MKJF2;
-				ENABLE_HARDENED_RUNTIME = YES;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = "AppStore/DockTile-Info.plist";
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/../Frameworks",
-				);
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 2.5.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.uncascade.cstate.ios.docktile;
-				PRODUCT_MODULE_NAME = cStateDockTile;
-				PRODUCT_NAME = cStateDockTile;
-				SDKROOT = macosx;
-				SKIP_INSTALL = YES;
-				WRAPPER_EXTENSION = docktileplugin;
-			};
-			name = Debug;
-		};
 		EB614E99FA6417AD25C20AA0 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -1587,31 +1490,6 @@
 				PRODUCT_NAME = cState;
 				SDKROOT = macosx;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) APP_STORE";
-			};
-			name = Release;
-		};
-		F62F638F1B29627264BDBCBD /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 45;
-				DEVELOPMENT_TEAM = C43F5MKJF2;
-				ENABLE_HARDENED_RUNTIME = YES;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = "AppStore/DockTile-Info.plist";
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/../Frameworks",
-				);
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 2.5.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.uncascade.cstate.ios.docktile;
-				PRODUCT_MODULE_NAME = cStateDockTile;
-				PRODUCT_NAME = cStateDockTile;
-				SDKROOT = macosx;
-				SKIP_INSTALL = YES;
-				WRAPPER_EXTENSION = docktileplugin;
 			};
 			name = Release;
 		};
@@ -1659,15 +1537,6 @@
 			buildConfigurations = (
 				23D9E0B12D3B1B182CC94CF4 /* Debug */,
 				EB614E99FA6417AD25C20AA0 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Debug;
-		};
-		C3B04D5C2631A83B6AB8240E /* Build configuration list for PBXNativeTarget "cStateDockTile" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				D6BB69E2A47AB5B0059152B3 /* Debug */,
-				F62F638F1B29627264BDBCBD /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
