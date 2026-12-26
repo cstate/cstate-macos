@@ -17,7 +17,7 @@ Monitors on the Mac need the program that `../monitorbot/engine/build.sh mac` ma
 
 ## Identity and pairing
 
-- App bundle: `com.uncascade.cstate.macos`.
+- App bundle: `com.uncascade.cstate.macos` for the direct download. The Mac App Store build uses `com.uncascade.cstate.ios`, because App Store Connect has one app for iPhone, iPad and Mac.
 - Shared CloudKit container: `iCloud.com.uncascade.cstate`.
 - Shared app group: `group.com.uncascade.cstate`.
 - Source signing team remains the original developer team; new Apple identifiers/profiles must be registered before device/distribution signing or real iCloud pairing.

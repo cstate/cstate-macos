@@ -17,7 +17,7 @@ fi
 test ! -e "$app_dir/Contents/Resources/CStateFanHelper"
 test ! -e "$app_dir/Contents/Resources/CStatePowerHelper"
 test ! -d "$app_dir/Contents/Library/LaunchDaemons"
-test "$(plutil -extract CFBundleIdentifier raw "$app_dir/Contents/Info.plist")" = com.uncascade.cstate.macos
+test "$(plutil -extract CFBundleIdentifier raw "$app_dir/Contents/Info.plist")" = com.uncascade.cstate.ios
 test "$(plutil -extract CFBundleDisplayName raw "$app_dir/Contents/Info.plist")" = cState
 test -f "$app_dir/Contents/Resources/PrivacyInfo.xcprivacy"
 echo "cState sandboxed macOS build passed"

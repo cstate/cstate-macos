@@ -52,7 +52,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: C43F5MKJF2
         COMBINE_HIDPI_IMAGES: true
-        CURRENT_PROJECT_VERSION: 44
+        CURRENT_PROJECT_VERSION: 45
         ENABLE_APP_SANDBOX: true
         ENABLE_HARDENED_RUNTIME: true
         GENERATE_INFOPLIST_FILE: false
@@ -60,7 +60,7 @@ targets:
         MARKETING_VERSION: 2.5.0
         OTHER_LDFLAGS: -lsqlite3
         OTHER_SWIFT_FLAGS: $(inherited) -parse-as-library
-        PRODUCT_BUNDLE_IDENTIFIER: com.uncascade.cstate.macos
+        PRODUCT_BUNDLE_IDENTIFIER: com.uncascade.cstate.ios
         PRODUCT_NAME: cState
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) APP_STORE
         CODE_SIGN_INJECT_BASE_ENTITLEMENTS: false
@@ -86,13 +86,13 @@ targets:
         CODE_SIGN_ENTITLEMENTS: AppStore/Widgets.entitlements
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: C43F5MKJF2
-        CURRENT_PROJECT_VERSION: 44
+        CURRENT_PROJECT_VERSION: 45
         ENABLE_APP_SANDBOX: true
         ENABLE_HARDENED_RUNTIME: true
         GENERATE_INFOPLIST_FILE: false
         INFOPLIST_FILE: AppStore/Widgets-Info.plist
         MARKETING_VERSION: 2.5.0
-        PRODUCT_BUNDLE_IDENTIFIER: com.uncascade.cstate.macos.widgets
+        PRODUCT_BUNDLE_IDENTIFIER: com.uncascade.cstate.ios.widgets
         PRODUCT_NAME: cState Widgets
         PRODUCT_MODULE_NAME: cStateWidgets
         SKIP_INSTALL: true
@@ -107,12 +107,12 @@ targets:
       base:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: C43F5MKJF2
-        CURRENT_PROJECT_VERSION: 44
+        CURRENT_PROJECT_VERSION: 45
         ENABLE_HARDENED_RUNTIME: true
         GENERATE_INFOPLIST_FILE: false
         INFOPLIST_FILE: AppStore/DockTile-Info.plist
         MARKETING_VERSION: 2.5.0
-        PRODUCT_BUNDLE_IDENTIFIER: com.uncascade.cstate.macos.docktile
+        PRODUCT_BUNDLE_IDENTIFIER: com.uncascade.cstate.ios.docktile
         PRODUCT_NAME: cStateDockTile
         PRODUCT_MODULE_NAME: cStateDockTile
         WRAPPER_EXTENSION: docktileplugin
