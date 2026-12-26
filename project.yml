@@ -52,7 +52,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: C43F5MKJF2
         COMBINE_HIDPI_IMAGES: true
-        CURRENT_PROJECT_VERSION: 43
+        CURRENT_PROJECT_VERSION: 44
         ENABLE_APP_SANDBOX: true
         ENABLE_HARDENED_RUNTIME: true
         GENERATE_INFOPLIST_FILE: false
@@ -86,7 +86,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: AppStore/Widgets.entitlements
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: C43F5MKJF2
-        CURRENT_PROJECT_VERSION: 43
+        CURRENT_PROJECT_VERSION: 44
         ENABLE_APP_SANDBOX: true
         ENABLE_HARDENED_RUNTIME: true
         GENERATE_INFOPLIST_FILE: false
@@ -107,7 +107,7 @@ targets:
       base:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: C43F5MKJF2
-        CURRENT_PROJECT_VERSION: 43
+        CURRENT_PROJECT_VERSION: 44
         ENABLE_HARDENED_RUNTIME: true
         GENERATE_INFOPLIST_FILE: false
         INFOPLIST_FILE: AppStore/DockTile-Info.plist
