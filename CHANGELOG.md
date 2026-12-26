@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased server names — 2026-12-26
+
+- **Security → Servers:** a server that you add over SSH goes by its own name, unless you write another one.
+
 ## Unreleased motion and empty pages — 2026-12-26
 
 - The rows of a list come in one after the other, and the selection of the sidebar slides. Reduce Motion and keyboard shortcuts turn this off.
