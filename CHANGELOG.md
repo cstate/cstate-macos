@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased motion and empty pages — 2026-12-26
+
+- The rows of a list come in one after the other, and the selection of the sidebar slides. Reduce Motion and keyboard shortcuts turn this off.
+- A page with nothing in it has a picture in the middle. A page that loads shows the shape of its content.
+- Settings and other pages for reading start under the title of the page.
+- Beside an open form, monitors and prompts keep their names whole.
+- Fixed: a form that opened together with the window could stay blank.
+- Fixed: an open detail stayed on screen when you chose another page in the sidebar.
+
 ## Unreleased edit a message, honest posts and vendors — 2026-12-25
 
 - **AI chat:** edit an earlier message and go on from there, where the agent supports it.
