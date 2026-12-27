@@ -39,8 +39,12 @@ final class DisplayPowerController {
     static let sleepArguments = ["displaysleepnow"]
     /// Brightness levels from before a dark screen, kept so a crash cannot leave the screen dark.
     static let savedBrightnessKey = "darkScreenSavedBrightness"
+    /// External displays that a dark screen disconnected, kept so a crash cannot leave them off.
+    static let disconnectedDisplaysKey = "darkScreenDisconnectedDisplays"
     /// Input this soon after Blackout is the click or trackpad glide that chose it.
     static let settleSeconds: TimeInterval = 1
+    /// After the displays change, the pointer jumps to another display. Input is ignored this long.
+    static let reconfigureQuietSeconds: TimeInterval = 3
 #endif
 
     private var userActivityAssertionID = IOPMAssertionID()
@@ -50,11 +54,14 @@ final class DisplayPowerController {
     /// Called when a person uses the mouse, trackpad or keyboard while the screen is dark.
     var onUserReturn: (() -> Void)?
 #if !APP_STORE
-    private var darkSince = Date.distantPast
+    /// Input before this time does not end the dark screen.
+    private var quietUntil = Date.distantPast
     private var inputMonitors: [Any] = []
-    private var keyboardCheck: Timer?
+    private var screenObserver: NSObjectProtocol?
+    private var darkCheck: Timer?
     private var brightnessDisplays: [CGDirectDisplayID] = []
-    private var lastHold = Date.distantPast
+    private var disconnectedDisplays: [CGDirectDisplayID] = []
+    private var lastColourHold = Date.distantPast
 #endif
 
     func sleepDisplay() throws {
@@ -86,8 +93,11 @@ final class DisplayPowerController {
     }
 
     /// Blackout without display sleep. macOS locks the Mac some time after the display
-    /// sleeps, and a locked Mac stops agents that use Chrome or other apps. Here the
-    /// displays stay on: their colour output goes to black and their brightness to zero.
+    /// sleeps, and a locked Mac stops agents that use Chrome or other apps. Here macOS
+    /// keeps one display on, so it does not lock:
+    /// - External displays are disconnected. They get no signal and go to standby.
+    /// - The built-in display goes to zero brightness, which turns its backlight off,
+    ///   and its colour output goes to black.
     /// Screen captures still show the real picture, so agents can still see the apps.
     /// The caller must hold a display-sleep assertion while the screen is dark.
     func darkenDisplays() throws {
@@ -95,6 +105,12 @@ final class DisplayPowerController {
         throw DisplayPowerError.displaySleepUnavailable
 #else
         guard !isDark else { return }
+        quietUntil = Date().addingTimeInterval(Self.settleSeconds)
+        disconnectedDisplays = Self.disconnectExternalDisplays()
+        if !disconnectedDisplays.isEmpty {
+            quietUntil = Date().addingTimeInterval(Self.reconfigureQuietSeconds)
+        }
+
         var saved: [String: Double] = [:]
         for display in Self.onlineDisplays() {
             if let level = DisplayBrightness.level(of: display) { saved[String(display)] = Double(level) }
@@ -102,7 +118,7 @@ final class DisplayPowerController {
         UserDefaults.standard.set(saved, forKey: Self.savedBrightnessKey)
         brightnessDisplays = saved.keys.compactMap { CGDirectDisplayID($0) }
 
-        guard applyDark() else {
+        guard applyDark(colour: true) || !disconnectedDisplays.isEmpty else {
             CGDisplayRestoreColorSyncSettings()
             Self.restoreSavedBrightness()
             brightnessDisplays = []
@@ -110,27 +126,30 @@ final class DisplayPowerController {
         }
 
         isDark = true
-        darkSince = Date()
         watchForUser()
 #endif
     }
 
-    /// Puts colour and brightness back. Safe to call when the screen is not dark.
+    /// Reconnects the displays and puts colour and brightness back. Safe to call when
+    /// the screen is not dark.
     func restoreDisplays() {
 #if !APP_STORE
         guard isDark else { return }
         isDark = false
         stopWatchingForUser()
         brightnessDisplays = []
+        disconnectedDisplays = []
+        Self.reconnectSavedDisplays()
         CGDisplayRestoreColorSyncSettings()
         Self.restoreSavedBrightness()
 #endif
     }
 
     /// cState quit or crashed while the screen was dark. macOS resets the colour by itself,
-    /// but not the brightness.
-    static func restoreBrightnessLeftFromLastRun() {
+    /// and usually reconnects the displays, but it does not reset the brightness.
+    static func restoreLeftFromLastRun() {
 #if !APP_STORE
+        reconnectSavedDisplays()
         restoreSavedBrightness()
 #endif
     }
@@ -159,23 +178,53 @@ final class DisplayPowerController {
         defaults.removeObject(forKey: savedBrightnessKey)
     }
 
-    /// Black colour output on every display, and zero brightness where cState can set it.
-    /// Run again while dark: automatic brightness raises the level, and a display that
-    /// reconnects gets its colour back.
+    /// Zero brightness where cState can set it, and with `colour`, black colour output on
+    /// every connected display. Run again while dark: automatic brightness raises the
+    /// level, and a change of displays resets the colour.
     @discardableResult
-    private func applyDark() -> Bool {
+    private func applyDark(colour: Bool) -> Bool {
         var darkened = false
-        let black: [CGGammaValue] = [0, 0]
-        for display in Self.onlineDisplays() where CGSetDisplayTransferByTable(display, 2, black, black, black) == .success {
-            darkened = true
-        }
         for display in brightnessDisplays {
             if (DisplayBrightness.level(of: display) ?? 1) <= 0.001 || DisplayBrightness.set(0, on: display) {
                 darkened = true
             }
         }
-        lastHold = Date()
+        guard colour else { return darkened }
+        let black: [CGGammaValue] = [0, 0]
+        for display in Self.onlineDisplays() where CGSetDisplayTransferByTable(display, 2, black, black, black) == .success {
+            darkened = true
+        }
+        lastColourHold = Date()
         return darkened
+    }
+
+    /// External displays get no signal and go to standby. The built-in display stays
+    /// connected: macOS needs one display, and that display keeps the Mac unlocked.
+    /// With the lid closed there is no built-in display, so nothing is disconnected.
+    private static func disconnectExternalDisplays() -> [CGDirectDisplayID] {
+        let online = onlineDisplays()
+        let builtInIsOn = online.contains { CGDisplayIsBuiltin($0) != 0 && CGDisplayIsActive($0) != 0 }
+        let external = online.filter { CGDisplayIsBuiltin($0) == 0 }
+        guard builtInIsOn, !external.isEmpty, DisplayConnection.isAvailable else { return [] }
+        // Saved first, so a crash in between still reconnects them.
+        UserDefaults.standard.set(external.map { Int($0) }, forKey: disconnectedDisplaysKey)
+        guard DisplayConnection.set(external, enabled: false) else {
+            UserDefaults.standard.removeObject(forKey: disconnectedDisplaysKey)
+            return []
+        }
+        return external
+    }
+
+    private static func reconnectSavedDisplays() {
+        let defaults = UserDefaults.standard
+        guard let saved = defaults.array(forKey: disconnectedDisplaysKey) as? [Int] else { return }
+        defaults.removeObject(forKey: disconnectedDisplaysKey)
+        let displays = saved.compactMap { CGDirectDisplayID(exactly: $0) }
+        guard !displays.isEmpty else { return }
+        if !DisplayConnection.set(displays, enabled: true) {
+            // A display that was unplugged meanwhile fails the whole change; try one by one.
+            displays.forEach { _ = DisplayConnection.set([$0], enabled: true) }
+        }
     }
 
     private static func onlineDisplays() -> [CGDirectDisplayID] {
@@ -202,20 +251,30 @@ final class DisplayPowerController {
             return event
         }) { inputMonitors.append(monitor) }
 
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.quietUntil = max(self.quietUntil, Date().addingTimeInterval(Self.reconfigureQuietSeconds))
+            self.lastColourHold = .distantPast
+        }
+
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.checkWhileDark() }
         RunLoop.main.add(timer, forMode: .common)
-        keyboardCheck = timer
+        darkCheck = timer
     }
 
     private func stopWatchingForUser() {
         inputMonitors.forEach(NSEvent.removeMonitor)
         inputMonitors = []
-        keyboardCheck?.invalidate()
-        keyboardCheck = nil
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        screenObserver = nil
+        darkCheck?.invalidate()
+        darkCheck = nil
     }
 
     private func notice(_ event: NSEvent) {
-        guard isDark, Date().timeIntervalSince(darkSince) > Self.settleSeconds else { return }
+        guard isDark, Date() > quietUntil else { return }
         // Of the system events, only brightness, volume and media keys (subtype 8) are a person.
         if event.type == .systemDefined, event.subtype.rawValue != 8 { return }
         // A real keyboard or trackpad posts with no source process. Agents that move the
@@ -226,17 +285,16 @@ final class DisplayPowerController {
 
     private func checkWhileDark() {
         guard isDark else { return }
-        let darkFor = Date().timeIntervalSince(darkSince)
-        guard darkFor > Self.settleSeconds else { return }
+        let sinceQuiet = Date().timeIntervalSince(quietUntil)
         let sinceKey = min(
             CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown),
             CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .flagsChanged)
         )
-        if sinceKey < darkFor - Self.settleSeconds {
+        if sinceQuiet > 0, sinceKey < sinceQuiet {
             userReturned()
-        } else if Date().timeIntervalSince(lastHold) >= 2 {
-            applyDark()
+            return
         }
+        applyDark(colour: Date().timeIntervalSince(lastColourHold) >= 2)
     }
 
     private func userReturned() {
@@ -254,6 +312,38 @@ final class DisplayPowerController {
 }
 
 #if !APP_STORE
+/// Connects and disconnects displays through a private CoreGraphics call, as display
+/// tools do. A disconnected display gets no signal and goes to standby.
+private enum DisplayConnection {
+    private typealias ConfigureEnabled = @convention(c) (CGDisplayConfigRef?, CGDirectDisplayID, Bool) -> CGError
+
+    private static let configureEnabled: ConfigureEnabled? = {
+        guard let library = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY),
+              let pointer = dlsym(library, "CGSConfigureDisplayEnabled") else { return nil }
+        return unsafeBitCast(pointer, to: ConfigureEnabled.self)
+    }()
+
+    static var isAvailable: Bool { configureEnabled != nil }
+
+    /// A disconnect lasts only while cState runs, so macOS reconnects the displays if
+    /// cState quits or crashes. A reconnect lasts for the session. Each falls back to
+    /// the other if macOS refuses it.
+    static func set(_ displays: [CGDirectDisplayID], enabled: Bool) -> Bool {
+        guard let configureEnabled, !displays.isEmpty else { return false }
+        let options: [CGConfigureOption] = enabled ? [.forSession, .forAppOnly] : [.forAppOnly, .forSession]
+        for option in options {
+            var config: CGDisplayConfigRef?
+            guard CGBeginDisplayConfiguration(&config) == .success, let config else { continue }
+            guard displays.allSatisfy({ configureEnabled(config, $0, enabled) == .success }) else {
+                CGCancelDisplayConfiguration(config)
+                continue
+            }
+            if CGCompleteDisplayConfiguration(config, option) == .success { return true }
+        }
+        return false
+    }
+}
+
 /// Brightness of the built-in display and Apple displays, through the system's private
 /// DisplayServices framework. Other displays return nil and keep their brightness.
 private enum DisplayBrightness {

@@ -363,7 +363,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 #endif
         insightsRecorder.start()
         networkAvailability.start()
-        DisplayPowerController.restoreBrightnessLeftFromLastRun()
+        DisplayPowerController.restoreLeftFromLastRun()
         observeDisplayWake()
 #if DEBUG
         if !shouldShowPower && !shouldShowWindow {

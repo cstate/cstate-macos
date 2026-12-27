@@ -2,7 +2,7 @@
 
 ## Unreleased Blackout keeps the Mac unlocked — 2026-12-27
 
-- **Blackout** while agents work turns the screen black but keeps the display on. macOS does not lock the Mac, so agents can still use Chrome and other apps. Screenshots that agents take still show the apps.
+- **Blackout** while agents work turns your displays off but keeps the Mac unlocked, so agents can still use Chrome and other apps. External displays disconnect and go to standby; their windows move to the built-in display until you come back. The built-in display turns its backlight off. With the lid closed, the external display stays connected and turns black. Screenshots that agents take still show the apps.
 - Move the mouse, touch the trackpad or press a key to light the screen again. When an agent moves the pointer, the screen stays black.
 - With no agents at work, Blackout sleeps the display as before, and macOS locks the Mac as usual.
 
