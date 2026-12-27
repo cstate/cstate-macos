@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased Blackout keeps the Mac unlocked — 2026-12-27
+
+- **Blackout** while agents work turns the screen black but keeps the display on. macOS does not lock the Mac, so agents can still use Chrome and other apps. Screenshots that agents take still show the apps.
+- Move the mouse, touch the trackpad or press a key to light the screen again. When an agent moves the pointer, the screen stays black.
+- With no agents at work, Blackout sleeps the display as before, and macOS locks the Mac as usual.
+
 ## Unreleased server names — 2026-12-26
 
 - **Security → Servers:** a server that you add over SSH goes by its own name, unless you write another one.

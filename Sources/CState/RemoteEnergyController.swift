@@ -95,10 +95,6 @@ struct RemoteEnergyController {
     }
 
 #if !APP_STORE
-    static func sleepDisplay(using controller: DisplayPowerController) throws {
-        try controller.sleepDisplay()
-    }
-
     static func lockMac() throws {
         try run(
             executable: CGSession.command,

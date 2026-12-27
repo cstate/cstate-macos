@@ -363,6 +363,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 #endif
         insightsRecorder.start()
         networkAvailability.start()
+        DisplayPowerController.restoreBrightnessLeftFromLastRun()
         observeDisplayWake()
 #if DEBUG
         if !shouldShowPower && !shouldShowWindow {
@@ -455,7 +456,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The alert itself is already on screen. This keeps the local alerts from showing the same page or ask again.
     func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
         CSPageAlerts.markSeen(userInfo)
-        if let kind = userInfo["kind"] as? String, kind == "alert" || kind == "alert.closed", let store = CSStore.shared {
+        if let kind = userInfo["kind"] as? String, kind == "alert" || kind == "alert.closed" || CSCloudAskNotices.isAsk(userInfo), let store = CSStore.shared {
             Task { await CSAlertStore.shared.refresh(store) }
         }
     }
@@ -485,6 +486,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         queuedAgentFinishTimer?.invalidate()
         refreshTimer?.invalidate()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
+        displayPower.restoreDisplays()
         powerAssertions.stop()
         insightsRecorder.stop()
         NetworkModel.shared.appStops()
@@ -534,6 +536,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             name: NSWorkspace.screensDidWakeNotification,
             object: nil
         )
+        // A dark screen ends when the display really sleeps, the Mac sleeps or the session
+        // is locked or switched, so the screen is normal when it comes back.
+        for name in [
+            NSWorkspace.screensDidSleepNotification,
+            NSWorkspace.willSleepNotification,
+            NSWorkspace.sessionDidResignActiveNotification
+        ] {
+            NSWorkspace.shared.notificationCenter.addObserver(
+                self,
+                selector: #selector(darkScreenShouldEnd(_:)),
+                name: name,
+                object: nil
+            )
+        }
+        displayPower.onUserReturn = { [weak self] in
+            guard let self, self.displaySleepOverride else { return }
+            self.displaySleepOverride = false
+            self.reconcileAndUpdatePresentation()
+        }
+    }
+
+    @objc private func darkScreenShouldEnd(_ notification: Notification) {
+        displayPower.restoreDisplays()
     }
 
     @objc private func displayDidWake(_ notification: Notification) {
@@ -1829,26 +1854,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         _ = wakeWhenAgentsFinish
         throw RemoteEnergyError.unavailable("Blackout is not available in the Mac App Store build.")
 #else
-        let previousWakeState = wakeDisplayWhenAgentsFinish
-        let previousDisplaySleepOverride = displaySleepOverride
-        self.wakeDisplayWhenAgentsFinish = wakeWhenAgentsFinish
-        self.displaySleepOverride = true
-
-        if let error = reconcilePowerAssertion(forceRestart: true) {
-            self.wakeDisplayWhenAgentsFinish = previousWakeState
-            self.displaySleepOverride = previousDisplaySleepOverride
-            _ = reconcilePowerAssertion(forceRestart: true)
-            throw error
-        }
-
-        do {
-            try RemoteEnergyController.sleepDisplay(using: displayPower)
-        } catch {
-            self.wakeDisplayWhenAgentsFinish = previousWakeState
-            self.displaySleepOverride = previousDisplaySleepOverride
-            _ = reconcilePowerAssertion(forceRestart: true)
-            throw error
-        }
+        try blackOut(wakeWhenAgentsFinish: wakeWhenAgentsFinish)
         updatePresentation()
         updateDisplayPresentation()
 #endif
@@ -1996,8 +2002,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
     }
 
+    /// Agents at work, or a session started by hand, need an unlocked Mac. Then Blackout
+    /// only turns the screen black and keeps the display on, because macOS locks the Mac
+    /// some time after the display sleeps. The idle grace covers agent scans that miss
+    /// an agent for a moment, which would otherwise let the display sleep.
+    private var blackoutKeepsMacUnlocked: Bool {
+        shouldKeepAwake && (
+            agentAwakeRequested
+                || (automaticAgentAwakeEnabled && agentIdleGraceActive)
+                || (manualAwakeSession != nil && shouldKeepDisplayAwake)
+        )
+    }
+
     private var shouldKeepDisplayAwakeNow: Bool {
-        guard !displaySleepOverride else { return false }
+        guard !displaySleepOverride else { return displayPower.isDark && blackoutKeepsMacUnlocked }
         let manualDisplayAwake = manualAwakeSession != nil && shouldKeepDisplayAwake
         let agentDisplayAwake = automaticAgentAwakeEnabled && !detectedAgents.isEmpty
         return manualDisplayAwake || agentDisplayAwake
@@ -2432,7 +2450,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             : "Wake the display after every Codex task ends"
 #else
         sleepDisplayItem.state = .off
-        sleepDisplayItem.toolTip = "Turn off the display. The Mac keeps running and stays logged in."
+        sleepDisplayItem.toolTip = blackoutKeepsMacUnlocked
+            ? "Turn the screen black. The display stays on, so the Mac does not lock while agents work."
+            : "Turn off the display. The Mac keeps running, and macOS locks it as usual."
 
         if wakeDisplayWhenAgentsFinish {
             sleepUntilAgentsFinishItem.title = "Cancel Wake When Agents Finish"
@@ -2455,7 +2475,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         sleepUntilAgentsFinishItem.toolTip = detectedAgents.isEmpty
             ? "Available while a supported agent is running"
-            : "Turn off the display, then wake it after every detected agent session ends"
+            : "Turn the screen black and keep the Mac unlocked, then light the screen after every detected agent session ends"
 #endif
     }
 
@@ -3226,33 +3246,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 #endif
 
     private func sleepDisplay(wakeWhenAgentsFinish: Bool) {
+        do {
+            try blackOut(wakeWhenAgentsFinish: wakeWhenAgentsFinish)
+        } catch {
+            presentAssertionError(error)
+        }
+        updatePresentation()
+        updateDisplayPresentation()
+    }
+
+    /// With agents at work the screen turns black and the Mac stays unlocked.
+    /// Otherwise the display sleeps, and macOS locks the Mac as usual.
+    private func blackOut(wakeWhenAgentsFinish: Bool) throws {
         let previousWakeState = wakeDisplayWhenAgentsFinish
         let previousDisplaySleepOverride = displaySleepOverride
-
-        wakeDisplayWhenAgentsFinish = wakeWhenAgentsFinish
-        displaySleepOverride = true
-
-        if let error = reconcilePowerAssertion(forceRestart: true) {
+        let undo = { [self] in
             wakeDisplayWhenAgentsFinish = previousWakeState
             displaySleepOverride = previousDisplaySleepOverride
             _ = reconcilePowerAssertion(forceRestart: true)
-            presentAssertionError(error)
-            updatePresentation()
-            updateDisplayPresentation()
+        }
+
+        wakeDisplayWhenAgentsFinish = wakeWhenAgentsFinish
+
+        // Darken first, so the display assertion is never let go on the way. If macOS
+        // refuses to darken, the display sleeps as before.
+        if blackoutKeepsMacUnlocked, (try? displayPower.darkenDisplays()) != nil {
+            displaySleepOverride = true
+            if let error = reconcilePowerAssertion() {
+                undo()
+                throw error
+            }
             return
         }
 
+        displaySleepOverride = true
+        if let error = reconcilePowerAssertion(forceRestart: true) {
+            undo()
+            throw error
+        }
         do {
             try displayPower.sleepDisplay()
         } catch {
-            wakeDisplayWhenAgentsFinish = previousWakeState
-            displaySleepOverride = previousDisplaySleepOverride
-            _ = reconcilePowerAssertion(forceRestart: true)
-            presentAssertionError(error)
+            undo()
+            throw error
         }
-
-        updatePresentation()
-        updateDisplayPresentation()
     }
 
     @objc private func toggleKeepAwake() {
@@ -3338,6 +3375,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @discardableResult
     private func reconcilePowerAssertion(forceRestart: Bool = false) -> Error? {
+        // Every path that ends Blackout clears the override; the screen comes back here.
+        if displayPower.isDark && !displaySleepOverride {
+            displayPower.restoreDisplays()
+        }
         guard shouldKeepAwake else {
             powerAssertions.stop()
             do {
