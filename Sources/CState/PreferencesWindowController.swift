@@ -190,7 +190,13 @@ private struct PreferencesWindowView: View {
 
     @ObservedObject private var floatingPanel = CStateFloatingPanel.shared
     @AppStorage("csSettingsTabV1") private var tab = "appearance"
-    private static let tabs: [(id: String, title: String)] = [("appearance", "Appearance"), ("general", "General"), ("panel", "Panel"), ("automation", "Automation"), ("agents", "Agents"), ("safety", "Safety"), ("data", "Data & iPhone")]
+    private static let tabs: [(id: String, title: String)] = [("appearance", "Appearance"), ("general", "General"), ("panel", "Panel"), ("automation", "Automation"), ("agents", "Agents"), ("safety", "Safety"), ("data", "Data & iPhone")] + remoteTab
+    #if APP_STORE
+    // This build cannot start other programs, so a phone cannot control the Mac through it.
+    private static let remoteTab: [(id: String, title: String)] = []
+    #else
+    private static let remoteTab = [(id: "remote", title: "Remote control")]
+    #endif
 
     /// The app's own tab bar: the system one keeps its small text at every text size.
     var body: some View {
@@ -208,6 +214,9 @@ private struct PreferencesWindowView: View {
                 case "agents": AgentPreferenceView()
                 case "safety": safetyTab
                 case "data": dataTab
+                #if !APP_STORE
+                case "remote": CStateRemoteSettings(showDevices: { viewModel.showDevices() })
+                #endif
                 default: appearanceTab
                 }
             }

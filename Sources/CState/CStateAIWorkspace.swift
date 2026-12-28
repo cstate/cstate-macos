@@ -685,6 +685,7 @@ private struct AIAutomation: View {
             #if !APP_STORE
             CStateRunnerSection()
             #endif
+            CStateConnectionsSection()
             CSMacSection("When the agents finish")
             AIFinishTiles(snapshot: snapshot, works: works, viewModel: viewModel)
             if !works {

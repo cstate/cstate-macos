@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased remote control — 2026-12-27
+
+- **Settings → Remote control:** choose what your iPhone or iPad may do on this Mac: shortcuts and apps, a terminal, local sites, the screen, and control. Everything is off at first, and cState asks for Touch ID. You see each session and can end all of them with **Stop everything**.
+- **Shortcuts and apps:** run shortcuts, open and quit apps, change the volume, and move text between the clipboards.
+- **Terminal:** the shell goes on when the phone loses its connection or cState updates.
+- **Screen:** see a display, one window, or a virtual desktop in the shape of the phone. macOS asks for its own permissions, for a separate program with the name cState Remote. The App Store version does not have this.
+
+## Unreleased connections and requests — 2026-12-27
+
+- **AI → Automation → Connections** connects Claude Code, Codex, OpenCode, Claude or Cursor to cState with one button. You see the exact change first. **Disconnect** ends the access at once. The App Store version shows only the connections of your account.
+- **Inbox:** requests from Claude, ChatGPT and scripts that use your account. A post waits here until you approve it.
+- **Inbox:** requests from agents that use the monitor on this Mac, also without a server.
+- **Shortcuts:** list what is down, read, check, pause or resume a monitor, start a quiet time, acknowledge a page, get a prompt, and see who is on call and what needs you.
+
 ## Unreleased Blackout keeps the Mac unlocked — 2026-12-27
 
 - **Blackout** while agents work turns your displays off but keeps the Mac unlocked, so agents can still use Chrome and other apps. External displays disconnect and go to standby; their windows move to the built-in display until you come back. The built-in display turns its backlight off. With the lid closed, the external display stays connected and turns black. Screenshots that agents take still show the apps.

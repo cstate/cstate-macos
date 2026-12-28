@@ -368,6 +368,10 @@ if [[ -n "$site_names_dir" ]]; then
   fi
   codesign "${site_names_sign_arguments[@]}" "$site_names_dir"
 fi
+# cState Remote shows this Mac on the phone. It is a program of its own, so the permissions of macOS for the screen and the
+# keyboard belong to a small program. Only the direct build gets it: the App Store does not allow the virtual display.
+# The script signs what it makes, with the same identity.
+"$script_dir/build-remote.sh" "$app_dir/Contents/Helpers" arm64 x86_64
 codesign "${app_sign_arguments[@]}" "$app_dir"
 
 if [[ "$signing_identity" != "-" ]]; then

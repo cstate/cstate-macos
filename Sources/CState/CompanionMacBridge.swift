@@ -322,12 +322,26 @@ final class CompanionMacBridge {
                         historySentAt = now
                     }
                 }
-                for work in answer["work"] as? [[String: Any]] ?? [] { await run(directWork: work) }
+                for work in answer["work"] as? [[String: Any]] ?? [] {
+                    // A shortcut can take a minute. The other requests do not wait for it.
+                    if work["kind"] as? String == "action" { Task { await run(directAction: work) } } else { await run(directWork: work) }
+                }
             } catch {
                 // The program is older, or it starts again.
                 try? await Task.sleep(for: .seconds(10))
             }
         }
+    }
+
+    private func run(directAction work: [String: Any]) async {
+        guard let id = work["id"] as? String, let fields = work["data"] as? [String: Any] else { return }
+        phoneWasActive()
+        #if APP_STORE
+        let answer = Data(#"{"error":"This cState cannot do this. Install the version from cstate.app on the Mac."}"#.utf8)
+        #else
+        let answer = await CStateRemoteWork.run(fields)
+        #endif
+        _ = try? await CSLink.send(CSLocation.hereID, "PUT", "v1/mac/work/\(id)", json: answer, timeout: 30)
     }
 
     private func run(directWork work: [String: Any]) async {

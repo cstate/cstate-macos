@@ -92,7 +92,19 @@ An alert has the name of the device, an ID that keeps two devices with the same 
 
 ## Direct connections to your own computers
 
-Your devices can connect to your own Macs and servers without cState Cloud. The traffic is encrypted from one end to the other. If a direct path is not possible, a public relay of the iroh project (Number Zero, Inc.) passes the encrypted traffic on. The relay and its address lookup see IP addresses, device keys, times and amounts of data. They cannot read the content. Two devices that connect directly see each other's IP address. Monitors and their results stay on your computers. With a cState account, cState Cloud stores the name, the kind and the public key of each device that connects this way.
+Your devices can connect to your own Macs and servers without cState Cloud. The traffic is encrypted from one end to the other. If a direct path is not possible, a public relay of the iroh project (Number Zero, Inc.) passes the encrypted traffic on. The relay and its address lookup see IP addresses, device keys, times and amounts of data. They cannot read the content. Two devices that connect directly see each other's IP address. Monitors and their results stay on your computers. With a cState account, cState Cloud stores the name, the kind and the public key of each device that connects this way. With a paid workspace, a relay of cState can pass the traffic on in place of the public one. It sees the same things and cannot read the content either. It asks cState Cloud whether the device may use it, and keeps no list of connections.
+
+## Control from your iPhone
+
+Your own iPhone or iPad can control this Mac over the same direct connection. Everything is off until you turn it on for a device in **Settings → Remote control** and confirm with Touch ID or your password. A teammate never gets this. It exists only in the direct-download version.
+
+- **Shortcuts and apps** run your shortcuts, open or quit apps, change the volume, and read or write the clipboard when you ask for it on the phone. The list of your shortcuts and apps goes to that phone. cState does not send a clipboard that a password manager marked as private.
+- **Terminal** and **Local sites** give the phone the same access that you have on this Mac. cState holds the text of an open terminal in memory, so that you can come back to it. It writes no command and no output to disk.
+- **Screen** and **Control** use a separate program, cState Remote. macOS asks you to allow screen recording for cState, and the pointer and the keyboard for cState Remote. The pictures go to your phone, encrypted, and are not saved. While a phone looks, this Mac shows it.
+- **Unlock from the phone** is off until you turn it on. The phone sends the password you type. cState uses it once and does not keep it.
+- The phone confirms with Face ID or its passcode. The key for that stays in the secure chip of the phone.
+
+This Mac keeps a list for 90 days: which device, which kind of session, when it began and ended, and whether it was direct. The list has no content and stays on this Mac.
 
 ## Alerts from scripts and servers
 
