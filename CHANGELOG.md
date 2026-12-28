@@ -9,7 +9,8 @@
 
 ## Unreleased connections and requests — 2026-12-27
 
-- **AI → Automation → Connections** connects Claude Code, Codex, OpenCode, Claude or Cursor to cState with one button. You see the exact change first. **Disconnect** ends the access at once. The App Store version shows only the connections of your account.
+- **Monitors:** a new kind, **MCP server**. It checks that the server answers, and tells you when its tools change.
+- **AI → Automation → Connections** connects Claude Code, Codex, OpenCode, Claude or Cursor to cState with one button, also without Node.js. You see the exact change first. **Disconnect** ends the access at once. The App Store version shows only the connections of your account.
 - **Inbox:** requests from Claude, ChatGPT and scripts that use your account. A post waits here until you approve it.
 - **Inbox:** requests from agents that use the monitor on this Mac, also without a server.
 - **Shortcuts:** list what is down, read, check, pause or resume a monitor, start a quiet time, acknowledge a page, get a prompt, and see who is on call and what needs you.

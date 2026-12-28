@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 // The AI apps that may use cState: the ones on this Mac, and the ones that came through cState Cloud.
-// `cstate connect` of the bundled command writes the settings of an app. The App Store build cannot start other programs, so it has only the Cloud part.
+// `cstate connect` of the bundled command writes the settings of an app. Without Node.js, `cstate-monitor connect` does it. The App Store build cannot start other programs, so it has only the Cloud part.
 
 #if !APP_STORE
 @MainActor final class CStateConnections: ObservableObject {
@@ -34,7 +34,7 @@ import SwiftUI
     @Published private(set) var problem: String?
 
     func load() async {
-        do { apps = try JSONDecoder().decode([App].self, from: Data(try await CStateCommand.shared.cli(["connect", "--json"]).utf8)) }
+        do { apps = try JSONDecoder().decode([App].self, from: Data(try await CStateCommand.shared.connections(["connect", "--json"]).utf8)) }
         catch { problem = error.localizedDescription }
     }
     /// Also replaces another server with this name, because the person saw the change first.
@@ -44,7 +44,7 @@ import SwiftUI
         guard doing == nil else { return }
         doing = app.id; problem = nil
         defer { doing = nil }
-        do { _ = try await CStateCommand.shared.cli(arguments) } catch { problem = error.localizedDescription }
+        do { _ = try await CStateCommand.shared.connections(arguments) } catch { problem = error.localizedDescription }
         await load()
     }
 }
@@ -81,7 +81,7 @@ struct CStateConnectionsSection: View {
         } message: { Text("\($0.name) can then use your prompts, ask you, and change the monitors on this Mac. cState makes this change:\n\n\($0.change)") }
         #endif
         #if !APP_STORE
-        if command.isBundled, let problem = local.problem, case .ready = command.node {
+        if command.isBundled, let problem = local.problem {
             Text(problem).csFont(.callout).foregroundStyle(CSTone.red.text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.top, 8)
         }
         #endif
@@ -89,9 +89,7 @@ struct CStateConnectionsSection: View {
 
     #if !APP_STORE
     @ViewBuilder private var apps: some View {
-        switch command.node {
-        case .missing, .old: row { item("AI apps on this Mac", "This needs Node.js 20 or later", icon: "robot") { EmptyView() } }
-        case .unknown, .ready:
+        Group {
             if let apps = local.apps {
                 if apps.isEmpty { row { item("No AI app found", "cState connects Claude Code, Codex, OpenCode, Claude and Cursor", icon: "robot") { EmptyView() } } }
                 ForEach(apps) { app in

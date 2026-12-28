@@ -156,12 +156,22 @@ import SwiftUI
     struct Failure: LocalizedError { let errorDescription: String? }
 
     /// Runs `cstate` for another part of the app. It looks for Node first, when nobody did that yet.
+    /// `connect` and `disconnect`. Without Node.js the bundled monitor does the same work and prints the same JSON.
+    func connections(_ arguments: [String]) async throws -> String {
+        if node == .unknown { await check() }
+        if case .ready = node { return try await call(arguments) }
+        guard let monitor = CSDesk.program else { throw Failure(errorDescription: "This build of cState has no monitor program.") }
+        return try await start(monitor, arguments)
+    }
     func cli(_ arguments: [String], okCodes: Set<Int32> = [0]) async throws -> String {
         if node == .unknown { await check() }
         return try await call(arguments, okCodes: okCodes)
     }
     private func call(_ arguments: [String], input: String = "", okCodes: Set<Int32> = [0]) async throws -> String {
         guard case .ready(let node) = node, let entry else { throw Failure(errorDescription: "The cstate command needs Node.js 20 or later.") }
+        return try await start(node, [entry] + arguments, input: input, okCodes: okCodes)
+    }
+    private func start(_ program: String, _ arguments: [String], input: String = "", okCodes: Set<Int32> = [0]) async throws -> String {
         var environment = ProcessInfo.processInfo.environment
         if !path.isEmpty { environment["PATH"] = path }
         environment["NO_COLOR"] = "1"
@@ -169,7 +179,7 @@ import SwiftUI
         return try await withCheckedThrowingContinuation { done in
             DispatchQueue.global(qos: .userInitiated).async {
                 let process = Process(), out = Pipe(), wrong = Pipe(), into = Pipe()
-                process.executableURL = URL(fileURLWithPath: node); process.arguments = [entry] + arguments; process.environment = surroundings
+                process.executableURL = URL(fileURLWithPath: program); process.arguments = arguments; process.environment = surroundings
                 process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
                 process.standardOutput = out; process.standardError = wrong; process.standardInput = into
                 do { try process.run() } catch { done.resume(throwing: error); return }
@@ -181,7 +191,7 @@ import SwiftUI
                 group.wait(); process.waitUntilExit()
                 if okCodes.contains(process.terminationStatus) { done.resume(returning: answer); return }
                 let last = String(decoding: errors, as: UTF8.self).split(separator: "\n").last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-                done.resume(throwing: Failure(errorDescription: last.map { $0.hasPrefix("Error: ") ? String($0.dropFirst(7)) : String($0) } ?? "cstate \(arguments.prefix(2).joined(separator: " ")) did not work."))
+                done.resume(throwing: Failure(errorDescription: last.map { $0.hasPrefix("Error: ") ? String($0.dropFirst(7)) : String($0) } ?? "cState did not do it: \(arguments.prefix(3).map { ($0 as NSString).lastPathComponent }.joined(separator: " "))"))
             }
         }
     }
