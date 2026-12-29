@@ -73,8 +73,9 @@ enum CStatePreferencesMutation {
     case remoteWorkProjectNamesEnabled(Bool)
 }
 
+/// The settings of this app, as tabs of the Settings page in the main window.
 @MainActor
-final class CStatePreferencesWindowController: NSWindowController {
+final class CStatePreferences {
     private let viewModel: PreferencesViewModel
 
     init(
@@ -93,42 +94,10 @@ final class CStatePreferencesWindowController: NSWindowController {
             showCooling: showCooling,
             showDevices: showDevices
         )
-        let host = NSHostingController(rootView: PreferencesWindowView(viewModel: viewModel).modifier(CStateControls()))
-        let window = NSWindow(contentViewController: host)
-        window.title = "Settings · cState"
-        window.styleMask = [.titled, .closable, .miniaturizable]
-        window.isReleasedWhenClosed = false
-        super.init(window: window)
-        shouldCascadeWindows = true
-        fit()
-        textSize = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).map { _ in CSTextSize.step }
-            .prepend(CSTextSize.step).removeDuplicates().dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in MainActor.assumeIsolated { self?.fit() } }
     }
 
-    private var textSize: AnyCancellable?
-    /// A person cannot resize this window, so it grows with the text. Its top stays in place and it stays on the screen.
-    private func fit() {
-        guard let window else { return }
-        let room = (window.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 720)
-        let factor = max(1, CSTextSize.factor(CSTextSize.step))
-        let old = window.frame
-        var frame = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 640 * factor, height: 630 * min(factor, 1.3)))
-        frame.size = NSSize(width: min(frame.width, room.width), height: min(frame.height, room.height))
-        frame.origin = NSPoint(x: min(max(old.midX - frame.width / 2, room.minX), room.maxX - frame.width), y: max(old.maxY - frame.height, room.minY))
-        window.setFrame(frame, display: window.isVisible)
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    func show() {
-        viewModel.reload()
-        fit()
-        window?.center()
-        showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+    var settings: CSMacAppSettings {
+        CSMacAppSettings(tabs: PreferencesTabView.tabs) { [viewModel] tab in AnyView(PreferencesTabView(viewModel: viewModel, tab: tab)) }
     }
 }
 
@@ -176,8 +145,9 @@ private final class PreferencesViewModel: ObservableObject {
     }
 }
 
-private struct PreferencesWindowView: View {
+private struct PreferencesTabView: View {
     @ObservedObject var viewModel: PreferencesViewModel
+    let tab: String
     @ObservedObject private var tracking = CSMacTracking.shared
     @AppStorage(CSTextSize.key) private var interfaceTextSize=0
     @AppStorage(CSTypeface.key) private var typeface=CSTypeface.acari.rawValue
@@ -189,8 +159,7 @@ private struct PreferencesWindowView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @ObservedObject private var floatingPanel = CStateFloatingPanel.shared
-    @AppStorage("csSettingsTabV1") private var tab = "appearance"
-    private static let tabs: [(id: String, title: String)] = [("appearance", "Appearance"), ("general", "General"), ("panel", "Panel"), ("automation", "Automation"), ("agents", "Agents"), ("safety", "Safety"), ("data", "Data & iPhone")] + remoteTab
+    static let tabs: [(id: String, title: String)] = [("appearance", "Appearance"), ("general", "General"), ("panel", "Panel"), ("automation", "Automation"), ("agents", "Agents"), ("safety", "Safety"), ("data", "Data & iPhone")] + remoteTab + [("about", "About")]
     #if APP_STORE
     // This build cannot start other programs, so a phone cannot control the Mac through it.
     private static let remoteTab: [(id: String, title: String)] = []
@@ -198,35 +167,27 @@ private struct PreferencesWindowView: View {
     private static let remoteTab = [(id: "remote", title: "Remote control")]
     #endif
 
-    /// The app's own tab bar: the system one keeps its small text at every text size.
     var body: some View {
-        VStack(spacing: 0) {
-            ViewThatFits(in: .horizontal) {
-                CSMacSegmented(options: Self.tabs, selection: $tab, label: "Settings")
-                CSMacSelect(title: "Settings", items: Self.tabs.map { CSMacPickItem(value: $0.id, title: $0.title) }, selection: $tab)
+        Group {
+            switch tab {
+            case "general": generalTab
+            case "panel": panelTab
+            case "automation": automationTab
+            case "agents": AgentPreferenceView()
+            case "safety": safetyTab
+            case "data": dataTab
+            #if !APP_STORE
+            case "remote": CStateRemoteSettings(showDevices: { viewModel.showDevices() })
+            #endif
+            case "about": Form { CSAboutSection() }.csFormControls()
+            default: appearanceTab
             }
-                .padding(.top, 14).padding(.bottom, 6).padding(.horizontal, 20)
-            Group {
-                switch tab {
-                case "general": generalTab
-                case "panel": panelTab
-                case "automation": automationTab
-                case "agents": AgentPreferenceView()
-                case "safety": safetyTab
-                case "data": dataTab
-                #if !APP_STORE
-                case "remote": CStateRemoteSettings(showDevices: { viewModel.showDevices() })
-                #endif
-                default: appearanceTab
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .transition(.opacity)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: tab)
         }
-        .tint(CStatePalette.action)
-        .frame(minWidth: 560, minHeight: 530)
-        .csTypefaceRoot()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .buttonStyle(CStateActionButtonStyle()).tint(CStatePalette.action)
+        // Another part of the app can change a value while this page is closed or behind another app.
+        .onAppear { viewModel.reload() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in viewModel.reload() }
     }
 
     /// The same options as the gear of the floating panel.

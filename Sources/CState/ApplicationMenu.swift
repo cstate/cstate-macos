@@ -4,7 +4,7 @@ import AppKit
 /// window or text field rather than whichever controller installed a shortcut.
 @MainActor
 enum ApplicationMenu {
-    static func install(target: AnyObject, settings: Selector, sendFile: Selector, floatingPanel: Selector, refresh: Selector, monitorBot:Selector?=nil, newIncident:Selector?=nil, newMonitor:Selector?=nil) {
+    static func install(target: AnyObject, settings: Selector, sendFile: Selector, floatingPanel: Selector, monitorBot:Selector?=nil, newIncident:Selector?=nil, newMonitor:Selector?=nil) {
         let main = NSMenu()
 
         func submenu(_ title: String) -> NSMenu {
@@ -22,6 +22,8 @@ enum ApplicationMenu {
             item.target = target
             return item
         }
+
+        func extra(_ item: NSMenuItem) { item.isHidden = true; item.allowsKeyEquivalentWhenHidden = true }
 
         let app = submenu("cState")
         command(app, "About cState", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), target: NSApp)
@@ -59,11 +61,14 @@ enum ApplicationMenu {
         command(edit, "Find…", #selector(CSMacCommands.findInList(_:)), "f", target: CSMacCommands.shared)
 
         let view = submenu("View")
-        command(view,"Toggle Sidebar",#selector(NSSplitViewController.toggleSidebar(_:)),"s",modifiers:[.command,.control])
+        command(view,"Toggle Sidebar",#selector(CSMacCommands.toggleSidebar(_:)),"s",target:CSMacCommands.shared)
+        // The usual macOS shortcut works too, without a second row in the menu.
+        extra(command(view,"Toggle Sidebar",#selector(CSMacCommands.toggleSidebar(_:)),"s",modifiers:[.command,.control],target:CSMacCommands.shared))
         view.addItem(.separator())
-        command(view, "Refresh", refresh, "r")
+        command(view, "Refresh", #selector(CSMacCommands.refreshPane(_:)), "r", target: CSMacCommands.shared)
         view.addItem(.separator())
         command(view,"Increase Text Size",#selector(CStateTextSizeCommands.increase),"+",target:CStateTextSizeCommands.shared)
+        extra(command(view,"Increase Text Size",#selector(CStateTextSizeCommands.increase),"=",target:CStateTextSizeCommands.shared))
         command(view,"Decrease Text Size",#selector(CStateTextSizeCommands.decrease),"-",target:CStateTextSizeCommands.shared)
         command(view,"Actual Text Size",#selector(CStateTextSizeCommands.reset),"0",target:CStateTextSizeCommands.shared)
         view.addItem(.separator())

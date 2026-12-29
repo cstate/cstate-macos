@@ -1,13 +1,15 @@
 import SwiftUI
 import WidgetKit
 
-// The Mac widget extension. The workspace widget is shared with the iPhone app; the device widgets and controls are the Mac's own.
+// The Mac widget extension. The widgets are the same files as in the iPhone app; the controls are the Mac's own.
 @main
 struct CStateMacWidgets: WidgetBundle {
     var body: some Widget {
         CStateWorkspaceWidget()
-        CStateMacsWidget()
-        CStateBatteriesWidget()
+        CStateMonitorsWidget()
+        CStateOnCallWidget()
+        CStateMacWidget()
+        CStateDevicesWidget()
         CStateUsageWidget()
         if #available(macOS 26.0, *) {
             CStateKeepAwakeControl()

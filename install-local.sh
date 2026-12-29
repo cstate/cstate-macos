@@ -64,7 +64,7 @@ fi
 
 if [[ -e "$target_app" && "$mode" != "--replace" ]]; then
   echo "cState is already installed."
-  echo "Use --replace to preserve it as a timestamped backup."
+  echo "Use --replace to replace it. The previous app is deleted after the new one opens."
   exit 1
 fi
 
@@ -138,7 +138,35 @@ if ! /usr/bin/codesign \
 fi
 
 echo "Installed: $target_app"
-if [[ -n "$backup_app" ]]; then
-  echo "Previous app preserved at: $backup_app"
+if [[ -z "$backup_app" ]]; then
+  echo "cState was not launched automatically."
+  exit 0
 fi
-echo "cState was not launched automatically."
+
+# The previous app is deleted only after the new one opens and keeps running for 10 seconds.
+opened_seconds=0
+if /usr/bin/open "$target_app"; then
+  for _ in {1..30}; do
+    /bin/sleep 1
+    if /usr/bin/pgrep -f "^$target_app/Contents/MacOS/CState" >/dev/null 2>&1; then
+      opened_seconds=$((opened_seconds + 1))
+      [[ "$opened_seconds" -ge 10 ]] && break
+    else
+      opened_seconds=0
+    fi
+  done
+fi
+
+if [[ "$opened_seconds" -lt 10 ]]; then
+  echo "The new cState did not open and keep running."
+  echo "Previous app kept at: $backup_app"
+  exit 1
+fi
+
+if [[ "$backup_app" == "$install_dir"/cState.backup.*.app && -d "$backup_app" ]]; then
+  if ! /bin/rm -rf -- "$backup_app"; then
+    echo "cState is open, but the previous app could not be deleted: $backup_app"
+    exit 1
+  fi
+fi
+echo "cState is open. The previous app was deleted."

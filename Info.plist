@@ -23,7 +23,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>2.5.0</string>
 	<key>CFBundleVersion</key>
-	<string>46</string>
+	<string>52</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>LSUIElement</key>
@@ -39,7 +39,20 @@
 	<string>cStateDockTile.docktileplugin</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 MB Uncascade</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>cState restarts or shuts down this Mac when you ask for it on your iPhone or another Mac. It also reads the icons and colors of your shortcuts, so your iPhone shows them.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connect to MonitorBot on a computer or server you choose.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.uncascade.cstate.macos.widgets</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>cstate-companion</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

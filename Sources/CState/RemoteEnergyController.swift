@@ -52,17 +52,18 @@ struct RemoteEnergyController {
             canSleepDisplay: true,
             canWakeDisplay: true,
             canLockMac: canRun(CGSession.command),
-            canRestartMac: canRun("/sbin/shutdown"),
-            canShutdownMac: canRun("/sbin/shutdown"),
+            canRestartMac: true,
+            canShutdownMac: true,
             canSetKeepAwake: true,
             canSleepDisplayUntilAgentsFinish: true,
             canSleepMacWhenAgentsFinish: true,
-            canShutdownMacWhenAgentsFinish: canRun("/sbin/shutdown"),
+            canShutdownMacWhenAgentsFinish: true,
             supportsCloudKit: true,
             canControlManualSession: true,
             canSetCoolingProfile: true,
             canPreventSleepWithLidClosed: true,
-            canSetSafetyPreferences: true
+            canSetSafetyPreferences: true,
+            canForcePower: true
         )
 #endif
     }
@@ -100,22 +101,6 @@ struct RemoteEnergyController {
             executable: CGSession.command,
             arguments: CGSession.arguments,
             failureMessage: "macOS could not lock the current user session."
-        )
-    }
-
-    static func restartMac() throws {
-        try run(
-            executable: "/sbin/shutdown",
-            arguments: ["-r", "now"],
-            failureMessage: "macOS could not start a restart request."
-        )
-    }
-
-    static func shutdownMac() throws {
-        try run(
-            executable: "/sbin/shutdown",
-            arguments: ["-h", "now"],
-            failureMessage: "macOS could not start a shutdown request."
         )
     }
 

@@ -9,10 +9,13 @@ import SwiftUI
     struct Device: Decodable, Identifiable, Equatable { var id: String, name: String, levels: [String], key: Bool, lastUsed: String? }
     struct Session: Decodable, Identifiable, Equatable { var id: String, device: String, name: String, level: String, started: String, ended: String?, path: String?, reason: String? }
     struct Report: Decodable, Equatable { var devices: [Device], offers: [String], missing: [String: String], unlock: Bool, sessions: [Session] }
+    struct Shell: Decodable, Identifiable, Equatable { var id: String, title: String?, folder: String?, started: Double?, busy: Bool?, attached: Bool?, on: String? }
     private struct Sessions: Decodable { var sessions: [Session] }
+    private struct Shells: Decodable { var terminals: [Shell] }
 
     @Published private(set) var report: Report?
     @Published private(set) var past: [Session] = []
+    @Published private(set) var shells: [Shell] = []
     @Published private(set) var problem: String?
     @Published private(set) var busy = false
 
@@ -23,6 +26,8 @@ import SwiftUI
             if new != report { report = new }
             let all = try JSONDecoder().decode(Sessions.self, from: await CSLink.send(CSLocation.hereID, "GET", "v1/remote/sessions")).sessions.filter { $0.ended != nil }
             if all != past { past = all }
+            let open = try JSONDecoder().decode(Shells.self, from: await CSLink.send(CSLocation.hereID, "GET", "v1/remote/terminals")).terminals
+            if open != shells { shells = open }
             if !busy { problem = nil }
         } catch is CancellationError {} catch { if report == nil { problem = error.localizedDescription } }
     }
@@ -39,6 +44,9 @@ import SwiftUI
     }
     func setUnlock(_ on: Bool) async { await change { try await CSLink.send(CSLocation.hereID, "PUT", "v1/remote/unlock", json: CSLink.body(["on": on]), timeout: 95) } }
     func permission(_ level: String) async { await change { try await CSLink.send(CSLocation.hereID, "POST", "v1/remote/permission", json: CSLink.body(["level": level]), timeout: 95) } }
+    /// The terminal comes to a window here. The phone sees where it went and can take it back.
+    func open(_ shell: Shell) async { await change { try await CSLink.send(CSLocation.hereID, "POST", "v1/remote/terminals/\(shell.id)/open", timeout: 20) } }
+    func end(_ shell: Shell) async { await change { try await CSLink.send(CSLocation.hereID, "DELETE", "v1/remote/terminals/\(shell.id)") } }
     func stop() async { await change { try await CSLink.send(CSLocation.hereID, "DELETE", "v1/remote/sessions") } }
 
     private func change(_ work: () async throws -> Void) async {
@@ -74,11 +82,42 @@ enum CStateRemoteLevel: String, CaseIterable, Identifiable {
     var isScreen: Bool { self == .look || self == .control }
 }
 
+/// Restart and shut down from another device need one answer to macOS. Here the person gives it while they sit at the Mac.
+private struct CStatePowerPermission: View {
+    @ObservedObject private var power = CStatePowerDown.shared
+    @State private var asks = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CSMacSection("Restart and shut down")
+            CSMacItem(title: "From your other devices", note: note) { CSIcon("power").foregroundStyle(CSMac.icon) } trail: {
+                switch power.permission {
+                case .allowed: CSBadge(text: "Allowed", tone: .green)
+                case .refused:
+                    Button("Open System Settings") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") { NSWorkspace.shared.open(url) }
+                    }.csButton()
+                case .notAsked, .unknown:
+                    Button(asks ? "Waiting for macOS…" : "Allow…") { asks = true; Task { await power.askPermission(); asks = false } }.csButton(.primary).disabled(asks)
+                }
+            }
+        }
+        .task { while !Task.isCancelled { if !asks { await power.loadPermission() }; try? await Task.sleep(for: .seconds(3)) } }
+    }
+    private var note: String {
+        switch power.permission {
+        case .allowed: "cState closes your apps, and names each one that stays open."
+        case .refused: "macOS blocks it. Under Automation, cState, turn on loginwindow."
+        case .notAsked, .unknown: "macOS asks one time if cState may control loginwindow. Without it, this Mac stays on."
+        }
+    }
+}
+
 struct CStateRemoteSettings: View {
     let showDevices: () -> Void
     @StateObject private var model = CStateRemoteModel()
     @AppStorage(CSLink.directKey) private var direct = true
     @State private var showsAll = false
+    @State private var ending: CStateRemoteModel.Shell?
 
     var body: some View {
         ScrollView {
@@ -87,6 +126,7 @@ struct CStateRemoteSettings: View {
                 else if let report = model.report { content(report) }
                 else if let problem = model.problem { none("Remote control did not load", problem, button: "Try again") { Task { await model.load() } } }
                 else { CSMacNone("Loading…") }
+                CStatePowerPermission()
             }.padding(.horizontal, 28).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
         }
         // The list follows what a phone does now.
@@ -100,10 +140,11 @@ struct CStateRemoteSettings: View {
             ForEach(report.sessions) { row($0); CSMacLine() }
             Button("Stop everything") { Task { await model.stop() } }.csButton(.primary).padding(.top, 10)
         }
+        if !model.shells.isEmpty { terminals }
         if !direct { CSMacItem("Direct is off", note: "Your iPhone cannot reach this Mac itself. Turn on Direct in This Mac.") { CSIcon("warning-circle").foregroundStyle(CSTone.amber.text) } }
         if report.devices.isEmpty { none("No iPhone or iPad of yours is connected", "Scan the code in Devices with cState on the iPhone.", button: "Open Devices", showDevices) }
         ForEach(Array(report.devices.enumerated()), id: \.element.id) { index, device in
-            CSMacSection(device.name, first: index == 0 && report.sessions.isEmpty)
+            CSMacSection(device.name, first: index == 0 && report.sessions.isEmpty && model.shells.isEmpty)
             if !device.key {
                 CSMacItem("Open this Mac in cState on \(device.name)", note: "It then sends its key, and you can allow more than actions here.") { CSIcon("key").foregroundStyle(CSMac.icon) }
                 CSMacLine()
@@ -123,6 +164,26 @@ struct CStateRemoteSettings: View {
         }
         Text("cState keeps who, when and which way. It keeps no picture, no key and no command. A terminal can do everything that you can do on this Mac, so allow it only on a device with a passcode.")
             .csFont(.callout).foregroundStyle(CSColor.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 14)
+    }
+
+    /// The shells that a phone started. They go on without it, so this is the place to pick one up or to end it.
+    @ViewBuilder private var terminals: some View {
+        CSMacSection("Terminals", first: model.report?.sessions.isEmpty ?? true)
+        ForEach(model.shells) { shell in
+            CSMacItem(title: shell.title.flatMap { $0.isEmpty ? nil : $0 } ?? "Terminal", note: note(shell), noteTone: shell.busy == true ? .green : nil) {
+                CSIcon("terminal-window").foregroundStyle(CSMac.icon)
+            } trail: {
+                Button("Continue here") { Task { await model.open(shell) } }.csButton(.primary).disabled(model.busy).help("Opens this terminal in a window on this Mac")
+                Button("End…") { ending = shell }.csButton().disabled(model.busy)
+            }
+            CSMacLine()
+        }
+        .confirmationDialog("End this terminal?", isPresented: Binding(get: { ending != nil }, set: { if !$0 { ending = nil } }), presenting: ending) { shell in
+            Button("End terminal", role: .destructive) { Task { await model.end(shell) } }
+        } message: { Text($0.busy == true ? "A program still runs in it. It stops too." : "The shell stops, also on the phone.") }
+    }
+    private func note(_ shell: CStateRemoteModel.Shell) -> String {
+        [shell.busy == true ? "Busy" : "Idle", shell.folder.map { ($0 as NSString).abbreviatingWithTildeInPath }, shell.on.flatMap { $0.isEmpty ? nil : "open on \($0)" }].compactMap { $0 }.joined(separator: " · ")
     }
 
     @ViewBuilder private func screen(_ report: CStateRemoteModel.Report) -> some View {

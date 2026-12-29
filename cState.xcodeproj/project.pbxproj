@@ -20,6 +20,7 @@
 		083BD2CA0FFCCF7F79D7059C /* InsightsRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC906306EA14EA3773108633 /* InsightsRecorder.swift */; };
 		0902034D9CE03F893ECF0AB6 /* CSConnections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96659E91530A581DA9F965A5 /* CSConnections.swift */; };
 		09F66E069A93A7022DD4ED10 /* AgentTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBE921C1D68C21F5C1010495 /* AgentTracker.swift */; };
+		0C34217AB47DD94CD3995380 /* CSCommandStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06019A371CED0D5CC820709F /* CSCommandStatus.swift */; };
 		0C5DD85C187488F81DD3D761 /* CSStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFC20C273D07FD2F4CE3B476 /* CSStore.swift */; };
 		0C5E5B0DDA888C3EF91EC6D5 /* OperatorCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C6606C78B8D4EA4DAECB466 /* OperatorCoordinator.swift */; };
 		0E283A0583167CC7A2D0858D /* CSBattery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F083B95FD2BD9FF9FB736B5 /* CSBattery.swift */; };
@@ -55,6 +56,7 @@
 		28EAF0725146F64BE4B59C1D /* HistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CB9AFE84FB3E735E83C731A /* HistoryStore.swift */; };
 		29319BE72B5EAF9E8C6511B4 /* CSWorkspaceSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63302DDF2ED4D8AB656BB9F8 /* CSWorkspaceSettings.swift */; };
 		29409AA5A8FF05C464064246 /* address-owners.bin in Resources */ = {isa = PBXBuildFile; fileRef = 8888C1CF5354AD05367E189D /* address-owners.bin */; };
+		2A3A8CF9DDC2688C72D59D32 /* CSAbout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7958CC329982C0AFF931D18F /* CSAbout.swift */; };
 		2A6AB3BFCFDA17A01C7098C7 /* AcariSans-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 73A047B903AA485FEBD7CE98 /* AcariSans-Medium.ttf */; };
 		2B1D95EAA08CA0F96F3085F6 /* FanHelperClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B41466BADB876075C18D344A /* FanHelperClient.swift */; };
 		2C22FC8EEF86F406656870A2 /* UsageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83814E8918E2F5801306DDB4 /* UsageStore.swift */; };
@@ -267,6 +269,7 @@
 		F7131790DD3CDE864ADDE386 /* MonitorBotIncidentEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6580872FD2726C3C70C02E2 /* MonitorBotIncidentEditor.swift */; };
 		F71DF96C4FF0B268E7BA2871 /* CSSecurityThreats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 850DD3B70FC3598C64A64388 /* CSSecurityThreats.swift */; };
 		F787A2B7BF16A1D3F7D75FE1 /* CSWelcome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C401F0FAD2CE3339E6F847C /* CSWelcome.swift */; };
+		F7A97DA4862A911A288A650C /* CStatePowerDown.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABCF2A2EF8B3557F0ACE08A /* CStatePowerDown.swift */; };
 		F837180B4BD7311905EE4E95 /* AwakeSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E1311FEEB84227BEE980E30 /* AwakeSession.swift */; };
 		FA133E8D37A8536981004046 /* NetworkAvailabilityMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3665991212EB2AE5B4A72566 /* NetworkAvailabilityMonitor.swift */; };
 		FA5C4253E09010BB74057245 /* RemoteWorkProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62F7197F3C38FB3AF67DE328 /* RemoteWorkProjection.swift */; };
@@ -314,6 +317,7 @@
 		0529510C9A8B360680483B73 /* CompanionCloudStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionCloudStore.swift; sourceTree = "<group>"; };
 		05AF5F291BA4146DC8498F2C /* StatusBarAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarAppearance.swift; sourceTree = "<group>"; };
 		05DD70F9750E2A4FD89D26AE /* MacPowerMeter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPowerMeter.swift; sourceTree = "<group>"; };
+		06019A371CED0D5CC820709F /* CSCommandStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSCommandStatus.swift; sourceTree = "<group>"; };
 		07D30459C28110243173CD9F /* CSDirectLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSDirectLink.swift; sourceTree = "<group>"; };
 		0814E8305A70E352802E5398 /* CSNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSNotifications.swift; sourceTree = "<group>"; };
 		0AAAC64BC6202AFF4B96A78A /* AcariSans-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "AcariSans-OFL.txt"; sourceTree = "<group>"; };
@@ -431,6 +435,7 @@
 		771EBA631FBD382DF81DB1B7 /* OperatorModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperatorModels.swift; sourceTree = "<group>"; };
 		7846F0A16869F13F26A95828 /* CSAskNote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSAskNote.swift; sourceTree = "<group>"; };
 		78F9E84FA067411B7AD42EF2 /* CSTeamAdmin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSTeamAdmin.swift; sourceTree = "<group>"; };
+		7958CC329982C0AFF931D18F /* CSAbout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSAbout.swift; sourceTree = "<group>"; };
 		79A358FAEC86C53D7C71CBDB /* CSModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSModel.swift; sourceTree = "<group>"; };
 		7A3EC34A14666E3CA535617A /* CSDevices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSDevices.swift; sourceTree = "<group>"; };
 		7BB561F6F68DCAC70E490162 /* CSMacSkills.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSMacSkills.swift; sourceTree = "<group>"; };
@@ -479,6 +484,7 @@
 		A73B3B4CD6D908380C92D010 /* CSSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSSheets.swift; sourceTree = "<group>"; };
 		A779E3C6EC6683BB1A14D9AC /* CSReviewMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSReviewMonitor.swift; sourceTree = "<group>"; };
 		A784DB63A044FA09DB0C2EA5 /* StorageAdvice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageAdvice.swift; sourceTree = "<group>"; };
+		AABCF2A2EF8B3557F0ACE08A /* CStatePowerDown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CStatePowerDown.swift; sourceTree = "<group>"; };
 		AB344729CA14751F5821F9B3 /* AudioRestartController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioRestartController.swift; sourceTree = "<group>"; };
 		AB8F3B2C1EE7AB8392869AFD /* CSReadings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSReadings.swift; sourceTree = "<group>"; };
 		ABB8371798B5D151004021F1 /* CSAddMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSAddMonitor.swift; sourceTree = "<group>"; };
@@ -652,6 +658,7 @@
 				2ACECA28E9F31370F3505B5F /* CStateNetworkParts.swift */,
 				CF913FF054C1017855CA9FC6 /* CStateOtherMacPage.swift */,
 				E28DB980625DE510701764E5 /* CStatePhoneWatch.swift */,
+				AABCF2A2EF8B3557F0ACE08A /* CStatePowerDown.swift */,
 				D8B8D12B09FBA37864F8D665 /* CStatePowerPage.swift */,
 				D8FEA355CB069E20DD3C70B2 /* CStatePreferences.swift */,
 				C2AABA6BD3CFEE828984FFC7 /* CStateRemoteSettings.swift */,
@@ -791,6 +798,7 @@
 		C47B40D3127391E33D701413 /* CStateUI */ = {
 			isa = PBXGroup;
 			children = (
+				7958CC329982C0AFF931D18F /* CSAbout.swift */,
 				B097E6173EFFFF5DFF8FB7BE /* CSAccountTools.swift */,
 				FFDE459FB76D861EFF2BCB77 /* CSAccountToolScreens.swift */,
 				ABB8371798B5D151004021F1 /* CSAddMonitor.swift */,
@@ -806,6 +814,7 @@
 				96C84B5E2392355EB4D72D26 /* CSBatteryEstimate.swift */,
 				72DD8CC9FE581362DC168865 /* CSCare.swift */,
 				1876781AAA6885824719EB46 /* CSCloud.swift */,
+				06019A371CED0D5CC820709F /* CSCommandStatus.swift */,
 				96659E91530A581DA9F965A5 /* CSConnections.swift */,
 				BC85B65A6A0BC035FF8942FD /* CSContrast.swift */,
 				FD167B4956DC629EDE85E84A /* CSControls.swift */,
@@ -1081,6 +1090,7 @@
 				3B89E613EE2EF33773B0B18F /* ApplicationMenu.swift in Sources */,
 				12566C81418456FEE04C669C /* AudioRestartController.swift in Sources */,
 				F837180B4BD7311905EE4E95 /* AwakeSession.swift in Sources */,
+				2A3A8CF9DDC2688C72D59D32 /* CSAbout.swift in Sources */,
 				2D3779E9ACAD7E1B1D34ED53 /* CSAccountToolScreens.swift in Sources */,
 				309DB5F62AB73255371A2595 /* CSAccountTools.swift in Sources */,
 				6A4C5BED42A72CDBA99B530D /* CSAddMonitor.swift in Sources */,
@@ -1096,6 +1106,7 @@
 				EE131CE893109BE984BE9DDF /* CSBatteryEstimate.swift in Sources */,
 				BF4CAACAD3A9024F9E350E4C /* CSCare.swift in Sources */,
 				B41283B0A1D1E6FF5D6067E8 /* CSCloud.swift in Sources */,
+				0C34217AB47DD94CD3995380 /* CSCommandStatus.swift in Sources */,
 				0902034D9CE03F893ECF0AB6 /* CSConnections.swift in Sources */,
 				3A2CC01AFFA248B97339EC83 /* CSContrast.swift in Sources */,
 				86FE15A459EECF3C88D6460A /* CSControls.swift in Sources */,
@@ -1217,6 +1228,7 @@
 				4E3DF563C5C091B03D541DC2 /* CStateNetworkParts.swift in Sources */,
 				758D490CBE04900CFB422E0D /* CStateOtherMacPage.swift in Sources */,
 				1888903278D8CA2ED85876A4 /* CStatePhoneWatch.swift in Sources */,
+				F7A97DA4862A911A288A650C /* CStatePowerDown.swift in Sources */,
 				72284F1EE9BC71D10F276153 /* CStatePowerPage.swift in Sources */,
 				DC4E09A0981707F6147725D1 /* CStatePreferences.swift in Sources */,
 				343852220E8D6CD74FF905BC /* CStateRemoteSettings.swift in Sources */,
@@ -1335,7 +1347,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 46;
+				CURRENT_PROJECT_VERSION = 52;
 				DEVELOPMENT_TEAM = C43F5MKJF2;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -1426,7 +1438,7 @@
 				CODE_SIGN_ENTITLEMENTS = AppStore/Widgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 46;
+				CURRENT_PROJECT_VERSION = 52;
 				DEVELOPMENT_TEAM = C43F5MKJF2;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -1512,7 +1524,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 46;
+				CURRENT_PROJECT_VERSION = 52;
 				DEVELOPMENT_TEAM = C43F5MKJF2;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -1539,7 +1551,7 @@
 				CODE_SIGN_ENTITLEMENTS = AppStore/Widgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 46;
+				CURRENT_PROJECT_VERSION = 52;
 				DEVELOPMENT_TEAM = C43F5MKJF2;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;

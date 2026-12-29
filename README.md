@@ -34,13 +34,13 @@ This Source Code Form is subject to the terms of the Mozilla Public License, v. 
 
 ## Monitoring in cState
 
-cState is the Mac menu-bar app: one main window holds the Inbox, Monitoring, AI (agents, sessions, board, skills), Devices and This Mac, with storage, power and cooling inside This Mac. Settings and the Floating Panel have their own windows, and an open chat or form can move to one. An optional private iCloud link connects the iPhone app. MonitorBot remains the separate Node CLI/service for servers and monitoring jobs; connecting to it does not install or start a daemon inside cState.
+cState is the Mac menu-bar app: one main window holds the Inbox, Monitoring, AI (agents, sessions, board, skills), Devices and This Mac, with storage, power and cooling inside This Mac. **Settings** in the sidebar holds every setting in tabs. The Floating Panel has its own window, and an open chat or form can move to one. An optional private iCloud link connects the iPhone app. MonitorBot remains the separate Node CLI/service for servers and monitoring jobs; connecting to it does not install or start a daemon inside cState.
 
 Choose **Open cState…** in the menu bar or **Window → Open cState**. `--monitoring` opens that workspace after normal app startup; the older `--monitorbot` argument remains an alias. Public static pages need no API token. Scoped MonitorBot connections enable history, incident/record updates, paging and on-call controls. Their tokens use local, device-only Keychain; metadata stays in UserDefaults and is not copied to CloudKit.
 
 The menu starts with attention from the selected connection and local network/thermal warnings. Its items open the relevant incident or workspace. **This Mac** groups awake, display, cooling and agent-finish controls; **Monitoring** opens monitors/components and incident updates; **My status** shows the linked member's current on-call shifts and opens schedules or cover requests. **AI** holds agent/session tools and companion result sharing. The full app and menu share one connection model. Missing, failed or stale observations remain unknown; an unlinked identity is never treated as off call. A local switch does not change a real on-call rotation.
 
-**⌘,** opens Settings. Appearance starts with independent Dock and menu-bar visibility controls and persistent Standard/Larger/Largest text sizes; View offers Increase Text Size (**⌘+**), Decrease Text Size (**⌘−**) and Actual Text Size (**⌘0**). The same preference scales cState-authored monitoring, Operator, Insights and preferences text. iOS retains system Dynamic Type.
+**⌘,** opens the Settings page of the main window. **Appearance** starts with independent Dock and menu-bar visibility controls and persistent Standard/Larger/Largest text sizes; View offers Increase Text Size (**⌘+**), Decrease Text Size (**⌘−**) and Actual Text Size (**⌘0**). The same preference scales cState-authored monitoring, Operator, Insights and preferences text. iOS retains system Dynamic Type.
 
 ## Pricing
 

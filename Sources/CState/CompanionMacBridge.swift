@@ -122,6 +122,22 @@ final class CompanionMacBridge {
     private var meshStatusSentAt = Date.distantPast
     private var takenFiles: Set<UUID> = []
 
+    /// Work that ends the connection, such as a shutdown. It starts when the answer is on its way to the phone.
+    private var afterAnswer: (@MainActor () -> Void)?
+    func afterAnswer(_ work: @escaping @MainActor () -> Void) {
+        afterAnswer = work
+        // An answer that cannot leave does not hold it up.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            self?.answered()
+        }
+    }
+    private func answered() {
+        guard let work = afterAnswer else { return }
+        afterAnswer = nil
+        work()
+    }
+
     private(set) var diagnostics = CompanionSyncDiagnostics() {
         didSet { if diagnostics != oldValue { onDiagnosticsChange?(diagnostics) } }
     }
@@ -372,7 +388,12 @@ final class CompanionMacBridge {
             } catch { Self.logger.error("A direct file did not arrive: \(error.localizedDescription, privacy: .public)") }
             _ = try? await CSLink.send(CSLocation.hereID, "DELETE", "v1/mac/files/\(fileID)")
         }
-        if let answer { _ = try? await CSLink.send(CSLocation.hereID, "PUT", "v1/mac/work/\(id)", json: answer, timeout: 30) }
+        guard let answer else { return }
+        _ = try? await CSLink.send(CSLocation.hereID, "PUT", "v1/mac/work/\(id)", json: answer, timeout: 30)
+        guard kind == "command", afterAnswer != nil else { return }
+        // The program has the answer now. The phone asks it for the answer in the next moment.
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        answered()
     }
 
     private func receive(_ transfer: CompanionContextTransfer, file: URL) -> CompanionContextTransferResult {
@@ -524,6 +545,7 @@ final class CompanionMacBridge {
             }
             let json = (try? CompanionJSON.encoder.encode(result)).flatMap { String(data: $0, encoding: .utf8) }
             try? await cloud.finishMacCommand(mac: deviceIDValue, id: item.id, done: true, json: json)
+            answered()
             diagnostics.processedCommandCount += 1
             diagnostics.lastCommandAt = Date()
             lastRelayFingerprint = nil
@@ -826,6 +848,7 @@ final class CompanionMacBridge {
 
             let result = await once(commandValue) { $0.status = statusProvider().refreshingLastSeen(at: $0.completedAt) }
 
+            defer { answered() }
             try await cloud.finish(command: command, result: result)
             diagnostics.processedCommandCount += 1
             diagnostics.lastCommandAt = Date()

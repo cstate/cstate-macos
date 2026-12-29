@@ -216,6 +216,8 @@ struct CompanionMacCapabilities: Codable, Equatable {
     /// Optional so companions can safely decode status from older Mac builds.
     var canReceiveContextTransfers: Bool? = nil
     var canUseOperator: Bool? = nil
+    /// A restart or shutdown says which apps hold it up, and takes `force` and `forceQuit`. Nil from an older cState.
+    var canForcePower: Bool? = nil
 
     var availableActions: [CompanionRemoteAction] {
         CompanionRemoteAction.allCases.filter { action in
@@ -758,6 +760,8 @@ struct CompanionMacStatus: Codable, Equatable, Identifiable {
     var usage: CompanionUsageSummary? = nil
     /// What another Mac on the same network needs to wake this one. Nil from a Mac with an older cState.
     var wake: CompanionWakeInfo? = nil
+    /// The last restart or shutdown that did not happen. Nil when there is none, or from a Mac with an older cState.
+    var power: CompanionPowerReport? = nil
 
     init(
         deviceID: String,
@@ -1026,6 +1030,36 @@ struct CompanionRemoteResult: Codable, Equatable {
     /// acknowledgement so a delayed MacStatus query cannot undo completion.
     var status: CompanionMacStatus? = nil
     var operatorContent: CompanionOperatorContent? = nil
+    /// Why a restart or shutdown did not happen. Nil from a Mac with an older cState.
+    var power: CompanionPowerReport? = nil
+}
+
+/// An app on the Mac that did not close.
+struct CompanionOpenApp: Codable, Equatable, Identifiable {
+    /// Its bundle identifier, or "pid:" and the process when it has none.
+    let id: String
+    let name: String
+}
+
+/// A restart or shutdown that did not happen, and what holds the Mac.
+struct CompanionPowerReport: Codable, Equatable {
+    let action: CompanionRemoteAction
+    let at: Date
+    let openApps: [CompanionOpenApp]
+    let message: String
+    /// macOS waits for a one-time answer on the Mac.
+    var needsPermission: Bool? = nil
+
+    /// "Xcode, Terminal and 2 more".
+    static func names(_ apps: [CompanionOpenApp]) -> String {
+        let names = apps.map(\.name)
+        switch names.count {
+        case 0: return "An app"
+        case 1: return names[0]
+        case 2, 3: return names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+        default: return names.prefix(3).joined(separator: ", ") + " and \(names.count - 3) more"
+        }
+    }
 }
 
 enum CompanionStatusReconciliation {

@@ -9,46 +9,81 @@ import SwiftUI
 @MainActor
 final class CStateMacRemote: ObservableObject {
     static let shared = CStateMacRemote()
-    @Published private(set) var busy: Set<String> = []
-    /// What happened to the last command, per Mac.
-    @Published var notes: [String: String] = [:]
+    /// The newest command of each Mac and how far it is.
+    @Published private(set) var states: [String: CSCommandState] = [:]
+    private var watches: [String: Task<Void, Never>] = [:]
     private let cloud = CompanionCloudStore()
 
-    func send(_ action: CompanionRemoteAction, to mac: CompanionMacStatus, viaAccount: Bool, parameters: [String: String] = [:], refresh: @escaping () async -> Void) {
+    /// `newest` gives the last report of a Mac, after `refresh`.
+    func send(_ action: CompanionRemoteAction, to mac: CompanionMacStatus, viaAccount: Bool, parameters: [String: String] = [:], refresh: @escaping () async -> Void, newest: @escaping () async -> CompanionMacStatus?) {
         let id = mac.deviceID
-        guard !busy.contains(id) else { return }
-        busy.insert(id)
-        notes[id] = "\(action.title) sent to \(mac.displayName). Waiting for it…"
+        guard states[id]?.holdsControls != true else { return }
+        watches[id]?.cancel()
+        let now = Date()
+        let command = CompanionRemoteCommand(id: UUID(), targetDeviceID: id, action: action, parameters: parameters,
+                                             requesterDeviceID: CompanionMachineFingerprint.deviceID(), nonce: UUID().uuidString,
+                                             createdAt: now, expiresAt: now.addingTimeInterval(90), policyVersion: 1)
+        states[id] = CSCommandState(id: command.id, device: id, name: mac.displayName, action: action, parameters: parameters, route: viaAccount ? .account : .iCloud)
         Task {
-            defer { busy.remove(id) }
-            let now = Date()
-            let command = CompanionRemoteCommand(id: UUID(), targetDeviceID: id, action: action, parameters: parameters,
-                                                 requesterDeviceID: CompanionMachineFingerprint.deviceID(), nonce: UUID().uuidString,
-                                                 createdAt: now, expiresAt: now.addingTimeInterval(90), policyVersion: 1)
             do {
                 let result: CompanionRemoteResult?
                 if viaAccount {
                     let json = String(decoding: try CompanionJSON.encoder.encode(command), as: UTF8.self)
                     let queued = try await CSCloud.shared.queueMacCommand(mac: id, json: json)
+                    follow(command, .waiting)
                     result = await waitForAccount(mac: id, id: queued)
                 } else {
                     try await cloud.send(command)
+                    follow(command, .waiting)
                     result = await waitForICloud(command.id)
                 }
-                if let result {
-                    notes[id] = result.message ?? (result.executed ? "\(action.title): done." : "\(mac.displayName) refused \(action.title.lowercased()).")
-                } else {
-                    notes[id] = "\(action.title) still waits. \(mac.displayName) may be asleep or offline."
-                }
+                follow(command, result.map { CSCommandState.answered($0, command, on: mac) } ?? CSCommandState.silent(mac.displayName))
+                if let result, result.executed, action == .restartMac || action == .shutdownMac { watch(command, answeredAt: result.completedAt, newest: newest) }
             } catch {
-                notes[id] = "Could not send \(action.title.lowercased()). \(error.localizedDescription)"
+                follow(command, .failed("The command did not leave this Mac. \(error.localizedDescription)"))
             }
             if ![.sleepMac, .restartMac, .shutdownMac].contains(action) { await refresh() }
         }
     }
+    func close(_ id: String) { watches[id]?.cancel(); states[id] = nil }
+
+    /// Changes the shown command, when it is still the newest one of its Mac. A command that worked leaves by itself.
+    private func follow(_ command: CompanionRemoteCommand, _ phase: CSCommandState.Phase) {
+        guard var state = states[command.targetDeviceID], state.id == command.id else { return }
+        state.phase = phase
+        states[state.device] = state
+        guard case .done = phase, !state.isPower else { return }
+        Task {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if states[state.device]?.id == state.id { states[state.device] = nil }
+        }
+    }
+
+    /// The Mac cannot say that it is off. Its silence does, and a new report says that it is on again.
+    private func watch(_ command: CompanionRemoteCommand, answeredAt: Date, newest: @escaping () async -> CompanionMacStatus?) {
+        let id = command.targetDeviceID, start = Date()
+        watches[id] = Task {
+            while !Task.isCancelled, Date().timeIntervalSince(start) < 1_800 {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard !Task.isCancelled, let state = states[id], state.id == command.id else { return }
+                let mac = await newest()
+                guard !Task.isCancelled else { return }
+                switch CSCommandState.verdict(answeredAt: answeredAt, elapsed: Date().timeIntervalSince(start), newest: mac) {
+                case .unclear: continue
+                case .back: follow(command, .done("\(state.name) is on again.")); return
+                case .on(let report?): follow(command, .blocked(report)); return
+                case .on(nil): follow(command, .failed("\(state.name) still reports. It did not go off.")); return
+                case .off:
+                    guard command.action == .restartMac else { follow(command, .done("\(state.name) is off. It stopped reporting.")); return }
+                    if state.phase != .returning { follow(command, .returning) }
+                }
+            }
+        }
+    }
 
     private func waitForAccount(mac: String, id: Int) async -> CompanionRemoteResult? {
-        for _ in 0..<40 {
+        let end = Date().addingTimeInterval(75)
+        while Date() < end {
             // The command is on its way, so a short gap in the network does not end the wait.
             if let answer = try? await CSCloud.shared.macCommand(mac: mac, id: id) {
                 switch answer.state {
@@ -65,11 +100,18 @@ final class CStateMacRemote: ObservableObject {
     }
 
     private func waitForICloud(_ id: UUID) async -> CompanionRemoteResult? {
-        for _ in 0..<60 {
+        let end = Date().addingTimeInterval(75)
+        while Date() < end {
             if let result = try? await cloud.fetchCommandResult(for: id) { return result }
             try? await Task.sleep(nanoseconds: 500_000_000)
         }
         return nil
+    }
+
+    /// The newest report of a Mac, from where its commands travel.
+    func status(of id: String, viaAccount: Bool) async -> CompanionMacStatus? {
+        if viaAccount { return (try? await CSCloud.shared.linkedMacs())?.compactMap(\.companionStatus).first { $0.deviceID == id } }
+        return (try? await cloud.fetchMacs())?.first { $0.deviceID == id }
     }
 
     /// The history the other Mac publishes: energy and agent time. Nil when it keeps no history.
@@ -93,6 +135,9 @@ struct CStateOtherMacPage: View {
     @State private var asking: CompanionRemoteAction?
     /// Shut down asks a second time, because a Mac that is off cannot be woken from here.
     @State private var confirmOff = false
+    @State private var isForced = false
+    @State private var showsApps = false
+    @State private var wakeNote: String?
     @State private var limits = false
     @State private var confirmRemove = false
     @State private var history: CompanionHistorySnapshot?
@@ -100,20 +145,28 @@ struct CStateOtherMacPage: View {
     private static let seconds: [String: Int] = ["30 min": 1800, "1 h": 3600, "2 h": 7200, "4 h": 14_400]
 
     private var mac: CompanionMacStatus { status }
-    private var locked: Bool { mac.isStale || remote.busy.contains(mac.deviceID) }
+    private var locked: Bool { mac.isStale || command?.holdsControls == true }
+    private var command: CSCommandState? { remote.states[mac.deviceID] }
 
     private func send(_ action: CompanionRemoteAction, _ parameters: [String: String] = [:]) {
-        remote.send(action, to: mac, viaAccount: viaAccount, parameters: parameters) { [cloudMacs] in
+        let id = mac.deviceID, viaAccount = viaAccount
+        remote.send(action, to: mac, viaAccount: viaAccount, parameters: parameters, refresh: { [cloudMacs] in
             await CSDevicesModel.shared.refresh()
             cloudMacs?.reload()
-        }
+        }, newest: { await CStateMacRemote.shared.status(of: id, viaAccount: viaAccount) })
     }
 
     var body: some View {
         CSMacPage(maxWidth: CSMacColumns.maxPage) {
             header
             if mac.isStale { wake }
-            if let note = remote.notes[mac.deviceID] { Text(note).csFont(.callout).foregroundStyle(CSColor.secondary).padding(.top, 8) }
+            if let command {
+                CSCommandCard(state: command, again: { send(command.action, command.parameters) }, showApps: { showsApps = true }, close: { remote.close(command.device) })
+                    .csWidth(460).padding(.top, 12)
+            } else if let report = mac.power, Date().timeIntervalSince(report.at) < 900 {
+                // A shutdown that stopped later, or whose answer did not reach this Mac.
+                CSProblem(text: report.message).padding(.top, 8)
+            }
             CSMacColumns {
                 VStack(alignment: .leading, spacing: 0) { figures }.frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 0) { controls }.frame(maxWidth: .infinity, alignment: .leading)
@@ -128,13 +181,16 @@ struct CStateOtherMacPage: View {
             if let safety = mac.safety { CStateLidLimitsSheet(name: mac.displayName, safety: safety) { send(.setSafetyPreferences, $0) } }
         }
         .confirmationDialog(asking.map { "\(Self.title($0)) \(mac.displayName)?" } ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { action in
-            Button(Self.title(action), role: action.isDestructive ? .destructive : nil) { if action == .shutdownMac { confirmOff = true } else { send(action) } }
+            Button(Self.title(action), role: action.isDestructive ? .destructive : nil) { if action == .shutdownMac { isForced = false; confirmOff = true } else { send(action) } }
+            if mac.capabilities.canForcePower == true, action == .restartMac { Button("Force Restart", role: .destructive) { send(action, ["force": "true"]) } }
+            if mac.capabilities.canForcePower == true, action == .shutdownMac { Button("Force Shut Down", role: .destructive) { isForced = true; confirmOff = true } }
             Button("Cancel", role: .cancel) {}
-        } message: { action in Text(Self.warning(action)) }
+        } message: { action in Text(Self.warning(action) + (mac.capabilities.canForcePower == true && [.restartMac, .shutdownMac].contains(action) ? " An app with unsaved work can stop it. Force ends such an app after 5 seconds, and its unsaved work is lost." : "")) }
         .alert("Really shut down \(mac.displayName)?", isPresented: $confirmOff) {
-            Button("Shut Down", role: .destructive) { send(.shutdownMac) }
+            Button(isForced ? "Force Shut Down" : "Shut Down", role: .destructive) { send(.shutdownMac, isForced ? ["force": "true"] : [:]) }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("It stays off until someone presses its power button.") }
+        } message: { Text("It stays off until someone presses its power button." + (isForced ? " Unsaved work is lost." : "")) }
+        .modifier(CSOpenAppsHost(state: command, isShown: $showsApps) { send($0.action, $1) })
         .confirmationDialog("Remove \(mac.displayName)?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { remove() }
             Button("Cancel", role: .cancel) {}
@@ -151,9 +207,14 @@ struct CStateOtherMacPage: View {
             let waker = local ? nil : mac.waker(in: CSDevicesModel.shared.otherMacs)
             if local || waker != nil {
                 HStack(spacing: 10) {
-                    Button { wakeNow(local: local, waker: waker) } label: { CSLabel("Wake", icon: "power") }.csButton(.primary).disabled(remote.busy.contains(mac.deviceID))
+                    Button { wakeNow(local: local, waker: waker) } label: { CSLabel("Wake", icon: "power") }.csButton(.primary).disabled(waker.map { remote.states[$0.deviceID]?.holdsControls == true } ?? false)
                     Text(local ? "This Mac sends a wake packet on your network." : "\(waker!.displayName) wakes it over its network.").csFont(.callout).foregroundStyle(CSColor.secondary)
                 }.padding(.bottom, 8)
+                if let wakeNote { Text(wakeNote).csFont(.callout).foregroundStyle(CSColor.secondary).padding(.bottom, 8) }
+                // The other Mac does the work, so its answer shows here.
+                if let waker, let asked = remote.states[waker.deviceID], asked.action == .wakeMac {
+                    CSCommandCard(state: asked, again: { wakeNow(local: false, waker: waker) }, showApps: {}, close: { remote.close(waker.deviceID) }).csWidth(460).padding(.bottom, 8)
+                }
             }
         } else if mac.wake?.enabled == false {
             Text("To wake it from here, turn on Wake for network access in its System Settings, Battery or Energy.").csFont(.callout).foregroundStyle(CSColor.secondary).padding(.bottom, 8)
@@ -165,13 +226,11 @@ struct CStateOtherMacPage: View {
         if local {
             do {
                 try CStateWake.send(hardwareAddress: target.hardwareAddress, broadcast: target.broadcast)
-                remote.notes[mac.deviceID] = "Wake packet sent. \(mac.displayName) reports again once it is awake."
-            } catch { remote.notes[mac.deviceID] = error.localizedDescription }
+                wakeNote = "Wake packet sent. \(mac.displayName) reports again once it is awake."
+            } catch { wakeNote = error.localizedDescription }
         } else if let waker {
-            remote.notes[mac.deviceID] = "\(waker.displayName) was asked to wake it. The answer shows on its page."
-            remote.send(.wakeMac, to: waker, viaAccount: CSDevicesModel.shared.otherMacs.contains { $0.deviceID == waker.deviceID }, parameters: mac.wakeParameters) {
-                await CSDevicesModel.shared.refresh()
-            }
+            remote.send(.wakeMac, to: waker, viaAccount: CSDevicesModel.shared.otherMacs.contains { $0.deviceID == waker.deviceID }, parameters: mac.wakeParameters,
+                        refresh: { await CSDevicesModel.shared.refresh() }, newest: { nil })
         }
     }
 
@@ -254,7 +313,7 @@ struct CStateOtherMacPage: View {
         if caps.canSetCoolingProfile == true, let profiles = mac.cooling?.availableProfiles, profiles.count > 1 {
             MonitorBotSection(title: "Cooling profile") {
                 CSMacSegmented(options: profiles.map { ($0, $0 == "aggressive" ? "Aggressive" : $0 == "maximum" ? "Maximum" : "System") },
-                               selection: Binding(get: { mac.cooling?.profile ?? "systemControl" }, set: { send(.setCoolingProfile, ["profile": $0]) }), label: "Cooling").padding(.vertical, 6)
+                               selection: Binding(get: { command?.chosenCooling ?? mac.cooling?.profile ?? "systemControl" }, set: { send(.setCoolingProfile, ["profile": $0]) }), label: "Cooling").padding(.vertical, 6)
             }.padding(.top, 22).disabled(locked)
         }
         let display: [CompanionRemoteAction] = [.sleepDisplay, .wakeDisplay, .sleepDisplayUntilAgentsFinish, .lockMac, .panicStop].filter { caps.availableActions.contains($0) }

@@ -51,7 +51,6 @@ xcrun swiftc \
   "${app_sources[@]}" \
   "$script_dir/Sources/Shared/CompanionLiveActivityModels.swift" \
   "$script_dir/Sources/Shared/SharedContextIntake.swift" \
-  "$script_dir/Sources/Shared/CompanionWidgetShared.swift" \
   "$script_dir/Sources/CStatePowerProtocol/PowerHelperProtocol.swift" \
   "$script_dir/Sources/CStatePowerHelper/PowerLeaseManager.swift" \
   "$script_dir/Sources/CStatePowerHelper/SystemSleepBackend.swift" \

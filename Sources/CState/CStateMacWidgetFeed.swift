@@ -54,36 +54,24 @@ enum CStateMacWidgetFeed {
     static func write() {
         let devices = CSDevicesModel.shared
         var list: [CSDeviceWidgetData.Device] = []
-        if let mac = thisMac { list.append(device(mac, thisMac: true)) }
-        list += devices.otherMacs.map { device($0, thisMac: false) }
-        list += devices.phones.filter { $0.status != nil }.map { phone in
-            CSDeviceWidgetData.Device(id: phone.id, name: phone.name, kind: phone.status?.kind == "pad" ? "pad" : "phone",
-                                      battery: phone.status?.batteryPercent, charging: phone.status?.isCharging == true,
-                                      low: phone.batteryIsLow, stale: phone.isStale)
+        if let mac = thisMac {
+            var here = CSDeviceWidgetData.Device(mac, here: true)
+            // This Mac reports all the time. A new time every 2 minutes is enough to say that it is here.
+            here.seen = Date(timeIntervalSinceReferenceDate: (mac.lastSeen.timeIntervalSinceReferenceDate / 120).rounded(.down) * 120)
+            list.append(here)
         }
+        list += devices.otherMacs.map { CSDeviceWidgetData.Device($0) } + devices.phones.compactMap { CSDeviceWidgetData.Device($0) }
         let usage = thisMac?.usage
-        let limits = (usage?.limits ?? []).map {
-            CSDeviceWidgetData.Limit(id: $0.id, agent: $0.agent, title: $0.title, used: $0.used, resetsAt: $0.resetsAt, line: $0.text(), close: $0.isClose)
-        }
-        let data = CSDeviceWidgetData(devices: list, limits: limits, weekDollars: usage.map(\.weekDollars), updated: Date())
-        // Figures move all the time. Write only when what a widget shows changed, and reload at most once a minute.
+        let data = CSDeviceWidgetData(devices: list, limits: (usage?.limits ?? []).map(CSDeviceWidgetData.Limit.init), weekDollars: usage.map(\.weekDollars),
+                                      main: thisMac?.deviceID, usageMac: thisMac?.deviceID, updated: Date())
+        // Figures move all the time. Write only when what a widget shows changed. The widgets read them again every 5 minutes.
         var compare = data; compare.updated = last?.updated ?? data.updated
         guard compare != last else { return }
+        let old = last
         last = data
         data.save()
-        guard Date().timeIntervalSince(reloadedAt) > 60 else { return }
+        guard data.needsReload(after: old, last: reloadedAt) else { return }
         reloadedAt = Date()
-        for kind in [CSDeviceWidgetData.macsKind, CSDeviceWidgetData.batteriesKind, CSDeviceWidgetData.usageKind] {
-            WidgetCenter.shared.reloadTimelines(ofKind: kind)
-        }
-    }
-
-    private static func device(_ mac: CompanionMacStatus, thisMac: Bool) -> CSDeviceWidgetData.Device {
-        CSDeviceWidgetData.Device(id: mac.deviceID, name: mac.displayName, kind: "mac",
-                                  battery: mac.batteryPercent.map { Int($0.rounded()) }, charging: mac.isCharging,
-                                  low: mac.batteryIsLow, stale: !thisMac && mac.isStale,
-                                  heat: mac.cooling?.temperatureCelsius.map { Int($0.rounded()) },
-                                  watts: mac.estimatedWatts.map { Int($0.rounded()) },
-                                  agents: mac.confirmedActiveSessionCount, thisMac: thisMac)
+        CSDeviceWidgetData.kinds.forEach { WidgetCenter.shared.reloadTimelines(ofKind: $0) }
     }
 }

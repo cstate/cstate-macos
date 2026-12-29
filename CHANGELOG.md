@@ -1,7 +1,50 @@
 # Changelog
 
+## 2.5.0 (52) — 2026-12-29
+
+- Fixed: **Restart** and **Shut Down** from another device never worked, and said nothing. Allow it one time on this Mac: **Settings → Remote control → Restart and shut down**.
+- cState closes the apps first. When some stay open, the other device names them and can force quit them.
+- **Your other Macs:** each action shows its steps, the way it travels and its end. Restart and Shut Down have a **Force** option.
+- A cooling change from another device now says what the fans really do. Before, it said "completed" at once.
+- Fixed: a sleep, restart or shutdown could start before the answer reached the other device.
+
+## 2.5.0 (51) — 2026-12-29
+
+- Fixed: after an update of cState, the monitor program could go on with the old code until the Mac restarted. Now cState replaces it when it opens. The checks pause for a few seconds, and your monitors and open terminals stay.
+
+## 2.5.0 (50) — 2026-12-28
+
+- **Shortcuts that ask something** now work from the iPhone. The menu, text field or confirmation of the shortcut shows on the phone, and you answer it there. This needs **Screen** and **Control** for the phone in **Settings → Remote control**.
+- A shortcut that a phone starts has no time limit any more. Before, cState stopped it after 105 seconds.
+- The phone shows the icon and color that each shortcut has in Shortcuts. macOS asks one time if cState may use **Shortcuts Events** for this.
+- **Uptime:** see the time up, down and not checked, and every outage with its start, end and reason. In the chart, red is down and grey is not checked. Zoom with the buttons, a pinch, or a click on an outage. A pinch needs macOS 14.
+- **Security → Servers:** rename a server, mark an open port as expected, and load more packages and events. The newest event is at the top now.
+- **Settings → About** no longer has the line "Icons by Phosphor". The third-party notices name it.
+
+## 2.5.0 (49) — 2026-12-28
+
+- **All settings are on one page.** **Settings** in the sidebar now has every tab: Account, Appearance, General, Panel, Automation, Agents, Safety, Data & iPhone, Remote control and About. Before, all but Account were in a second window that the sidebar did not mention. ⌘, and the menu bar open the same page.
+- Fixed: on a wide window, sheets such as **Passkeys** were squeezed to the left.
+- Fixed: a page that you opened from the menu bar did not show when the main window was closed.
+- **Settings → Remote control → Terminals** lists the shells that your phone started. **Continue here** opens one in a window with its output, and **End…** stops it.
+- The phone can send a terminal to this Mac, and take it back. In the window, press Return to get it again.
+- The phone gets the icons of your apps and the names of the apps that use the sound.
+- Fixed: the volume slider on the phone could fail with "Too many requests wait for this Mac".
+- **Security → Servers** shows services that should run and do not, such as Supervisor, cron, nginx or a database. New findings name a crashed Supervisor program, an unused Supervisor, and OPcache that is off. Needs the newest cState Monitor.
+- **Snooze a finding** for 1 or 8 hours, a day, a week, 30 days, until your own date and time, or **until it is fixed**. When the time is over and the problem is still there, you get the alert again. **Dismiss** keeps it quiet for good. "Until it is fixed" needs the newest cState Monitor.
+- **Settings → About:** the version, the license, the notices for the code of others, and links to the website, the documentation, what is new, GitHub, help and the legal pages.
+
+## 2.5.0 (48) — 2026-12-28
+
+- **Your own devices connect by themselves.** An iPhone, iPad or Mac that is signed in to your account can use this Mac without a code: monitors, sessions, sleep and lock. **Settings → Remote control** still decides about the screen, the terminal and local sites, for each device.
+- A device that signs out, or that you remove under **Devices with access**, loses that access. One that you connected with a code keeps it when it signs out.
+- **Monitors are there at once.** cState keeps the last answer of each Mac, server and status page, and shows it when one of them does not answer.
+
 ## Unreleased remote control — 2026-12-27
 
+- **⌘S** shows or hides the sidebar, from any place in the window. ⌃⌘S works too. In a form, ⌘S saves.
+- **⌘R** always refreshes the open page. **⌘=** makes text larger without Shift.
+- Fixed: two sidebar buttons showed when the sidebar was hidden.
 - **Settings → Remote control:** choose what your iPhone or iPad may do on this Mac: shortcuts and apps, a terminal, local sites, the screen, and control. Everything is off at first, and cState asks for Touch ID. You see each session and can end all of them with **Stop everything**.
 - **Shortcuts and apps:** run shortcuts, open and quit apps, change the volume, and move text between the clipboards.
 - **Terminal:** the shell goes on when the phone loses its connection or cState updates.

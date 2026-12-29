@@ -215,7 +215,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let floatingPanelItem=NSMenuItem(title:"Floating Panel",action:nil,keyEquivalent:"")
     private var floatingPanelObservation:AnyCancellable?
     private var sharedOperatorViewModel:OperatorViewModel?
-    private var preferencesWindowController: CStatePreferencesWindowController?
     private var companionBridgeEnabled = true
     private let remoteContextInbox = RemoteContextInbox()
     private lazy var companionBridge = CompanionMacBridge(
@@ -323,10 +322,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         ApplicationMenu.install(
             target: self, settings: #selector(showPreferences),
-            sendFile: #selector(sendFileToPhone), floatingPanel: #selector(toggleFloatingPanel), refresh: #selector(refresh(_:)),monitorBot:#selector(showMonitorBot),
+            sendFile: #selector(sendFileToPhone), floatingPanel: #selector(toggleFloatingPanel), monitorBot:#selector(showMonitorBot),
             newIncident:#selector(newIncidentFromMenu),newMonitor:#selector(addMonitorFromMenu)
         )
         CSMacCommands.shared.show = { [weak self] in self?.showMonitorBot() }
+        CSMacCommands.shared.refreshApp = { [weak self] in self?.refresh(nil) }
         CSLocations.shared.follow(monitoringModel)
         // A change to the prompts, from the window or from the account server, rebuilds the menu bar list.
         NotificationCenter.default.addObserver(forName:CSPromptStore.changed,object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated{self?.setNeedsMenuUpdate(prompts:true)}}
@@ -336,7 +336,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menuPreviewItem=NSMenuItem(title:"Open cState Menu",action:#selector(openStatusMenuPreview),keyEquivalent:"")
         menuPreviewItem.target=self
         NSApp.windowsMenu?.addItem(menuPreviewItem)
-        if ProcessInfo.processInfo.arguments.contains("--cs-settings") { DispatchQueue.main.asyncAfter(deadline:.now()+1){[weak self] in self?.showPreferences()} }
         #endif
 #if APP_STORE
         codexDirectoryAccess.restoreAccess()
@@ -391,6 +390,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #if !CSTATE_UI_PREVIEW
         enableLaunchAtLoginByDefault()
         configureCoolingCoordinator()
+        CStatePowerDown.shared.changed = { [weak self] in
+            guard let self, self.companionBridgeEnabled else { return }
+            self.companionBridge.relayStatusChanged()
+            self.companionBridge.publishStatusChange()
+        }
         coolingCoordinator.start()
         synchronizeCoolingOwnership()
         #endif
@@ -427,6 +431,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.showMonitorBot()
             }
         }
+        // What Command-comma does, also when the window is not open yet.
+        if ProcessInfo.processInfo.arguments.contains("--cs-settings") { DispatchQueue.main.async { [weak self] in self?.showPreferences() } }
 #else
         companionBridge.start()
         if CommandLine.arguments.contains("--show-window") {DispatchQueue.main.async { [weak self] in self?.showMonitorBot() }}
@@ -440,6 +446,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }, blackout: { [weak self] in try? self?.sleepDisplayForRemote() })
         CStateChargerWatch.shared.start()
         CSMacPageAlerts.shared.start()
+        // The store writes the state for the widgets, so it runs also when no window was opened yet.
+        _ = CSStore.main(bot: monitoringModel)
         // Pages, asks and Security news from cState Cloud. Without the push right in the build, macOS answers with an error and nothing changes.
         NSApp.registerForRemoteNotifications()
         if CommandLine.arguments.contains("--monitoring") || CommandLine.arguments.contains("--monitorbot") {DispatchQueue.main.async { [weak self] in self?.showMonitorBot() }}
@@ -461,12 +469,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// A click on a widget. It only opens a page.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let url = urls.first(where: { $0.scheme == "cstate-companion" }) else { return }
+        let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "deviceID" || $0.name == "id" }?.value
+        let devices = CSDevicesModel.shared
+        switch url.host {
+        case "open":
+            guard let pane = CSMacPane(rawValue: url.lastPathComponent) else { return showMonitorBot() }
+            if pane == .devices { devices.opened = nil; devices.openedMac = nil }
+            openPane(pane)
+        case "monitor":
+            openPane(.monitors)
+            // After the message that `openPane` sends, because that one opens the list.
+            if let id { DispatchQueue.main.async { CSMacNavigation.main.paths[.monitors] = [.monitor(id)] } }
+        case "phone": devices.openedMac = nil; devices.opened = id; openPane(.devices)
+        case "live-activity" where id == CompanionMachineFingerprint.deviceID(): openPane(.thisMac)
+        case "live-activity": devices.opened = nil; devices.openedMac = id; openPane(.devices)
+        default: showMonitorBot()
+        }
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { showMonitorBot() }
         return true
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+#if !APP_STORE
+        // An error window here would stop the shutdown that the person asked for from another device.
+        if CStatePowerDown.shared.isLeaving {
+            try? lidClosedSleep.stop()
+            coolingCoordinator.stop()
+            return .terminateNow
+        }
+#endif
         do {
             try lidClosedSleep.stop()
 #if !APP_STORE
@@ -1562,6 +1599,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         status.chargerIsTooWeak = CStateChargerWatch.shared.isDraining
         status.usage = UsageCenter.shared.companion(sharesProjects: defaults.bool(forKey: CStatePreferenceKey.remoteWorkSharingEnabled) && defaults.bool(forKey: CStatePreferenceKey.remoteWorkProjectNamesEnabled))
         status.wake = CStateWake.info()
+#if !APP_STORE
+        status.power = CStatePowerDown.shared.report
+#endif
         CStateMacWidgetFeed.update(thisMac: status)
         return status
     }
@@ -1691,11 +1731,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         do {
             var operatorContent: CompanionOperatorContent?
+            var said: String?
             switch command.action {
             case .operatorRequest:
                 operatorContent = try await handleOperatorRequest(command.parameters)
             case .sleepMac:
-                try RemoteEnergyController.sleepMac()
+                // A Mac that sleeps cannot answer, so the answer goes first.
+                said = "The Mac goes to sleep now."
+                companionBridge.afterAnswer { [weak self] in
+                    do { try RemoteEnergyController.sleepMac() } catch { self?.presentAssertionError(error) }
+                }
             case .sleepDisplay:
                 try sleepDisplayForRemote()
             case .wakeDisplay:
@@ -1714,17 +1759,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 #else
                 throw RemoteEnergyError.unavailable("Locking is not available in the Mac App Store build.")
 #endif
-            case .restartMac:
+            case .restartMac, .shutdownMac:
 #if !APP_STORE
-                try RemoteEnergyController.restartMac()
+                let action = command.action
+                let forceQuit = Set((command.parameters["forceQuit"] ?? "").split(separator: ",").map(String.init))
+                if let report = await CStatePowerDown.shared.closeApps(for: action, force: command.parameters["force"] == "true", forceQuit: forceQuit) {
+                    return CompanionRemoteResult(commandID: command.id, accepted: true, executed: false, completedAt: Date(), message: report.message, power: report)
+                }
+                said = action == .restartMac ? "All apps have quit. The Mac restarts now." : "All apps have quit. The Mac shuts down now."
+                companionBridge.afterAnswer { CStatePowerDown.shared.leave(action) }
 #else
-                throw RemoteEnergyError.unavailable("Restart is not available in the Mac App Store build.")
-#endif
-            case .shutdownMac:
-#if !APP_STORE
-                try RemoteEnergyController.shutdownMac()
-#else
-                throw RemoteEnergyError.unavailable("Shutdown is not available in the Mac App Store build.")
+                throw RemoteEnergyError.unavailable("The Mac App Store version cannot restart or shut down a Mac.")
 #endif
             case .sleepDisplayUntilAgentsFinish:
 #if !APP_STORE
@@ -1741,7 +1786,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 throw RemoteEnergyError.unavailable("Shutdown is not available in the Mac App Store build.")
 #endif
             case .setKeepAwake:
-                applyRemoteKeepAwake(command.parameters)
+                if let error = applyRemoteKeepAwake(command.parameters) { throw error }
             case .startManualSession:
                 let duration = command.parameters["durationSeconds"].flatMap(Int.init)
                 if let duration,
@@ -1762,6 +1807,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     throw RemoteEnergyError.unavailable("The requested cooling profile is invalid.")
                 }
                 coolingCoordinator.selectProfile(profile)
+                said = try await coolingOutcome(of: profile)
 #endif
             case .setSafetyPreferences:
                 applyRemoteSafetyPreferences(command.parameters)
@@ -1781,7 +1827,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 accepted: true,
                 executed: true,
                 completedAt: Date(),
-                message: "\(command.action.title) completed.",
+                message: said ?? "\(command.action.title) completed.",
                 operatorContent: operatorContent
             )
         } catch {
@@ -1811,7 +1857,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ).handle(parameters)
     }
 
-    private func applyRemoteKeepAwake(_ parameters: [String: String]) {
+#if !APP_STORE
+    /// Waits until the fans follow the new profile. The helper does that a moment after the choice, and it can fail.
+    private func coolingOutcome(of profile: CoolingProfile) async throws -> String {
+        let end = Date().addingTimeInterval(10)
+        while true {
+            let now = coolingCoordinator.presentation
+            guard now.selectedProfile == profile else { throw RemoteEnergyError.commandFailed("Another change came in between. The cooling is now on \(now.selectedProfile.menuTitle).") }
+            if profile == .systemControl {
+                if !now.hasActiveLease, now.helperSnapshot?.state != .cooling { return "macOS controls the fans again." }
+            } else if !now.controlEnabled {
+                return "\(profile.menuTitle) is set. It starts when an agent runs."
+            } else if now.hasActiveLease, now.helperSnapshot?.state == .cooling {
+                return "The fans are on \(profile.menuTitle)."
+            }
+            if Date() >= end {
+                throw RemoteEnergyError.commandFailed(now.failureReason ?? "The cooling helper did not confirm \(profile.menuTitle) in 10 seconds.")
+            }
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+    }
+#endif
+
+    /// Gives back why macOS did not take it.
+    private func applyRemoteKeepAwake(_ parameters: [String: String]) -> Error? {
         let defaults = UserDefaults.standard
         if let enabled = parameters["enabled"].flatMap(Bool.init) {
             defaults.set(enabled, forKey: automaticAgentAwakeKey)
@@ -1835,7 +1904,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             defaults.set(awakeMode.rawValue, forKey: awakeModeKey)
 #endif
         }
+        let error = reconcilePowerAssertion()
         reconcileAndUpdatePresentation()
+        return error
     }
 
     private func applyRemoteSafetyPreferences(_ parameters: [String: String]) {
@@ -2621,7 +2692,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try RemoteEnergyController.sleepMac()
             case .shutdownMacWhenAgentsFinish:
 #if !APP_STORE
-                try RemoteEnergyController.shutdownMac()
+                // An app that stays open shows in the status of this Mac, and so on the phone.
+                Task {
+                    if await CStatePowerDown.shared.closeApps(for: .shutdownMac, force: false, forceQuit: []) == nil { CStatePowerDown.shared.leave(.shutdownMac) }
+                }
 #endif
             default:
                 return
@@ -2775,6 +2849,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func openPane(_ pane: CSMacPane, returns: Bool = false) {
         let wasOpen = monitorBotWindowController?.window?.isVisible == true
         showMonitorBot()
+        // A window that just opened does not listen yet, so the page is set here too. The message also closes a form or the Go to panel.
+        if returns && wasOpen { CSMacNavigation.main.visit(pane) } else { CSMacNavigation.main.go(pane) }
         DispatchQueue.main.async { NotificationCenter.default.post(name: CSMacCommands.go, object: pane.rawValue, userInfo: ["returns": returns && wasOpen]) }
     }
 
@@ -2798,7 +2874,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showMonitorBot(){
         if monitorBotWindowController==nil {
-            let controller=MonitorBotWindowController(model:monitoringModel,local:localWorkspaceModel)
+            let controller=MonitorBotWindowController(model:monitoringModel,local:localWorkspaceModel,settings:preferences.settings)
             if let monitorBotWindowFrame {controller.window?.setFrame(monitorBotWindowFrame,display:false)}
             controller.whenUnused{[weak self] frame in self?.monitorBotWindowFrame=frame;self?.monitorBotWindowController=nil}
             monitorBotWindowController=controller
@@ -2951,26 +3027,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return CStateDeviceSnapshot(machine:localMachineSnapshot,load:systemLoadSampler.sample(),fans:cooling?.fans ?? [],sensors:cooling?.sensors ?? [],storage:CSMacTracking.shared.isOn(.storage) ? CStateStorageSnapshot.read():nil,sampledAt:Date(),processorCount:ProcessInfo.processInfo.processorCount,uptime:ProcessInfo.processInfo.systemUptime)
     }
 
-    @objc private func showPreferences() {
-        if preferencesWindowController == nil {
-            preferencesWindowController = CStatePreferencesWindowController(
-                snapshotProvider: { [weak self] in
-                    self?.preferencesSnapshot ?? .empty
-                },
-                apply: { [weak self] mutation in
-                    self?.applyPreferencesMutation(mutation)
-                },
-                detection: { [weak self] in
-                    guard let self else { return .empty }
-                    return AgentDetectionSnapshot(scannedAt: self.lastAgentScanAt, agents: self.detectedAgents, codexSessionCount: self.lastCodexSessionCount)
-                },
-                scanAgents: { [weak self] in self?.requestAgentScan() },
-                showCooling: { [weak self] in self?.showCoolingInThisMac() },
-                showDevices: { [weak self] in self?.openPane(.devices) }
-            )
-        }
-        preferencesWindowController?.show()
-    }
+    /// Settings is one page of the main window. The menu, the menu bar and Command-comma all open it.
+    @objc private func showPreferences() { openPane(.settings) }
+
+    private lazy var preferences = CStatePreferences(
+        snapshotProvider: { [weak self] in
+            self?.preferencesSnapshot ?? .empty
+        },
+        apply: { [weak self] mutation in
+            self?.applyPreferencesMutation(mutation)
+        },
+        detection: { [weak self] in
+            guard let self else { return .empty }
+            return AgentDetectionSnapshot(scannedAt: self.lastAgentScanAt, agents: self.detectedAgents, codexSessionCount: self.lastCodexSessionCount)
+        },
+        scanAgents: { [weak self] in self?.requestAgentScan() },
+        showCooling: { [weak self] in self?.showCoolingInThisMac() },
+        showDevices: { [weak self] in self?.openPane(.devices) }
+    )
 
     private var preferencesSnapshot: CStatePreferencesSnapshot {
         let defaults = UserDefaults.standard

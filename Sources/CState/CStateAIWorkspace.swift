@@ -675,7 +675,6 @@ func aiMarkdown(_ text: String) -> AttributedString {
 
 private struct AIAutomation: View {
     @ObservedObject var viewModel: OperatorViewModel
-    @AppStorage("csSettingsTabV1") private var settingsTab = "appearance"
     private var snapshot: OperatorAutomationSnapshot { viewModel.snapshot.automations }
     private var works: Bool { !snapshot.agentNames.isEmpty }
 
@@ -705,7 +704,7 @@ private struct AIAutomation: View {
                     CSMacSwitchRow(title: "Save history", note: "Energy use and agent activity, on this Mac only", icon: "chart-line-up", isOn: snapshot.historyEnabled) { viewModel.perform(viewModel.actions.toggleHistory) }
                 }
                 row {
-                    Button { settingsTab = "automation"; viewModel.actions.showSettings() } label: {
+                    Button { CSMacAppSettings.pick("automation"); viewModel.actions.showSettings() } label: {
                         CSMacItem("Commands and rules", note: "Write the commands in Settings", chevron: true) { CSIcon("gear", size: 20).foregroundStyle(CSMac.icon) }
                     }.buttonStyle(CSMacRowStyle())
                 }

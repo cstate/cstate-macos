@@ -11,8 +11,6 @@ enum CompanionProtocolTests {
         testSelectionDoesNotRetargetByName()
         testManualSessionAcknowledgementSurvivesDelayedStatus()
         testMissingEnergyIsNotMeasuredZero()
-        testWidgetRefreshPlan()
-        testWidgetReloadPolicy()
         expect(
             CompanionFollowUpNotePolicy.isAllowed(byteCount: 1),
             "allows a non-empty bounded follow-up note"
@@ -646,129 +644,6 @@ enum CompanionProtocolTests {
         let filtered = store.recentItems(for: "mac-1", limit: 5)
 
         expect(filtered.map(\.filename) == ["gamma.txt", "alpha.txt"], "returns recent items only for the chosen Mac")
-    }
-
-    private static func testWidgetRefreshPlan() {
-        let now = Date(timeIntervalSince1970: 1_700_000_000)
-        let studio = CompanionWidgetSnapshot(
-            deviceID: "studio-mac",
-            macName: "Studio Mac",
-            batteryPercent: 84,
-            temperatureCelsius: 48,
-            fanRPM: 1_800,
-            isCharging: true,
-            activeSessionCount: 2,
-            thermalState: "nominal",
-            updatedAt: now.addingTimeInterval(-45)
-        )
-        let travel = CompanionWidgetSnapshot(
-            deviceID: "travel-mac",
-            macName: "Travel Mac",
-            batteryPercent: 52,
-            temperatureCelsius: 61,
-            fanRPM: 2_800,
-            isCharging: false,
-            activeSessionCount: 0,
-            thermalState: "fair",
-            updatedAt: now.addingTimeInterval(-7 * 60)
-        )
-
-        let configured = CompanionWidgetRefreshPlan.make(
-            snapshots: [studio, travel],
-            configuredDeviceID: "travel-mac",
-            defaultDeviceID: "studio-mac",
-            now: now
-        )
-        expect(
-            configured.snapshot?.deviceID == "travel-mac",
-            "uses the Mac chosen in Edit Widget instead of silently falling back"
-        )
-        expect(
-            configured.freshness == .stale,
-            "marks an old Mac reading as stale"
-        )
-        expect(
-            configured.freshnessLabel == "7 min ago",
-            "keeps the old Mac update age short enough for a small widget"
-        )
-
-        let defaulted = CompanionWidgetRefreshPlan.make(
-            snapshots: [travel, studio],
-            configuredDeviceID: nil,
-            defaultDeviceID: "studio-mac",
-            now: now
-        )
-        expect(
-            defaulted.snapshot?.deviceID == "studio-mac",
-            "uses the companion's selected Mac when Edit Widget has no choice"
-        )
-        expect(defaulted.freshness == .reporting, "recognizes a current Mac report")
-        expect(defaulted.freshnessLabel == "Online", "uses a concise current-data label")
-        expect(
-            defaulted.nextRefreshAt == now.addingTimeInterval(15 * 60),
-            "uses a documented fifteen-minute WidgetKit fallback refresh"
-        )
-
-        let missingChoice = CompanionWidgetRefreshPlan.make(
-            snapshots: [studio],
-            configuredDeviceID: "removed-mac",
-            defaultDeviceID: "studio-mac",
-            now: now
-        )
-        expect(
-            missingChoice.snapshot == nil,
-            "does not replace a removed chosen Mac with a different computer"
-        )
-
-        let legacyJSON = """
-        {"deviceID":"old-mac","macName":"Old Mac","batteryPercent":84,"temperatureCelsius":48,"fanRPM":1800,"isCharging":true,"activeSessionCount":11,"thermalState":"nominal","updatedAt":\(now.timeIntervalSinceReferenceDate)}
-        """
-        let decoded = try? JSONDecoder().decode(CompanionWidgetSnapshot.self, from: Data(legacyJSON.utf8))
-        expect(
-            decoded?.isKeepingAwake == nil && decoded?.enhancedCooling == nil && decoded?.confirmedActiveSessionCount == nil,
-            "reads widget snapshots saved by older app builds"
-        )
-    }
-
-    private static func testWidgetReloadPolicy() {
-        let now = Date(timeIntervalSince1970: 1_700_000_000)
-        let previous = CompanionWidgetSnapshot(
-            deviceID: "mac", macName: "Mac", batteryPercent: 96,
-            temperatureCelsius: 50, isCharging: false, activeSessionCount: 11,
-            thermalState: "nominal", updatedAt: now.addingTimeInterval(-45)
-        )
-        var refreshed = previous
-        refreshed.updatedAt = now
-        refreshed.batteryPercent = 95
-        let recentReload = now.addingTimeInterval(-15)
-        func shouldReload(_ old: CompanionWidgetSnapshot, _ new: CompanionWidgetSnapshot, lastReload: Date = recentReload) -> Bool {
-            CompanionWidgetReloadPolicy.shouldReload(
-                previous: [old], current: [new],
-                previousDefaultID: "mac", currentDefaultID: "mac",
-                lastReloadAt: lastReload, now: now
-            )
-        }
-        expect(!shouldReload(previous, refreshed), "does not spend a widget reload on every foreground poll")
-
-        var keepingAwake = refreshed
-        keepingAwake.isKeepingAwake = true
-        expect(shouldReload(previous, keepingAwake), "reloads when an active mode changes")
-
-        var oldStale = previous
-        oldStale.updatedAt = now.addingTimeInterval(-10 * 60)
-        expect(shouldReload(oldStale, refreshed), "reloads when a Mac resumes reporting")
-        expect(
-            shouldReload(previous, refreshed, lastReload: now.addingTimeInterval(-15 * 60)),
-            "allows a periodic sensor update"
-        )
-        expect(
-            CompanionWidgetReloadPolicy.shouldReload(
-                previous: [previous], current: [refreshed],
-                previousDefaultID: "mac", currentDefaultID: "other",
-                lastReloadAt: recentReload, now: now
-            ),
-            "reloads when the selected Mac changes"
-        )
     }
 
     private static func expect(

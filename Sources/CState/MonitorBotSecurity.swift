@@ -79,8 +79,7 @@ enum SecurityTime {
         guard let text, !text.isEmpty else { return nil }
         return fractional.date(from: text) ?? plain.date(from: text) ?? dayOnly.date(from: text)
     }
-    /// The date a snooze sends to the server, in the calendar of this Mac.
-    static func day(_ date: Date) -> String { dayOnly.string(from: date) }
+    static func text(_ date: Date) -> String { plain.string(from: date) }
 }
 enum SecurityMoney {
     /// US cents as dollars. Whole dollars have no decimals: "$0", "$3". Other amounts have two: "$0.07", "$3.40".
@@ -626,8 +625,9 @@ extension MonitorBotClient {
     func macSecurityDismiss(_ id: String, reason: String) async throws -> SecurityFinding {
         let reply: SecurityFindingReply = try await security("findings/" + Self.part(id), method: "PATCH", values: ["state": "dismissed", "reason": reason]); return reply.finding
     }
-    func macSecuritySnooze(_ id: String, until: Date) async throws -> SecurityFinding {
-        let reply: SecurityFindingReply = try await security("findings/" + Self.part(id), method: "PATCH", values: ["state": "snoozed", "snoozed_until": SecurityTime.day(until)]); return reply.finding
+    /// Without a date the finding stays quiet until the problem is fixed.
+    func macSecuritySnooze(_ id: String, until: Date?) async throws -> SecurityFinding {
+        let reply: SecurityFindingReply = try await security("findings/" + Self.part(id), method: "PATCH", values: ["state": "snoozed", "snoozed_until": until.map { SecurityTime.text($0) as Any } ?? NSNull()]); return reply.finding
     }
     func macSecurityReopen(_ id: String) async throws -> SecurityFinding {
         let reply: SecurityFindingReply = try await security("findings/" + Self.part(id), method: "PATCH", values: ["state": "open"]); return reply.finding
