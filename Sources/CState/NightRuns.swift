@@ -235,7 +235,7 @@ private struct NightRunDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(run.title).csFont(.title2, .bold).lineLimit(2)
-            HStack(spacing: 8) { CSBadge(text: run.label, tone: run.tone, icon: run.icon); Text("\(run.place) · \(AgentPreference.name(run.agent)) · \(run.money) of $\(run.cap.formatted()) · \(run.files) file\(run.files == 1 ? "" : "s")").csFont(.callout).foregroundStyle(CSColor.secondary) }
+            HStack(spacing: 8) { CSBadge(text: run.label, tone: run.tone, icon: run.icon); Text("\(AgentPreference.name(run.agent)) in \(run.place), \(run.money) of $\(run.cap.formatted()), \(run.files) file\(run.files == 1 ? "" : "s")").csFont(.callout).foregroundStyle(CSColor.secondary) }
             if let reason = run.reason { Text(reason).csFont(.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {

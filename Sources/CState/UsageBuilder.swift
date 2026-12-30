@@ -133,7 +133,8 @@ enum UsageAlerts {
         return alerts
     }
 
-    /// The chats that used at least five times what they, or a usual chat, use in 10 minutes.
+    /// The chats that used at least five times what they, or a usual chat, use in an hour.
+    /// Agents work in bursts: one answer can cost all of a normal hour. So a sixth of an hour is not a normal 10 minutes.
     static func runaway(_ sums: [String: Double], hours: [String: [Int: Double]], families: UsageFamilies, now: Date) -> [(chat: String, dollars: Double, times: Int)] {
         let current = UsageStore.hour(now)
         var chats: [String: [Int: Double]] = [:]
@@ -142,7 +143,7 @@ enum UsageAlerts {
         let usual = middle(chats.values.flatMap(\.values))
         return sums.compactMap { chat, dollars in
             guard let normal = middle(chats[chat].map { Array($0.values) } ?? []) ?? usual else { return nil }
-            let times = dollars / (normal / 6)
+            let times = dollars / normal
             return times >= 5 ? (chat, dollars, Int(times)) : nil
         }
     }

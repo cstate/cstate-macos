@@ -48,7 +48,10 @@ final class MonitorBotWindowController:NSWindowController {
         #else
         window.setContentSize(NSSize(width:1180,height:740))
         #endif
-        window.styleMask.insert([.resizable,.miniaturizable]);window.toolbarStyle = .unified;window.titlebarAppearsTransparent=true;window.styleMask.insert(.fullSizeContentView);window.minSize=NSSize(width:760,height:540);window.center();super.init(window:window)}
+        window.styleMask.insert([.resizable,.miniaturizable]);window.toolbarStyle = .unified;window.titlebarAppearsTransparent=true;window.styleMask.insert(.fullSizeContentView);window.minSize=NSSize(width:760,height:540)
+        // The first window fits on a small display.
+        if let room=(window.screen ?? NSScreen.main)?.visibleFrame.size {let size=window.frame.size,fitted=NSSize(width:min(size.width,room.width),height:min(size.height,room.height));if fitted != size {window.setFrame(NSRect(origin:window.frame.origin,size:fitted),display:false)}}
+        window.center();super.init(window:window)}
     required init?(coder:NSCoder){nil}
     func show(){resting?.cancel();showWindow(nil);NSApp.activate(ignoringOtherApps:true);window?.makeKeyAndOrderFront(nil)}
 }

@@ -509,7 +509,7 @@ private struct NetworkAppRow: View {
             Group { if let app { NetworkCount(NetworkFormat.bytes(app.bytes)).csFont(.body, .semibold).lineLimit(1) } else { Color.clear } }.csWidth(64, alignment: .trailing)
         }
         .csHeight(34).contentShape(Rectangle())
-        .help(app.map { "\(NetworkFormat.both($0.received, $0.sent)) · \($0.open) open" } ?? "")
+        .help(app.map { "\(NetworkFormat.both($0.received, $0.sent)), \($0.open) open" } ?? "")
         .accessibilityElement(children: .combine).accessibilityHidden(app == nil)
     }
 }
@@ -523,7 +523,7 @@ private struct NetworkLineRow: View {
             facts.append(line.open > 1 ? "\(line.open) open" : line.open == 0 ? "ended" : line.state == .waiting ? "no answer yet" : line.state == .closing ? "closing" : "open")
         }
         if let delay = line.delay, line.open > 0 { facts.append(NetworkFormat.delay(delay)) }
-        return facts.joined(separator: " · ")
+        return facts.joined(separator: ", ")
     }
     var body: some View {
         HStack(spacing: 12) {

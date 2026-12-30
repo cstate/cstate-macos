@@ -153,7 +153,7 @@ private struct PreferencesTabView: View {
     @AppStorage(CSTypeface.key) private var typeface=CSTypeface.acari.rawValue
     @AppStorage(CSContrast.key) private var increaseContrast=false
     @AppStorage(CSMac.insetSidebarKey) private var insetSidebar=false
-    @AppStorage(CSSkillStore.enabledKey) private var skillsOn=true
+    @State private var editsSidebar=false
     @AppStorage(CStateDockMode.key) private var dockMode=CStateDockMode.current.rawValue
     @AppStorage(CSAppIcon.key) private var dockIcon=CSAppIcon.current.rawValue
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -212,11 +212,12 @@ private struct PreferencesTabView: View {
                     .padding(.vertical, 2)
             } header: {Text("Dock icon")} footer: {Text("cState shows this icon while it runs. When cState is quit, the Dock and Finder show Orange.")}
             Section {
+                CSMacFormRow("Pages in the sidebar") {
+                    Button("Choose and Arrange…") { editsSidebar=true }.csButton()
+                }
+                .sheet(isPresented: $editsSidebar) { CSNavSheet() }
                 CSSegmentedPicker("Sidebar", selection: $insetSidebar, options: [(value: false, title: "Edge to edge"), (value: true, title: "Rounded panel")])
-            } header: {Text("Main window")} footer: {Text("Edge to edge is the standard sidebar. Rounded panel draws it with a margin, as macOS 26 does.")}
-            Section {
-                Toggle("Skills",isOn:$skillsOn)
-            } footer: {Text("Shows the Skills pane: the skills of your team, of your server and of this Mac. When this is off, cState reads no skills folder and asks no server for skills.")}
+            } header: {Text("Main window")} footer: {Text("Hide what you do not use, such as Security, Skills or AI. Without Skills, cState reads no skills folder and asks no server for skills. Rounded panel draws the sidebar with a margin, as macOS 26 does.")}
             Section("Text and contrast") {
                 Toggle("Increase contrast",isOn:Binding(get:{increaseContrast},set:{increaseContrast=$0;CSContrast.apply()}))
                 CSPicker("Font",selection:$typeface,options:CSTypeface.allCases.map{($0.rawValue,$0.label)})

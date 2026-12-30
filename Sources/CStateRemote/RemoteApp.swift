@@ -145,12 +145,18 @@ final class RemoteApp: NSObject, NSApplicationDelegate, @unchecked Sendable {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in if lock.withLock({ sessions.isEmpty }) { NSApp.terminate(nil) } }
     }
     func askPermission(_ level: String) {
+        showWindow(level)
+        // Somebody can ask for a right that is there already. The window then says so.
+        if !(level == "control" ? RemotePermission.control : permissions["look"] as? Bool ?? false) { openPage(level) }
+    }
+    /// macOS lists this program only for a few minutes after it asked, so each way to the page asks again.
+    func openPage(_ level: String) {
         let isControl = level == "control"
         if isControl { _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary) } else { _ = CGRequestScreenCaptureAccess() }
-        showWindow()
         let page = "x-apple.systempreferences:com.apple.preference.security?Privacy_" + (isControl ? "Accessibility" : "ScreenCapture")
         if let url = URL(string: page) { NSWorkspace.shared.open(url) }
     }
+    func closeWindow() { window?.close() }
     /// The name of the page in System Settings, which changed twice in macOS 27.
     static var controlPage: String {
         if #available(macOS 27.3, *) { return "System & App Protection Override" }
@@ -177,7 +183,7 @@ final class RemoteApp: NSObject, NSApplicationDelegate, @unchecked Sendable {
         for session in lock.withLock({ sessions }) where !RemoteRights.shared.allows(session.phone, session.wantsControl ? "control" : "look") {
             session.stop(RemoteProblem("grant", "The Mac took this right away."))
         }
-        if window?.isVisible == true { showWindow() }
+        DispatchQueue.main.async { MainActor.assumeIsolated { RemoteState.shared.objectWillChange.send() } }
     }
     private func show() {
         let now = lock.withLock { sessions }
@@ -185,20 +191,30 @@ final class RemoteApp: NSObject, NSApplicationDelegate, @unchecked Sendable {
         hotKey.set(now.isEmpty ? nil : { [weak self] in self?.stopAll() })
     }
 
-    private func showWindow() {
+    /// With a level it is the guide to that permission, over System Settings. Without one it says what this program is.
+    private func showWindow(_ level: String? = nil) {
         let new = window ?? {
             let new = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
             new.title = "cState Remote"
+            new.titleVisibility = .hidden
             new.titlebarAppearsTransparent = true
             new.isReleasedWhenClosed = false
-            new.center()
+            // The window takes the size of its page, and grows from its top edge.
+            let view = NSHostingController(rootView: RemoteWindow())
+            view.sizingOptions = .preferredContentSize
+            new.contentViewController = view
             window = new
             return new
         }()
-        let isVisible = new.isVisible
-        new.contentView = NSHostingView(rootView: RemoteWindow())
-        new.setContentSize(new.contentView?.fittingSize ?? CGSize(width: 440, height: 400))
-        if !isVisible { new.center(); NSApp.activate(ignoringOtherApps: true) }
+        let wasVisible = new.isVisible
+        MainActor.assumeIsolated { RemoteState.shared.level = level }
+        new.level = level == nil ? .normal : .floating
+        new.layoutIfNeeded()
+        if !wasVisible {
+            // System Settings opens in the middle, so the guide stands at the side.
+            if level != nil, let screen = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame { new.setFrameTopLeftPoint(CGPoint(x: screen.maxX - new.frame.width - 24, y: screen.maxY - 24)) } else { new.center() }
+            NSApp.activate(ignoringOtherApps: true)
+        }
         new.makeKeyAndOrderFront(nil)
     }
 }
@@ -230,10 +246,22 @@ enum RemoteColor {
     static let ink = Color(.sRGB, red: 20 / 255, green: 21 / 255, blue: 21 / 255)
 }
 struct RemoteButton: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 13, weight: .semibold)).foregroundStyle(RemoteColor.ink)
-            .padding(.horizontal, 12).frame(minHeight: 28).background(RemoteColor.orange.opacity(configuration.isPressed ? 0.8 : 1), in: RoundedRectangle(cornerRadius: 7))
-            .contentShape(Rectangle())
+    var isQuiet = false
+    func makeBody(configuration: Configuration) -> some View { Face(isQuiet: isQuiet, configuration: configuration) }
+    private struct Face: View {
+        let isQuiet: Bool, configuration: Configuration
+        @State private var hover = false
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        var body: some View {
+            let isDown = configuration.isPressed
+            configuration.label.font(.system(size: 13, weight: isQuiet ? .medium : .semibold)).foregroundStyle(isQuiet ? Color.primary : RemoteColor.ink)
+                .padding(.horizontal, 12).frame(minHeight: 28)
+                .background(isQuiet ? Color.primary.opacity(isDown ? 0.16 : hover ? 0.12 : 0.08) : RemoteColor.orange.opacity(isDown ? 0.8 : hover ? 0.9 : 1), in: Capsule())
+                .scaleEffect(isDown && !reduceMotion ? 0.97 : 1)
+                .contentShape(Capsule())
+                .onHover { hover = $0 }
+                .animation(RemoteMotion.ease(0.14), value: isDown).animation(.easeOut(duration: 0.12), value: hover)
+        }
     }
 }
 
@@ -285,23 +313,27 @@ final class RemotePanel {
     }
 }
 
-/// What this program is, what macOS allows it, and who may use it.
+/// The guide to a permission, or what this program is, what macOS allows it and who may use it.
 struct RemoteWindow: View {
-    @State private var look = RemoteApp.shared.permissions["look"] as? Bool ?? false
-    @State private var control = RemotePermission.control
-    private let clock = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+    @ObservedObject private var state = RemoteState.shared
     var body: some View {
+        Group { if let level = state.level { RemoteGuideView(level: level).id(level) } else { overview } }
+            .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+            .padding(24).padding(.top, 14).frame(width: 400, alignment: .leading)
+            .task { while !Task.isCancelled { await state.check(); try? await Task.sleep(nanoseconds: 1_000_000_000) } }
+    }
+    private var overview: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("cState Remote").font(.system(size: 22, weight: .bold))
+                Text("cState Remote").font(.system(size: 20, weight: .bold)).accessibilityAddTraits(.isHeader)
                 Text("Your phone can see and control this Mac. cState starts this program when your phone needs it.").foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 12) {
-                permission("See the screen", "cState", "Screen & System Audio Recording", look, "look")
-                permission("Use the pointer and the keyboard", "cState Remote", RemoteApp.controlPage, control, "control")
+                permission("See the screen", "look")
+                permission("Click and type", "control")
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text("Devices").font(.system(size: 13, weight: .semibold))
+                Text("Devices").fontWeight(.semibold)
                 let devices = RemoteRights.shared.devices
                 if devices.isEmpty { Text("No device may see this Mac. Allow one in cState: Settings, Remote control.").foregroundStyle(.secondary) }
                 ForEach(devices, id: \.id) { device in Text("\(device.name) \(device.levels.contains("control") ? "can see and control" : "can see") this Mac.") }
@@ -311,22 +343,15 @@ struct RemoteWindow: View {
                 if RemoteCaller.team == nil { Text("This is a test build without a signature. It takes requests from other unsigned programs, and forgets all devices when it quits.") }
             }
         }
-        .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
-        .padding(24).padding(.top, 14).frame(width: 440, alignment: .leading)
-        .onReceive(clock) { _ in
-            control = RemotePermission.control
-            DispatchQueue.global().async { let now = RemoteApp.shared.permissions["look"] as? Bool ?? false; DispatchQueue.main.async { look = now } }
-        }
     }
-    /// macOS counts the app around this one for the screen, and this program itself for the pointer and the keyboard.
-    private func permission(_ title: String, _ name: String, _ page: String, _ isOn: Bool, _ level: String) -> some View {
+    private func permission(_ title: String, _ level: String) -> some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).fontWeight(.semibold)
-                Text(isOn ? "Allowed" : "Turn on \(name) in System Settings: Privacy & Security, \(page).").foregroundStyle(.secondary)
+                Text(state.has(level) ? "macOS allows it" : "macOS blocks it").foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            if !isOn { Button("Open") { RemoteApp.shared.askPermission(level) }.buttonStyle(RemoteButton()) }
+            if !state.has(level) { Button("Set up…") { RemoteApp.shared.askPermission(level) }.buttonStyle(RemoteButton()) }
         }
     }
 }

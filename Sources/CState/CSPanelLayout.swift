@@ -5,7 +5,7 @@ import Combine
 
 struct CSPanelLayout: Codable, Equatable {
     enum Tab: String, CaseIterable { case prompts, inbox, mac }
-    enum PromptOrder: String, CaseIterable { case favoritesFirst, favoritesOnly, mostUsed }
+    enum PromptOrder: String, CaseIterable { case favoritesFirst, favoritesOnly }
     enum InboxShow: String, CaseIterable { case unreadNeedsYou, needsYou, unread }
     enum Tile: String, CaseIterable { case cpu, memory, swap, storage, battery, network, cooling }
     /// Two half tiles share a row. A large tile has room for a tall graph.
@@ -20,7 +20,7 @@ struct CSPanelLayout: Codable, Equatable {
     var tabs: [Tab] = [.prompts, .inbox, .mac]
     var promptOrder = PromptOrder.favoritesFirst
     var promptsPerPage = 8
-    var inboxShow = InboxShow.unreadNeedsYou
+    var inboxShow = InboxShow.needsYou
     var inboxNote = true
     /// A reading that this Mac does not have hides its tile, so a desktop Mac shows no battery.
     var tiles: [Tile] = [.cpu, .memory, .swap, .storage, .battery]
@@ -90,7 +90,7 @@ struct CSPanelLayout: Codable, Equatable {
 }
 
 extension CSPanelLayout.Tab { var title: String { switch self { case .prompts: "Prompts"; case .inbox: "Inbox"; case .mac: "Mac" } } }
-extension CSPanelLayout.PromptOrder { var title: String { switch self { case .favoritesFirst: "Favorites first"; case .favoritesOnly: "Favorites only"; case .mostUsed: "Most used" } } }
+extension CSPanelLayout.PromptOrder { var title: String { switch self { case .favoritesFirst: "Favorites first"; case .favoritesOnly: "Favorites only" } } }
 extension CSPanelLayout.InboxShow { var title: String { switch self { case .unreadNeedsYou: "Unread that need you"; case .needsYou: "All that need you"; case .unread: "All unread" } } }
 extension CSPanelLayout.Tile {
     var title: String { switch self { case .cpu: "CPU"; case .memory: "Memory"; case .swap: "Swap"; case .storage: "Storage"; case .battery: "Battery"; case .network: "Network"; case .cooling: "Cooling" } }

@@ -119,13 +119,13 @@ final class CStateLocalWorkspaceModel: ObservableObject {
     private func rebuildInbox() {
         // A chat the person answered from here leaves the Inbox before its app writes the next record.
         let threads = operatorModel.snapshot.codexThreads.filter { !AgentChats.shared.isAnswered($0) }
-        let items = InboxRules.items(threads: threads, files: received, notices: AgentNotices.shared.notices, marks: marks, project: operatorModel.boardProjectName, now: Date())
+        let items = InboxRules.items(threads: threads, files: received, notices: AgentNotices.shared.notices, marks: marks, project: operatorModel.boardProjectName, firstStart: InboxFirstStart.date, now: Date())
         if items != inboxItems { inboxItems = items }
         let present = Set(threads.map(\.source))
-        let bar = CSLocalInbox.shared
-        bar.update(badge: InboxRules.badge(items),
+        let bar = CSLocalInbox.shared, needsYou = InboxRules.shown(items, view: .needsYou, project: nil).count
+        bar.update(badge: needsYou,
                    unread: InboxRules.shown(items, view: .unread, project: nil).count,
-                   needsYou: InboxRules.shown(items, view: .needsYou, project: nil).count,
+                   needsYou: needsYou,
                    projects: Set(items.compactMap(\.project)).sorted(),
                    sources: BoardChatSource.allCases.filter(present.contains).map { .init(id: $0.rawValue, name: $0.appName, isOn: !marks.hidden.contains($0.rawValue)) })
         bar.toggleSource = { [weak self] id in self?.change { $0.toggle(app: id) } }

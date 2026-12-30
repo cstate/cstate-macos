@@ -41,7 +41,10 @@ import SwiftUI
             if on, !level.isScreen { try await Self.confirm("allow \(device.name) to use \(level.title.lowercased()) on this Mac") }
             try await CSLink.send(CSLocation.hereID, "PUT", "v1/remote/devices/\(device.id)", json: CSLink.body(["levels": levels.sorted()]), timeout: 95)
         }
+        // The switch alone does nothing while macOS blocks it, so the way to System Settings opens at once.
+        if on, level.isScreen, problem == nil, let need = [CStateRemoteLevel.look, .control].first(where: { levels.contains($0.rawValue) && isBlocked($0) }) { await permission(need.rawValue) }
     }
+    func isBlocked(_ level: CStateRemoteLevel) -> Bool { report?.missing[level.rawValue] == "permission" }
     func setUnlock(_ on: Bool) async { await change { try await CSLink.send(CSLocation.hereID, "PUT", "v1/remote/unlock", json: CSLink.body(["on": on]), timeout: 95) } }
     func permission(_ level: String) async { await change { try await CSLink.send(CSLocation.hereID, "POST", "v1/remote/permission", json: CSLink.body(["level": level]), timeout: 95) } }
     /// The terminal comes to a window here. The phone sees where it went and can take it back.
@@ -118,6 +121,7 @@ struct CStateRemoteSettings: View {
     @AppStorage(CSLink.directKey) private var direct = true
     @State private var showsAll = false
     @State private var ending: CStateRemoteModel.Shell?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollView {
@@ -128,6 +132,7 @@ struct CStateRemoteSettings: View {
                 else { CSMacNone("Loading…") }
                 CStatePowerPermission()
             }.padding(.horizontal, 28).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
+                .animation(reduceMotion ? nil : CSMac.ease(0.22), value: model.report)
         }
         // The list follows what a phone does now.
         .task { while !Task.isCancelled { await model.load(); try? await Task.sleep(for: .seconds(3)) } }
@@ -143,20 +148,24 @@ struct CStateRemoteSettings: View {
         if !model.shells.isEmpty { terminals }
         if !direct { CSMacItem("Direct is off", note: "Your iPhone cannot reach this Mac itself. Turn on Direct in This Mac.") { CSIcon("warning-circle").foregroundStyle(CSTone.amber.text) } }
         if report.devices.isEmpty { none("No iPhone or iPad of yours is connected", "Scan the code in Devices with cState on the iPhone.", button: "Open Devices", showDevices) }
-        ForEach(Array(report.devices.enumerated()), id: \.element.id) { index, device in
-            CSMacSection(device.name, first: index == 0 && report.sessions.isEmpty && model.shells.isEmpty)
+        if report.offers.contains("look"), !report.devices.isEmpty { permissions }
+        ForEach(report.devices) { device in
+            CSMacSection(device.name)
             if !device.key {
                 CSMacItem("Open this Mac in cState on \(device.name)", note: "It then sends its key, and you can allow more than actions here.") { CSIcon("key").foregroundStyle(CSMac.icon) }
                 CSMacLine()
             }
             ForEach(CStateRemoteLevel.allCases.filter { report.offers.contains($0.rawValue) }) { level in
                 let on = device.levels.contains(level.rawValue)
-                CSMacSwitchRow(title: level.title, note: level.note, icon: level.icon, isOn: on) { Task { await model.set(level, !on, for: device) } }
+                CSMacSwitchRow(title: level.title, note: on && model.isBlocked(level) ? "On, but macOS still blocks it. Press Set up under macOS permissions." : level.note, icon: level.icon, isOn: on) { Task { await model.set(level, !on, for: device) } }
                     .disabled(model.busy || !device.key && level != .actions && !on)
                 CSMacLine()
             }
         }
-        if report.offers.contains("look"), report.devices.contains(where: { $0.levels.contains("look") || $0.levels.contains("control") }) { screen(report) }
+        if report.offers.contains("look"), report.devices.contains(where: { $0.levels.contains("control") }) {
+            CSMacSection("Lock screen")
+            CSMacSwitchRow(title: "Unlock from the phone", note: "You type the password of this Mac on the phone. cState does not keep it.", icon: "lock-key", isOn: report.unlock) { Task { await model.setUnlock(!report.unlock) } }.disabled(model.busy)
+        }
         if !model.past.isEmpty {
             CSMacSection("Last 90 days", corner: String(model.past.count))
             ForEach(model.past.prefix(showsAll ? 500 : 5)) { row($0); CSMacLine() }
@@ -183,28 +192,32 @@ struct CStateRemoteSettings: View {
         } message: { Text($0.busy == true ? "A program still runs in it. It stops too." : "The shell stops, also on the phone.") }
     }
     private func note(_ shell: CStateRemoteModel.Shell) -> String {
-        [shell.busy == true ? "Busy" : "Idle", shell.folder.map { ($0 as NSString).abbreviatingWithTildeInPath }, shell.on.flatMap { $0.isEmpty ? nil : "open on \($0)" }].compactMap { $0 }.joined(separator: " · ")
+        [shell.busy == true ? "Busy" : "Idle", shell.folder.map { ($0 as NSString).abbreviatingWithTildeInPath }, shell.on.flatMap { $0.isEmpty ? nil : "open on \($0)" }].compactMap { $0 }.joined(separator: ", ")
     }
 
-    @ViewBuilder private func screen(_ report: CStateRemoteModel.Report) -> some View {
-        CSMacSection("Screen and control")
-        // macOS counts the screen for the app around cState Remote, and the pointer and the keys for cState Remote itself.
-        ForEach([("look", "Allow Screen Recording", "cState", "monitor"), ("control", "Allow the pointer and the keys", "cState Remote", "cursor-click")], id: \.0) { level, title, name, icon in
-            if report.missing[level] == "permission", level == "look" || report.devices.contains(where: { $0.levels.contains(level) }) {
-                CSMacItem(title: title, note: "Turn on \(name) in System Settings", noteTone: .amber) { CSIcon(icon).foregroundStyle(CSMac.icon) } trail: {
-                    Button("Allow…") { Task { await model.permission(level) } }.csButton(.primary).disabled(model.busy)
-                }
-                CSMacLine()
-            }
+    /// Always here, also when all is well: the phone sends people to this place.
+    @ViewBuilder private var permissions: some View {
+        CSMacSection("macOS permissions", first: model.report?.sessions.isEmpty ?? true && model.shells.isEmpty && direct)
+        permission(.look, "See the screen", allowed: "macOS lets cState show this Mac on your phone.")
+        CSMacLine()
+        permission(.control, "Click and type", allowed: "macOS lets cState Remote use the pointer and the keyboard.")
+        CSMacLine()
+        Text("cState does not use Remote Management or Screen Sharing of macOS. You can leave both off.")
+            .csFont(.callout).foregroundStyle(CSColor.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+    }
+    private func permission(_ level: CStateRemoteLevel, _ title: String, allowed: String) -> some View {
+        let blocked = model.isBlocked(level)
+        return CSMacItem(title: title, note: blocked ? "macOS blocks it. cState shows you the steps." : allowed, noteTone: blocked ? .amber : nil) { CSIcon(level.icon).foregroundStyle(CSMac.icon) } trail: {
+            if blocked { Button("Set up…") { Task { await model.permission(level.rawValue) } }.csButton(.primary).disabled(model.busy).transition(.opacity) }
+            else { CSBadge(text: "Allowed", tone: .green).transition(.opacity) }
         }
-        CSMacSwitchRow(title: "Unlock from the phone", note: "You type the password of this Mac on the phone. cState does not keep it.", icon: "lock-key", isOn: report.unlock) { Task { await model.setUnlock(!report.unlock) } }.disabled(model.busy)
     }
 
     private func row(_ session: CStateRemoteModel.Session) -> some View {
         let level = CStateRemoteLevel(rawValue: session.level), started = CSCloudDate.parse(session.started), ended = CSCloudDate.parse(session.ended)
         let way = session.path == "relay" ? "through a relay" : session.path == "direct" ? "direct" : nil
-        let time = ended == nil ? "Since \(started?.formatted(date: .omitted, time: .shortened) ?? "")" : [started?.formatted(date: .abbreviated, time: .shortened), started.flatMap { from in ended.map { Self.length($0.timeIntervalSince(from)) } }].compactMap { $0 }.joined(separator: " · ")
-        return CSMacItem(title: "\(level?.title ?? session.level) · \(session.name)", note: [time, way, session.reason == "stopped" ? "you stopped it" : nil].compactMap { $0 }.joined(separator: " · "), noteTone: ended == nil ? .green : nil) {
+        let time = ended == nil ? "Since \(started?.formatted(date: .omitted, time: .shortened) ?? "")" : [started?.formatted(date: .abbreviated, time: .shortened), started.flatMap { from in ended.map { Self.length($0.timeIntervalSince(from)) } }].compactMap { $0 }.joined(separator: ", ")
+        return CSMacItem(title: "\(session.name), \((level?.title ?? session.level).lowercased())", note: [time, way, session.reason == "stopped" ? "you stopped it" : nil].compactMap { $0 }.joined(separator: ", "), noteTone: ended == nil ? .green : nil) {
             CSIcon(level?.icon ?? "monitor").foregroundStyle(CSMac.icon)
         } trail: { EmptyView() }
     }

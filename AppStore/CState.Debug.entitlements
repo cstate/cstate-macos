@@ -30,5 +30,11 @@
     <array>
         <string>C43F5MKJF2.com.uncascade.cstate</string>
     </array>
+    <!-- The first group stays the default one, so the sign-in keeps its place. The second one holds the iCloud key of the Mac and iPhone apps. -->
+    <key>keychain-access-groups</key>
+    <array>
+        <string>C43F5MKJF2.com.uncascade.cstate.ios</string>
+        <string>C43F5MKJF2.com.uncascade.cstate.sync</string>
+    </array>
 </dict>
 </plist>

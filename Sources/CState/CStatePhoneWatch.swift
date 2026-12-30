@@ -87,26 +87,53 @@ import UserNotifications
     }
 }
 
-/// Decides when a charger can not keep up: over three minutes, the battery of a plugged-in Mac gives more than it gets.
-/// The average counts, because a busy Mac goes up and down around the limit of its charger.
+/// Decides when a charger can not keep up. Over ten minutes, all of this must be true: the battery of a plugged-in Mac
+/// loses at least 1 % of its charge, and the Mac uses about as much as the charger can give.
+/// macOS also drains a battery on purpose, when it is full or over the charge limit. Then the charger has power left, so it is not weak.
 struct ChargerDrain {
-    static let window: TimeInterval = 180
-    private var samples: [(time: Date, watts: Double)] = []
+    struct Sample {
+        var time: Date
+        /// Goes into the battery, so under zero it drains.
+        var watts: Double
+        /// From 0 to 1.
+        var charge: Double?
+        /// What the whole Mac uses, and what the charger can give.
+        var uses: Double?, charger: Double?
+    }
+    static let window: TimeInterval = 600
+    /// A charger that can keep up again shows it sooner.
+    static let recovery: TimeInterval = 180
+    private var samples: [Sample] = []
     private(set) var isDraining = false
+    /// The average over the window. One reading can be far from it.
+    var uses: Double? { Self.average(samples.compactMap(\.uses)) }
 
-    /// `watts` go into the battery, so under zero it drains. Nil means that no charger is connected.
-    mutating func update(_ now: Date, watts: Double?) {
-        guard let watts else { samples = []; isDraining = false; return }
+    /// Nil means that no charger is connected.
+    mutating func update(_ now: Date, _ sample: Sample?) {
+        guard let sample else { samples = []; isDraining = false; return }
         // After a sleep, the old readings say nothing about now.
         if let last = samples.last?.time, now < last || now.timeIntervalSince(last) > 120 { samples = [] }
-        samples.append((now, watts))
+        samples.append(sample)
         while samples.count > 1, now.timeIntervalSince(samples[1].time) >= Self.window { samples.removeFirst() }
-        guard now.timeIntervalSince(samples[0].time) >= Self.window else { return }
-        let average = samples.map(\.watts).reduce(0, +) / Double(samples.count)
-        // One short peak is not a weak charger, so most of the readings must drain.
-        if average < -1, samples.filter({ $0.watts < 0 }).count * 2 > samples.count { isDraining = true }
-        else if average >= 0 { isDraining = false }
+        if isDraining {
+            // A full battery that rests still gives a little.
+            guard now.timeIntervalSince(samples[0].time) >= Self.recovery,
+                  let recent = Self.average(samples.filter { now.timeIntervalSince($0.time) <= Self.recovery }.map(\.watts)) else { return }
+            // The old readings must not start the same alert again.
+            if recent > -1 { isDraining = false; samples = [sample] }
+            return
+        }
+        guard now.timeIntervalSince(samples[0].time) >= Self.window,
+              let before = samples[0].charge, let charge = sample.charge, before - charge >= 0.01,
+              let average = Self.average(samples.map(\.watts)), average < -1,
+              // One short peak is not a weak charger, so most of the readings must drain.
+              samples.filter({ $0.watts < 0 }).count * 2 > samples.count else { return }
+        // Some simple chargers do not say what they can give. Then the lost charge decides.
+        if let uses, let charger = sample.charger, charger > 0, uses < charger * 0.8 { return }
+        isDraining = true
     }
+
+    private static func average(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.reduce(0, +) / Double(values.count) }
 }
 
 /// Reads the charger and the battery of this Mac every 30 seconds, for one notification when the charger is too weak.
@@ -137,7 +164,8 @@ struct ChargerDrain {
 
     private func check(_ r: PowerReading) {
         guard let battery = r.battery else { return }
-        drain.update(r.time, watts: r.isPluggedIn ? battery.volts * battery.amps : nil)
+        let charge = battery.charge.flatMap { now in battery.full.map { now / $0 } }
+        drain.update(r.time, r.isPluggedIn ? .init(time: r.time, watts: battery.volts * battery.amps, charge: charge, uses: r.total, charger: r.charger) : nil)
         if !r.isPluggedIn { toldAt = nil }
         guard drain.isDraining else {
             if toldThisTime { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.notification]) }
@@ -149,7 +177,7 @@ struct ChargerDrain {
         toldThisTime = true; toldAt = r.time
         let content = UNMutableNotificationContent()
         content.title = "Your charger is too weak"
-        content.body = Self.text(percent: IOKitPowerTelemetryProvider().read().batteryPercent, charger: r.charger, uses: r.total)
+        content.body = Self.text(percent: IOKitPowerTelemetryProvider().read().batteryPercent, charger: r.charger, uses: drain.uses)
         content.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.notification, content: content, trigger: nil))
     }
@@ -159,5 +187,113 @@ struct ChargerDrain {
         if let charger, let uses, uses > 0 { parts.append("This Mac uses \(Int(uses.rounded())) W and the charger is \(Int(charger.rounded())) W.") }
         parts.append("Use a stronger charger or close busy apps.")
         return parts.joined(separator: " ")
+    }
+}
+
+/// The free space at which cState warns. The person picks it, or it is 50 GB, and 10% of a disk under 500 GB.
+/// Free space counts what macOS deletes by itself, as Finder does.
+enum DiskLimit {
+    static let key = "diskAlertGBV1"
+    static func standard(total: Int64) -> Int64 { min(50_000_000_000, total / 10) }
+    static func bytes(total: Int64, chosen: Int = UserDefaults.standard.integer(forKey: key)) -> Int64 { chosen > 0 ? Int64(chosen) * 1_000_000_000 : standard(total: total) }
+    /// The warning ends a little above the limit, so it does not come and go.
+    static func end(_ limit: Int64) -> Int64 { limit + max(limit / 5, 2_000_000_000) }
+}
+
+/// Decides when a disk fills so fast that the person must act now: at least 10 GB went in ten minutes, it does not stop,
+/// and at this pace the free space is at the limit within half an hour.
+struct DiskFill {
+    struct State: Equatable {
+        var lost: Int64
+        var during: TimeInterval
+        var untilFull: TimeInterval
+        /// "It lost 38 GB in 3 minutes. At this pace, the disk is full in about 5 minutes."
+        var text: String { "It lost \(MacFormat.disk(lost)) in \(Self.time(during)). At this pace, the disk is full in about \(Self.time(untilFull))." }
+        static func time(_ seconds: TimeInterval) -> String {
+            let minutes = max(1, Int((seconds / 60).rounded()))
+            if minutes < 90 { return minutes == 1 ? "1 minute" : "\(minutes) minutes" }
+            return "\(Int((seconds / 3_600).rounded())) hours"
+        }
+    }
+    static let window: TimeInterval = 600, recent: TimeInterval = 120, ahead: TimeInterval = 1_800
+    static let least: Int64 = 10_000_000_000
+    private var samples: [(time: Date, room: Int64)] = []
+    private(set) var state: State?
+    /// The last reading was clearly lower than the one before, so the next one must come soon.
+    private(set) var isFalling = false
+
+    mutating func update(_ now: Date, room: Int64, limit: Int64) {
+        // After a sleep, the old readings say nothing about the pace.
+        if let last = samples.last?.time, now < last || now.timeIntervalSince(last) > 180 { samples = []; state = nil }
+        isFalling = samples.last.map { $0.room - room >= 200_000_000 } ?? false
+        samples.append((now, room)); samples.removeAll { now.timeIntervalSince($0.time) > Self.window }
+        let late = samples.filter { now.timeIntervalSince($0.time) <= Self.recent }
+        guard let first = late.first, let highest = samples.max(by: { $0.room < $1.room }) else { return }
+        let span = now.timeIntervalSince(first.time), fell = first.room - room
+        // macOS counts the space that it can free again now and then. That is one step, so one step is not enough.
+        let steps = zip(late, late.dropFirst()).filter { $0.room - $1.room >= 200_000_000 }.count
+        guard span >= 60, fell >= 1_000_000_000, steps >= 2 else { if span >= 60 { state = nil }; return }
+        let pace = Double(fell) / span, lost = highest.room - room
+        guard state != nil || lost >= Self.least && Double(room - limit) / pace <= Self.ahead else { return }
+        state = State(lost: lost, during: now.timeIntervalSince(highest.time), untilFull: Double(room) / pace)
+    }
+}
+
+/// Reads the free space of the disk every minute, and every 15 seconds while it falls. It never looks at files.
+@MainActor final class CStateDiskWatch {
+    static let shared = CStateDiskWatch()
+    static let enabledKey = "diskAlertsV1"
+    private static let toldKey = "diskAlertToldV1", notification = "disk-space"
+    private static let queue = DispatchQueue(label: "app.cstate.disk", qos: .utility)
+    private var rule = DiskFill()
+    private var room: Int64?, limit: Int64 = 0
+    private var toldFast: Date?
+    /// The person knows that the disk is under the limit. It stays over a restart of cState.
+    private var toldLow: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.toldKey) }
+        set { if newValue != toldLow { UserDefaults.standard.set(newValue, forKey: Self.toldKey) } }
+    }
+    private var task: Task<Void, Never>?
+    var fill: DiskFill.State? { rule.state }
+
+    func start() {
+        guard task == nil else { return }
+        task = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                if CSMacTracking.shared.isOn(.storage) {
+                    let disk = await withCheckedContinuation { done in Self.queue.async { done.resume(returning: CStateStorageSnapshot.read()) } }
+                    if let disk { self?.check(disk, Date()) }
+                } else { self?.rule = DiskFill() }
+                try? await Task.sleep(nanoseconds: self?.rule.isFalling == true ? 15_000_000_000 : 60_000_000_000)
+            }
+        }
+    }
+
+    /// The new limit counts at the next reading. A disk that is over it now can warn again later.
+    func limitChanged(total: Int64) {
+        limit = DiskLimit.bytes(total: total)
+        if let room, room >= limit { toldLow = false }
+    }
+
+    private func check(_ disk: CStateStorageSnapshot, _ now: Date) {
+        let room = disk.availableBytes + disk.purgeableBytes
+        self.room = room; limit = DiskLimit.bytes(total: disk.totalBytes)
+        rule.update(now, room: room, limit: limit)
+        let isLow = room < (toldLow ? DiskLimit.end(limit) : limit)
+        if !isLow, toldLow { toldLow = false; UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.notification]) }
+        guard UserDefaults.standard.bool(forKey: Self.enabledKey) else { return }
+        if isLow, !toldLow {
+            toldLow = true
+            if fill != nil { toldFast = now }
+            tell("Your disk is almost full", "\(MacFormat.disk(room)) is free, and your limit is \(MacFormat.disk(limit)).")
+        } else if fill != nil, toldFast.map({ now.timeIntervalSince($0) >= 3_600 }) ?? true {
+            toldFast = now
+            tell("Your disk fills fast", "\(MacFormat.disk(room)) is free.")
+        }
+    }
+    private func tell(_ title: String, _ text: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title; content.body = [text, fill?.text].compactMap { $0 }.joined(separator: " "); content.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.notification, content: content, trigger: nil))
     }
 }

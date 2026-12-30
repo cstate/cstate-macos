@@ -266,13 +266,19 @@ xattr -r -d 'com.apple.fileprovider.fpfs#P' "$app_dir" 2>/dev/null || true
 app_entitlements="$script_dir/Config/Direct/CState.entitlements"
 profile_rights=""
 if [[ -n "$provisioning_profile" ]]; then profile_rights="$(security cms -D -i "$provisioning_profile" 2>/dev/null || true)"; fi
-if [[ "$profile_rights" == *com.apple.developer.associated-domains* || "$profile_rights" == *com.apple.developer.aps-environment* ]]; then
+if [[ "$profile_rights" == *com.apple.developer.associated-domains* || "$profile_rights" == *com.apple.developer.aps-environment* || "$profile_rights" == *keychain-access-groups* ]]; then
   cp "$app_entitlements" "$arch_dir/CState.entitlements"
   app_entitlements="$arch_dir/CState.entitlements"
 fi
 if [[ "$profile_rights" == *com.apple.developer.associated-domains* ]]; then
   /usr/libexec/PlistBuddy -c "Add :com.apple.developer.associated-domains array" \
     -c "Add :com.apple.developer.associated-domains:0 string webcredentials:cloud.cstate.app" "$app_entitlements"
+fi
+# The key of the iCloud data is in iCloud Keychain, in a group that the Mac and iPhone apps share. The first group stays the default one.
+if [[ "$profile_rights" == *keychain-access-groups* ]]; then
+  /usr/libexec/PlistBuddy -c "Add :keychain-access-groups array" \
+    -c "Add :keychain-access-groups:0 string C43F5MKJF2.com.uncascade.cstate.macos" \
+    -c "Add :keychain-access-groups:1 string C43F5MKJF2.com.uncascade.cstate.sync" "$app_entitlements"
 fi
 # Pushes from cState Cloud need the push right, the same way. Without it the app polls as before.
 if [[ "$profile_rights" == *com.apple.developer.aps-environment* ]]; then

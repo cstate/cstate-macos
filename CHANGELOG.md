@@ -1,5 +1,53 @@
 # Changelog
 
+## 7.0.0 (54) — 2026-12-30
+
+- Every part of cState now starts from version 7.0.0: the apps, Monitor, the `cstate` command and the widgets.
+- **Choose your sidebar.** Right-click a page in the sidebar to hide it, or choose **Edit Sidebar…** to hide pages and change the order. **Settings → Appearance** opens the same window. It replaces the **Skills** switch.
+- The first steps ask what you want to see. What you did not pick, such as AI, Prompts or Skills, starts hidden. You can turn anything on or off there.
+- The owner of a workspace can hide places for everyone on the web. Your own choice on this Mac comes first.
+- A hidden page keeps its data, and an alert still opens it. Without Security, its findings also leave Overview, the Inbox and the menu bar.
+- **Fixed: no alert on the iPhone when a site went down.** When cState Cloud cannot send an alert, this Mac sends it through your private iCloud, and says when the problem ends. Update cState on the iPhone too.
+- **Your browser** can look at the monitors and alerts on this Mac: open **Your computers** on cloud.cstate.app. It cannot change anything. For paid workspaces.
+- **Ask before a new device or browser connects** is a new switch in **Settings → Where monitors run**. It is off, so your devices connect by themselves. When it is on, the question shows in the Inbox.
+- **Settings → Remote control** always shows what macOS allows: **See the screen** and **Click and type**. **Set up…** opens a window with the steps in pictures, next to System Settings. The window says when you are done.
+- When you turn on **Screen** or **Control** and macOS still blocks it, the steps open at once.
+- The page of an iPhone in **Devices** has a button to **Remote control**.
+- Fixed: the button for a missing macOS permission showed only for a few minutes after a phone used the screen.
+- **iCloud sync is end-to-end encrypted.** Your devices lock prompts, files, commands, status and messages before they go to iCloud. The key is in your iCloud Keychain, so leave **Passwords** on in your iCloud settings. Update cState on all your devices: older versions cannot read the locked data, and a Mac refuses commands and files without a lock.
+- The menu bar, the floating panel, **Go to** and Shortcuts list your prompts in the order that you chose in **Prompts**: most used, recently changed or name. Favorites still come first in the menu bar and the floating panel. The panel no longer has its own **Most used** order.
+- **Needs you** in the Inbox has one meaning now. The tab, the number in the sidebar and the floating panel all show the same count.
+- Chats that waited before you started cState for the first time are under **Earlier** in **All**. The question of an agent that no longer runs closes itself after a day and moves to **Session ended**. A question of an agent that still runs always stays, however old it is.
+- Each Inbox row has one button and a menu with words: open, mark as read, snooze and mark as done.
+- When the first question arrives and no iPhone is connected, the Inbox shows once how to get questions on your iPhone.
+- **AI → Agents** says if this Mac can sleep while an agent works, and has the switch for it. The switch also says what happens on battery and with the lid closed.
+- **Resolve** no longer appears under the pointer right after **Acknowledge**. When the check still fails, cState asks before it resolves the page.
+- **All clear** shows only when every server and computer has answered. Otherwise cState says which one did not.
+- The first steps fit in a small window and on a small display. When you choose only monitors, they end in **Monitors**.
+- Lines of text use words and commas in place of dots between facts.
+- **Get Solo in the App Store.** Choose a workspace in **Settings → Account** and subscribe with your Apple Account. Solo is for one person, with 3 websites and 10 cloud monitors. Only in the Mac App Store version.
+- The **Billing** button is gone for Enterprise workspaces, which pay by invoice. In the App Store app it shows only when you pay on the web.
+- **Skill links:** people who open your link to a skill can now download all its files, without an account. On Solo this is how you share, because a Solo workspace has no other members.
+- **Add a status page** now asks for what it needs: the page, its host, where its files are, and which monitor watches each service. cState finds the title, the services and often the host from the address. You can also start a new page, with the steps for each host.
+- A workspace has one list of status pages, the same on every device and on the web. Click a part of the picture in the settings of a page to change it.
+- A monitor on any of your computers can now report to any page of the workspace. When a second computer runs the same check, the page still gets one incident.
+- **Six new widgets:** Status, Monitors, On call, Mac, Devices and AI usage. They have the same names and look on iPhone, iPad and Mac.
+- **One Mac widget** with one to four values: battery, heat, power, fan, CPU, memory or agents. Control-click the widget and choose **Edit** to change them.
+- **Monitors** shows what is down first, or only the monitors that you choose. **On call** shows who is on call, until when, and who is next.
+- A widget with old data says so, and never says that all is well. A click opens what the widget shows.
+- **Devices** takes the place of Macs and Batteries. Add it again.
+- Fixed: the Status widget could name a person as on call when no shift was on.
+- Fixed: **Your charger is too weak** came while the charger was strong enough, for example with a full battery. Now this Mac must use about as much as the charger can give, and the battery must lose at least 1% in 10 minutes. The iPhone and your other Macs follow the same rule.
+- Fixed: **Low battery** came for a Mac at 20% or less that was plugged in but did not charge yet.
+- Fixed: **A chat uses far more than usual** came for normal bursts of work. Now a chat must use five times a normal hour within 10 minutes.
+- Fixed: **An agent waits for me** could come for old questions after cState started, two times for one question, or for a chat that you had open after the question.
+- **This Mac is too hot** waits for one minute of heat, and ends after two cool minutes. Before, Monitor could get "too hot" and "cooled down" again and again.
+- **Disk almost full** now counts the space that macOS frees by itself, as Finder does. The limit is 50 GB, or 10% of a disk under 500 GB. You can pick another one in **Devices → Alerts → Disk limit**.
+- **Disk fills fast** is new. It comes when the disk loses 10 GB or more in 10 minutes, does not stop, and gets to your limit within half an hour.
+- **Devices → Alerts → Disk space** sends a notification for both. It is off until you turn it on.
+- The menu calls a monitor **Down** after two failed checks. After one, it says that a check failed and that it waits for the next.
+- Fixed: "is new again" could name a reset in the past as the next one.
+
 ## 2.5.0 (52) — 2026-12-29
 
 - Fixed: **Restart** and **Shut Down** from another device never worked, and said nothing. Allow it one time on this Mac: **Settings → Remote control → Restart and shut down**.
@@ -174,7 +222,7 @@
 - Fixed: a Mac that reaches this Mac through your cState account showed only Online or Last seen. It now shows Awake, its agent sessions and its battery, like a Mac from iCloud.
 - The battery of another Mac says Charging, Plugged in or Full, and when its charger is too weak.
 - A device that a teammate shares shows its system, and its temperature when it is warm.
-- An iPhone on the hotspot of another phone shows Wi-Fi · phone hotspot.
+- An iPhone on the hotspot of another phone shows **Wi-Fi from a phone hotspot**.
 
 ## Unreleased monitors that run on your Mac — 2026-12-24
 

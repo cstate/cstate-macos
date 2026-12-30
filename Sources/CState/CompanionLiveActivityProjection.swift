@@ -33,7 +33,7 @@ enum CompanionLiveActivityProjection {
             primaryMetric: preferences.primaryMetric, metrics: preferences.displayedMetrics,
             cpuPercent: freshLoad ? load?.cpuPercent : nil, memoryPercent: freshLoad ? load?.memoryPercent : nil,
             batteryPercent: mac.batteryPercent, isCharging: mac.isCharging,
-            activeSessionCount: activeSessionCount(mac), agentSummary: harnesses.isEmpty ? nil : String(decoding: harnesses.joined(separator: " · ").utf8.prefix(128), as: UTF8.self),
+            activeSessionCount: activeSessionCount(mac), agentSummary: harnesses.isEmpty ? nil : String(decoding: harnesses.joined(separator: ", ").utf8.prefix(128), as: UTF8.self),
             hasManualSession: session.map { $0.endsAt.map { $0 > now } ?? true } ?? false)
     }
 }

@@ -120,6 +120,7 @@ private struct AIAgents: View {
         let running = Set(viewModel.snapshot.automations.agentNames)
         let adapters = Dictionary(viewModel.snapshot.adapterSnapshots.map { ($0.harnessID, $0) }, uniquingKeysWith: { a, _ in a })
         let live = Dictionary(grouping: viewModel.activeSessions, by: \.harnessID).mapValues(\.count)
+        let awakeNote = AgentAwake(viewModel.snapshot).agent
         var list: [Row] = AgentTracker.supportedAgents.compactMap { agent in
             let adapter = adapters[agent.id]
             let reads = adapter?.availability == .available
@@ -128,13 +129,13 @@ private struct AIAgents: View {
             guard isRunning || installed.contains(agent.id) || reads || needsFolder else { return nil }
             let sessions = live[agent.id] ?? 0
             let note: String? = needsFolder ? "Add its folder to see chats and sessions"
-                : isRunning ? (sessions > 0 ? (sessions == 1 ? "1 live session" : "\(sessions) live sessions") : "Keeps this Mac awake while it works")
+                : isRunning ? (sessions > 0 ? (sessions == 1 ? "1 live session" : "\(sessions) live sessions") : awakeNote)
                 : reads ? "Shows its sessions and chats" : "Shows here when it runs"
             return Row(id: agent.id, name: agent.name, running: isRunning, sessions: sessions, note: note, needsFolder: needsFolder)
         }
         // A running agent that cState knows by name only.
         for name in running where !list.contains(where: { $0.name == name }) {
-            list.append(Row(id: name.lowercased(), name: name, running: true, sessions: 0, note: "Keeps this Mac awake while it works", needsFolder: false))
+            list.append(Row(id: name.lowercased(), name: name, running: true, sessions: 0, note: awakeNote, needsFolder: false))
         }
         return list.sorted { ($0.running ? 0 : 1, $0.needsFolder ? 1 : 0) < ($1.running ? 0 : 1, $1.needsFolder ? 1 : 0) }
     }
@@ -161,6 +162,12 @@ private struct AIAgents: View {
                     if rows.isEmpty { CSMacSkeleton(text: "Looking for agents", rows: 4, tile: 20, height: 50) } else {
                         VStack(spacing: 0) {
                             CSMacRows(data: rows) { row in AIAgentRow(row: row) { viewModel.actions.connectCodex() } }
+                            CSMacGrid {
+                                VStack(spacing: 0) {
+                                    CSMacLine()
+                                    CSMacSwitchRow(title: "Keep this Mac awake while agents work", note: AgentAwake(viewModel.snapshot).note, icon: "laptop", isOn: viewModel.snapshot.automations.keepsAwakeForAgents) { viewModel.perform(viewModel.actions.toggleAgentAwake) }
+                                }
+                            }
                             if sessions > 0 {
                                 CSMacGrid {
                                     VStack(spacing: 0) {
@@ -192,6 +199,43 @@ private struct AIAgents: View {
             }
         }
         .task { installed = await AgentInstallScan.installedIDs() }
+    }
+}
+
+/// What the work of agents does to the sleep of this Mac, in words that follow the real state.
+struct AgentAwake {
+    /// The person wants the Mac awake for its agents.
+    var isOn: Bool
+    /// Something keeps the Mac awake now: an agent, a time that was set, or another choice.
+    var isAwake: Bool
+    var isLaptop: Bool
+    /// The mode for a closed lid is on, and its rules allow it now.
+    var lidCanClose: Bool
+    var lidNeedsPower: Bool
+
+    /// Under the name of an agent that runs.
+    var agent: String {
+        if isOn { return isAwake ? "Keeps this Mac awake while it works" : "This Mac can sleep while it works" }
+        return isAwake ? "This Mac is awake now, but not because of its agents" : "This Mac can sleep while it works"
+    }
+    /// Beside the switch. An idle Mac stays awake on battery too. A closed lid is another matter.
+    var note: String {
+        guard isOn else { return isAwake ? "Something else keeps it awake now. After that, it can sleep in the middle of their work." : "Off, so this Mac can sleep in the middle of their work" }
+        guard isLaptop else { return "It can sleep again when they finish" }
+        if lidCanClose { return lidNeedsPower ? "On battery too. With the lid closed, only while it is plugged in." : "On battery too, and with the lid closed until the battery is low" }
+        return "On battery too. When you close the lid, it sleeps as usual."
+    }
+}
+extension AgentAwake {
+    private static var needsPower: Bool { UserDefaults.standard.object(forKey: CStatePreferenceKey.lidClosedRequiresExternalPower) as? Bool ?? true }
+    init(_ snapshot: OperatorWindowSnapshot) {
+        let machine = snapshot.machine
+        self.init(isOn: snapshot.automations.keepsAwakeForAgents, isAwake: machine.isKeepingAwake, isLaptop: machine.batteryPercent != nil, lidCanClose: machine.awakeModeRaw == KeepAwakeMode.lidClosed.rawValue, lidNeedsPower: Self.needsPower)
+    }
+    /// For the walkthrough, which has no readings of the Mac yet.
+    static func firstRun(isOn: Bool) -> AgentAwake {
+        AgentAwake(isOn: isOn, isAwake: false, isLaptop: IOKitPowerTelemetryProvider().read(at: Date(), watts: false).batteryPercent != nil,
+                   lidCanClose: UserDefaults.standard.string(forKey: "awakeMode") == KeepAwakeMode.lidClosed.rawValue, lidNeedsPower: needsPower)
     }
 }
 
@@ -292,7 +336,7 @@ private struct AISessions: View {
                 Circle().fill(aiTone(state).fill).frame(width: 8, height: 8).csMinWidth(22).accessibilityLabel(state.title)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(thread?.title ?? session.harnessName).csFont(.body, .semibold).lineLimit(1)
-                    Text("\(thread?.projectName ?? session.harnessName) · \(thread?.recentActivity?.title ?? state.title)").csFont(.callout).foregroundStyle(CSColor.secondary).lineLimit(1)
+                    Text("\(thread?.projectName ?? session.harnessName), \(thread?.recentActivity?.title ?? state.title)").csFont(.callout).foregroundStyle(CSColor.secondary).lineLimit(1)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             Text(formatDuration(session.durationSeconds)).csFont(.body).foregroundStyle(CSColor.secondary).monospacedDigit().csWidth(64, alignment: .trailing)
@@ -418,7 +462,7 @@ private struct AIBoard: View {
                 return item
             }
         }
-        CSMacMenuButton(title: filters == 0 ? "Filter" : "Filter · \(filters)", icon: "funnel", isActive: filters > 0, compact: compact) { filterMenu }
+        CSMacMenuButton(title: filters == 0 ? "Filter" : "Filter (\(filters))", icon: "funnel", isActive: filters > 0, compact: compact) { filterMenu }
     }
 
     /// The open columns share the width. None gets narrower than 260 points; then the board scrolls sideways.
@@ -737,7 +781,7 @@ private struct AIAutomation: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(!on ? "Agents do not keep this Mac awake" : works ? "Awake while agents work" : "Ready for the next agent")
                         .csFont(.title2, .bold).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                    Text(!on ? "It can sleep in the middle of their work." : works ? "It can sleep again when they finish." : "The Mac stays awake when an agent starts, and sleeps after it.")
+                    Text(!on ? (machine.isKeepingAwake ? "Something else keeps it awake now." : "It can sleep in the middle of their work.") : works ? "It can sleep again when they finish." : "The Mac stays awake when an agent starts, and can sleep after it.")
                         .csFont(.body).foregroundStyle(CSColor.secondary).fixedSize(horizontal: false, vertical: true)
                 }.modifier(CSMacReveal(id: "\(on)\(works)", rises: false))
                 if works { AIAgentStrip(agents: AgentTracker.supportedAgents.filter { snapshot.agentNames.contains($0.name) }).padding(.top, 12) }
@@ -746,6 +790,9 @@ private struct AIAutomation: View {
                         .toggleStyle(CSMacSwitchStyle(showsLabel: false))
                     Text("Keep awake for agents").csFont(.body, .semibold).accessibilityHidden(true)
                 }.padding(.top, 16)
+                if on, machine.batteryPercent != nil {
+                    Text(AgentAwake(viewModel.snapshot).note).csFont(.callout).foregroundStyle(CSColor.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+                }
             }.frame(minWidth: 230, idealWidth: 230, maxWidth: .infinity, alignment: .leading).padding(.vertical, 16)
             if picture {
                 MacModelScene(look: .init(isLaptop: machine.batteryPercent != nil, isAwake: on && works || machine.isKeepingAwake, lidCanClose: machine.awakeModeRaw == "lidClosed", isScreenOff: machine.displayAsleep),
@@ -835,8 +882,8 @@ struct WelcomeAgentsStep: View {
                 }
                 .background(CSMac.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            CSMacSwitchRow(title: "Keep this Mac awake while agents work", isOn: keepAwake) { keepAwake.toggle() }
-            .padding(.horizontal, 14).csHeight(44)
+            CSMacSwitchRow(title: "Keep this Mac awake while agents work", note: AgentAwake.firstRun(isOn: keepAwake).note, isOn: keepAwake) { keepAwake.toggle() }
+            .padding(.horizontal, 14).padding(.vertical, 4)
             .background(CSMac.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .animation(CSMotion.ease(0.25), value: installed)

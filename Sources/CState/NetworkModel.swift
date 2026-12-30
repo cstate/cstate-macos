@@ -241,13 +241,13 @@ enum NetworkDays {
         path.pathUpdateHandler = { [weak self] now in
             let kind = now.availableInterfaces.first.map { first -> String in
                 switch first.type {
-                case .wifi: now.isExpensive ? "Wi-Fi · phone hotspot" : "Wi-Fi"
+                case .wifi: now.isExpensive ? "Wi-Fi from a phone hotspot" : "Wi-Fi"
                 case .wiredEthernet: "Ethernet"
                 case .cellular: "Mobile network"
                 default: first.name.hasPrefix("utun") || first.name.hasPrefix("ipsec") || first.name.hasPrefix("ppp") ? "VPN" : "Connected"
                 }
             } ?? ""
-            let link = Link(name: kind + (now.isConstrained ? " · Low Data Mode" : ""), isOffline: now.status != .satisfied)
+            let link = Link(name: kind + (now.isConstrained ? " in Low Data Mode" : ""), isOffline: now.status != .satisfied)
             Task { @MainActor in if let self, self.link != link { self.link = link } }
         }
         path.start(queue: .global(qos: .utility))

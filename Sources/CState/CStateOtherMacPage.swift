@@ -247,7 +247,7 @@ struct CStateOtherMacPage: View {
             CSIcon("laptop", size: 22).foregroundStyle(CSMac.icon)
             VStack(alignment: .leading, spacing: 3) {
                 Text(mac.displayName).csFont(.title3, .bold)
-                CSStateText(text: (mac.isStale ? "Last seen " : "Updated ") + CSFormat.ago(mac.lastSeen) + (viaAccount ? " · through your cState account" : " · through iCloud"), tone: mac.isStale ? .grey : .green)
+                CSStateText(text: (mac.isStale ? "Last seen " : "Updated ") + CSFormat.ago(mac.lastSeen) + (viaAccount ? " through your cState account" : " through iCloud"), tone: mac.isStale ? .grey : .green)
                     .csFont(.callout).foregroundStyle(CSColor.secondary)
             }
             Spacer(minLength: 0)
@@ -259,7 +259,7 @@ struct CStateOtherMacPage: View {
         MonitorBotSection(title: "Now") {
             CStateDeviceValue(title: "Heat", icon: "thermometer", value: mac.cooling?.temperatureCelsius.map(Self.degrees) ?? mac.thermalState.capitalized)
             CStateDeviceValue(title: "Power", icon: "lightning", value: [mac.estimatedWatts.map { "\(Int($0.rounded())) W" }, mac.chargingWatts.map { "charging at \(Int($0.rounded())) W" }].compactMap { $0 }.joined(separator: ", ").ifEmpty("—"))
-            if let battery = mac.batteryText { CStateDeviceValue(title: "Battery", icon: mac.batteryIcon, value: battery + (mac.chargerIsTooWeak == true ? " · Charger too weak" : ""), tone: mac.batteryIsLow ? .red : nil) }
+            if let battery = mac.batteryText { CStateDeviceValue(title: "Battery", icon: mac.batteryIcon, value: battery + (mac.chargerIsTooWeak == true ? ", charger too weak" : ""), tone: mac.batteryIsLow ? .red : nil) }
             if let cpu = mac.systemLoad?.cpuPercent, cpu.isFinite { CStateDeviceValue(title: "CPU", icon: "cpu", value: "\(Int(cpu.rounded())) %") }
             if let memory = mac.systemLoad?.memoryPercent { CStateDeviceValue(title: "Memory", icon: "memory", value: "\(Int(memory.rounded())) %") }
             CStateDeviceValue(title: "Display", icon: "monitor", value: mac.displayAsleep ? "Asleep" : "Awake")
@@ -354,7 +354,7 @@ struct CStateOtherMacPage: View {
             CStateDeviceValue(title: "Power source", icon: "plug", value: mac.energySource.title)
             CStateDeviceValue(title: "Network", icon: "wifi-high", value: mac.network?.title ?? "Not reported")
             CStateDeviceValue(title: "Pressure", icon: "gauge", value: mac.thermalState.capitalized)
-            if let start = mac.manualSession?.startedAt, mac.manualSession?.isActive == true { CStateDeviceValue(title: "Awake since", icon: "sun", value: start.formatted(date: .omitted, time: .shortened)) }
+            if let start = mac.manualSession?.startedAt, mac.manualSession?.isActive == true { CStateDeviceValue(title: "Awake since", icon: "clock", value: start.formatted(date: .omitted, time: .shortened)) }
         }
         let sensors = mac.cooling?.sensors ?? []
         ForEach(CompanionTemperatureGroup.allCases, id: \.rawValue) { group in

@@ -329,12 +329,10 @@ struct AgentChatHeader: View {
         HStack(spacing: 5) {
             if let state {
                 Circle().fill(state.color).frame(width: 7, height: 7).accessibilityHidden(true)
-                Text(state.text).foregroundStyle(.primary).fixedSize()
-                dot
+                Text(state.text + ",").foregroundStyle(.primary).fixedSize()
             }
             if hasProject {
-                Text(viewModel.boardProjectName(thread)).lineLimit(1).help((thread.cwd as NSString).abbreviatingWithTildeInPath)
-                dot
+                Text(viewModel.boardProjectName(thread) + ",").lineLimit(1).help((thread.cwd as NSString).abbreviatingWithTildeInPath)
             }
             Text(relativeTime(thread.updatedAt)).monospacedDigit().fixedSize().help(thread.updatedAt.formatted(date: .long, time: .shortened))
         }
@@ -377,7 +375,6 @@ struct AgentChatHeader: View {
         }
         .animation(CSMac.ease(0.2), value: state?.text)
     }
-    private var dot: some View { Text("·").accessibilityHidden(true) }
 
     // MARK: Summary
 

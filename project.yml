@@ -48,12 +48,12 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: C43F5MKJF2
         COMBINE_HIDPI_IMAGES: true
-        CURRENT_PROJECT_VERSION: 52
+        CURRENT_PROJECT_VERSION: 54
         ENABLE_APP_SANDBOX: true
         ENABLE_HARDENED_RUNTIME: true
         GENERATE_INFOPLIST_FILE: false
         INFOPLIST_FILE: AppStore/Info.plist
-        MARKETING_VERSION: 2.5.0
+        MARKETING_VERSION: 7.0.0
         OTHER_LDFLAGS: -lsqlite3
         OTHER_SWIFT_FLAGS: $(inherited) -parse-as-library
         PRODUCT_BUNDLE_IDENTIFIER: com.uncascade.cstate.ios
@@ -82,12 +82,12 @@ targets:
         CODE_SIGN_ENTITLEMENTS: AppStore/Widgets.entitlements
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: C43F5MKJF2
-        CURRENT_PROJECT_VERSION: 52
+        CURRENT_PROJECT_VERSION: 54
         ENABLE_APP_SANDBOX: true
         ENABLE_HARDENED_RUNTIME: true
         GENERATE_INFOPLIST_FILE: false
         INFOPLIST_FILE: AppStore/Widgets-Info.plist
-        MARKETING_VERSION: 2.5.0
+        MARKETING_VERSION: 7.0.0
         PRODUCT_BUNDLE_IDENTIFIER: com.uncascade.cstate.ios.widgets
         PRODUCT_NAME: cState Widgets
         PRODUCT_MODULE_NAME: cStateWidgets
@@ -99,5 +99,7 @@ schemes:
         cState: all
     run:
       config: Debug
+      # Purchases in a run from Xcode are pretend. Debug > StoreKit > Manage Transactions renews, ends and refunds them.
+      storeKitConfiguration: ../cstate-ios/Companion/Solo.storekit
     archive:
       config: Release

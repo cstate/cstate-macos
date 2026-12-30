@@ -97,7 +97,7 @@ struct AgentPreferenceView: View {
                     CSMacSection("Your order", first: true)
                     Text("cState starts the first agent on this list that is on this Mac. Drag to change the order.").csFont(.callout).foregroundStyle(CSColor.secondary).padding(.bottom, 8)
                     CSMacReorderList(all: CStateAgentLauncher.known.map(\.id), on: $preference.order, keepsOne: true) { id in
-                        AgentPreference.name(id) + (preference.installed.map { list in list.contains { $0.id == id } ? "" : "  ·  not on this Mac" } ?? "")
+                        AgentPreference.name(id) + (preference.installed.map { list in list.contains { $0.id == id } ? "" : ", not on this Mac" } ?? "")
                     }
                     CSMacSection("By kind of work")
                     ForEach(Array(AgentArea.allCases.enumerated()), id: \.element) { index, area in
@@ -147,7 +147,7 @@ struct AgentStart: View {
                 // The menu says which agent each kind of work gets.
                 CSMacMenuButton(title: area.title, icon: area.icon) {
                     AgentArea.allCases.map { one in
-                        let item = CSMenuItem(one.title + (preference.agent(for: one).map { "  ·  " + $0.name } ?? "")) { areaID = one.rawValue }
+                        let item = CSMenuItem(one.title + (preference.agent(for: one).map { ": " + $0.name } ?? "")) { areaID = one.rawValue }
                         item.state = one == area ? .on : .off
                         return item
                     }

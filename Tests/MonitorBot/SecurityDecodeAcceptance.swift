@@ -45,7 +45,7 @@ struct SecurityDecodeAcceptance {
         precondition(overview.aiConfigured && overview.providers == 1 && overview.lastWatchAt != nil)
         let scan = overview.running[0]
         precondition(scan.batch && scan.waiting && scan.isActive && scan.state == .waiting && scan.waitingFor?.nextCheck != nil)
-        precondition(scan.progressLine == "Waiting for the AI provider · app")
+        precondition(scan.progressLine == "Waiting for the AI provider for app")
         precondition(overview.scanLine == scan.progressLine)
 
         // Security off: the server says so and sends no lists.
@@ -56,7 +56,7 @@ struct SecurityDecodeAcceptance {
 
         // A live scan with counts, a pull request scan, and a kind and a state nobody has seen.
         let live = decode(#"{"id":"s2","repo_id":"app","repo_name":"api","kind":"full","state":"hunting","mode":"live","done_units":14,"total_units":60,"started_at":"2026-12-15T10:00:00Z"}"#, SecurityScan.self)
-        precondition(!live.batch && !live.waiting && live.isActive && live.progressLine == "Scanning api · 14 of 60" && abs((live.fraction ?? 0) - 14.0 / 60.0) < 0.0001)
+        precondition(!live.batch && !live.waiting && live.isActive && live.progressLine == "Scanning api, 14 of 60" && abs((live.fraction ?? 0) - 14.0 / 60.0) < 0.0001)
         let pr = decode(#"{"id":"s3","repo_id":"app","repo_name":"api","kind":"pr","state":"done","ended_at":"2026-12-15T10:05:00Z","counts":{"opened":2,"fixed":1,"refuted":0}}"#, SecurityScan.self)
         precondition(pr.isPullRequest && pr.kindLabel == "Pull request" && !pr.isActive && pr.opened == 2 && pr.fixed == 1 && pr.state.ended)
         let odd = decode(#"{"id":"s4","kind":"nightly","state":"reticulating","end_reason":"budget"}"#, SecurityScan.self)
@@ -80,7 +80,7 @@ struct SecurityDecodeAcceptance {
         precondition(page.findings.count == 3 && page.nextCursor == "120" && page.counts.open.total == 2)
         let lodash = page.findings[0]
         precondition(lodash.notUsed && lodash.reachability?.chip == "Not used" && lodash.reachability?.basisLabel == "Checked by text search" && lodash.reachability?.headline == "Installed, not used")
-        precondition(lodash.location == "package-lock.json" && lodash.whereLine == "app · package-lock.json" && lodash.component?.fixedVersion == "4.17.21")
+        precondition(lodash.location == "package-lock.json" && lodash.whereLine == "app, package-lock.json" && lodash.component?.fixedVersion == "4.17.21")
         precondition(lodash.fixPR?.url.absoluteString == "https://github.com/acme/app/pull/12" && lodash.fixPR?.number == nil)
         let sql = page.findings[1]
         precondition(sql.severity == .critical && sql.kind == .pattern && sql.location == "src/app.js:5" && sql.reachability?.state == .used && sql.reachability?.basisLabel == "Checked by AI")

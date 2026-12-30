@@ -155,7 +155,7 @@ struct SecurityOverview: Decodable, Equatable {
         let ai: AI? = c.optional("ai"); aiConfigured = ai?.configured ?? false; providers = ai?.providers ?? 0
         tools = c.value("tools", SecurityTools()); lastWatchAt = c.optional("last_watch_at")
     }
-    /// The line the menu bar and the Overview show while a scan runs: "Scanning api · 14 of 60".
+    /// The line the menu bar and the Overview show while a scan runs: "Scanning api, 14 of 60".
     var scanLine: String? { running.first { !$0.waiting }.map(\.progressLine) ?? running.first?.progressLine }
 }
 
@@ -214,12 +214,12 @@ struct SecurityScan: Decodable, Equatable, Identifiable {
     var kindLabel: String {
         switch kind { case "full": "Full scan"; case "incremental": "Changes only"; case "advisory": "Packages only"; case "pr": "Pull request"; default: kind.capitalized }
     }
-    /// "Scanning api · 14 of 60", or the step name when the server gave no counts.
+    /// "Scanning api, 14 of 60", or the step name when the server gave no counts.
     var progressLine: String {
-        if waiting { return "Waiting for the AI provider · \(repoName)" }
+        if waiting { return "Waiting for the AI provider for \(repoName)" }
         let name = label.isEmpty ? step.capitalized : label
-        if totalUnits > 0 { return "Scanning \(repoName) · \(doneUnits) of \(totalUnits)" }
-        return name.isEmpty ? "Scanning \(repoName)" : "\(name) · \(repoName)"
+        if totalUnits > 0 { return "Scanning \(repoName), \(doneUnits) of \(totalUnits)" }
+        return name.isEmpty ? "Scanning \(repoName)" : "\(name) in \(repoName)"
     }
     /// 0...1 when the server gave counts.
     var fraction: Double? { totalUnits > 0 ? min(1, Double(doneUnits) / Double(totalUnits)) : nil }
@@ -406,8 +406,8 @@ struct SecurityFinding: Decodable, Equatable, Identifiable {
         if let component { return "\(component.name) \(component.version)".trimmingCharacters(in: .whitespaces) }
         return ""
     }
-    /// "api · src/app.js:5"
-    var whereLine: String { [assetName ?? repoName, location].filter { !$0.isEmpty }.joined(separator: " · ") }
+    /// "api, src/app.js:5"
+    var whereLine: String { [assetName ?? repoName, location].filter { !$0.isEmpty }.joined(separator: ", ") }
     var first: Date? { SecurityTime.parse(firstSeen) }
     var snoozedDate: Date? { SecurityTime.parse(snoozedUntil) }
     /// True for a finding the scan found in code that the project does not use.

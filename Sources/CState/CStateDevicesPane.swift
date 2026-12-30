@@ -18,7 +18,8 @@ struct CStateDevicesPane: View {
     @State private var showsCode = false
     @AppStorage(CStatePhoneWatch.enabledKey) private var batteryAlerts = false
     @AppStorage(CStateChargerWatch.enabledKey) private var chargerAlerts = false
-    @AppStorage(CSReadingTip.hiddenKey) private var hidesTip = false
+    @AppStorage(CStateDiskWatch.enabledKey) private var diskAlerts = false
+    @AppStorage("csWidgetTipHiddenV1") private var hidesTip = false
     /// The switch that macOS did not allow.
     @State private var refusedAlert: String?
     @State private var isSeen = false
@@ -114,9 +115,13 @@ struct CStateDevicesPane: View {
                 empty
             } }
             if !hidesTip, let phone = devices.needsWidget {
-                CSReadingTip(text: "A cState widget on \(phone.name) reads its battery while cState is closed there.", button: "Send the steps", icon: "paper-plane-tilt", busy: devices.busy.contains(phone.id)) {
-                    Task { if await devices.send(.widget, to: phone, from: MacName.current ?? "your Mac") { withAnimation(CSMotion.settle) { hidesTip = true } } }
-                } close: { withAnimation(CSMotion.settle) { hidesTip = true } }
+                let busy = devices.busy.contains(phone.id)
+                CSTipCard(title: "Get more battery readings", text: "A cState widget on \(phone.name) reads its battery while cState is closed there.", close: { withAnimation(CSMotion.settle) { hidesTip = true } }) {
+                    Button { Task { if await devices.send(.widget, to: phone, from: MacName.current ?? "your Mac") { withAnimation(CSMotion.settle) { hidesTip = true } } } } label: { CSTipLabel(text: "Send the steps", icon: "paper-plane-tilt") }
+                        .buttonStyle(CSPressStyle()).disabled(busy).opacity(busy ? 0.6 : 1)
+                } art: {
+                    Color.clear.frame(width: 118).overlay(alignment: .top) { CSHomeStage(width: 118).padding(.top, 26) }.padding(.trailing, 32)
+                }
                 .frame(maxWidth: 520, alignment: .leading).padding(.top, 14).transition(.opacity)
             }
             if let note = devices.note { Text(note).csFont(.callout).foregroundStyle(CSColor.secondary).padding(.top, 12) }
@@ -137,8 +142,10 @@ struct CStateDevicesPane: View {
         VStack(alignment: .leading, spacing: 0) {
             CSMacSection("Alerts")
             CSMacGrid {
-                if !devices.phones.isEmpty || !devices.otherMacs.isEmpty { CSMacSwitchRow(title: "Low battery", note: "One notification when an iPhone, iPad or other Mac is at 20% or less", icon: "bell", isOn: batteryAlerts) { setAlerts(!batteryAlerts, CStatePhoneWatch.enabledKey) } }
-                if CStateChargerWatch.hasBattery { CSMacSwitchRow(title: "Weak charger", note: "When the battery of this Mac drains for 3 minutes while it is plugged in", icon: "plug", isOn: chargerAlerts) { setAlerts(!chargerAlerts, CStateChargerWatch.enabledKey) } }
+                if !devices.phones.isEmpty || !devices.otherMacs.isEmpty { CSMacSwitchRow(title: "Low battery", note: "When an iPhone, iPad or other Mac is at 20% or less", icon: "bell", isOn: batteryAlerts) { setAlerts(!batteryAlerts, CStatePhoneWatch.enabledKey) } }
+                if CStateChargerWatch.hasBattery { CSMacSwitchRow(title: "Weak charger", note: "When the battery drains on the charger for 10 minutes", icon: "plug", isOn: chargerAlerts) { setAlerts(!chargerAlerts, CStateChargerWatch.enabledKey) } }
+                CSMacSwitchRow(title: "Disk space", note: "When the disk is under your limit or fills fast", icon: "hard-drive", isOn: diskAlerts) { setAlerts(!diskAlerts, CStateDiskWatch.enabledKey) }
+                CSMacItem(title: "Disk limit", note: "Counts space that macOS frees by itself, as Finder does") { CSIcon("sliders-horizontal").foregroundStyle(CSMac.icon) } trail: { CStateDiskLimitButton() }
                 if refusedAlert != nil {
                     CSMacItem(title: "Notifications are off for cState", note: "macOS must allow them first.") {
                         CSIcon("warning-circle").foregroundStyle(CSMac.icon)
@@ -191,7 +198,7 @@ struct CStateDevicesPane: View {
         var parts: [String] = []
         if machine.batteryPercent != nil, machine.isCharging { parts.append("Charging") }
         parts.append(machine.powerSource)
-        return parts.joined(separator: " · ")
+        return parts.joined(separator: ", ")
     }
 
     fileprivate struct OtherMac: Identifiable {
@@ -207,7 +214,7 @@ struct CStateDevicesPane: View {
             if !mac.isStale, mac.activeSessionCount > 0 { parts.append(mac.activeSessionCount == 1 ? "1 agent session" : "\(mac.activeSessionCount) agent sessions") }
             if let battery = mac.batteryText { parts.append(battery) }
             if mac.chargerIsTooWeak == true { parts.append("Charger too weak") }
-            note = parts.joined(separator: " · ")
+            note = parts.joined(separator: ", ")
         }
         private static let iso = ISO8601DateFormatter()
         init(_ mac: CSCloud.LinkedMac) {
@@ -227,6 +234,48 @@ struct CStateDevicesPane: View {
                 tone = .grey
                 note = "No report yet"
             }
+        }
+    }
+}
+
+/// Picks the free space at which cState warns. The notification, the orange dot and Monitor use the same limit.
+struct CStateDiskLimitButton: View {
+    @AppStorage(DiskLimit.key) private var chosen = 0
+    @State private var total: Int64 = 0
+    private static let sizes = [10, 20, 30, 50, 100, 200, 500]
+    private var standard: Int { Int(DiskLimit.standard(total: total) / 1_000_000_000) }
+
+    var body: some View {
+        CSMacMenuButton(title: total == 0 ? "…" : "\(chosen > 0 ? chosen : standard) GB") {
+            let now = chosen > 0 ? chosen : standard
+            let sizes = Set(Self.sizes.filter { Int64($0) * 1_000_000_000 <= total / 2 } + [standard, now]).sorted()
+            let items: [NSMenuItem] = sizes.map { size in
+                let item = CSMenuItem(size == standard ? "\(size) GB (standard)" : "\(size) GB") { set(size) }
+                item.state = size == now ? .on : .off
+                return item
+            }
+            return items + [.separator(), CSMenuItem("Other…") { ask() }]
+        }
+        .disabled(total == 0)
+        .accessibilityLabel("Disk limit")
+        .onAppear { total = CStateStorageSnapshot.read()?.totalBytes ?? 0 }
+    }
+    private func set(_ size: Int) {
+        chosen = size == standard ? 0 : size
+        CStateDiskWatch.shared.limitChanged(total: total)
+        CSMacStats.shared.diskLimitChanged()
+    }
+    private func ask() {
+        let most = Int(total / 1_000_000_000) - 1
+        let field = NSTextField(string: "\(chosen > 0 ? chosen : standard)"), alert = NSAlert()
+        field.frame = NSRect(x: 0, y: 0, width: 120, height: 24); field.setAccessibilityLabel("Free space in GB")
+        alert.messageText = "Warn when less than this is free"
+        alert.informativeText = "A whole number of GB, from 1 to \(most)."
+        alert.accessoryView = field; alert.addButton(withTitle: "Set"); alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        while alert.runModal() == .alertFirstButtonReturn {
+            if let size = Int(field.stringValue.trimmingCharacters(in: .whitespaces)), size >= 1, size <= most { set(size); return }
+            NSSound.beep()
         }
     }
 }
@@ -356,6 +405,10 @@ private struct CStatePhoneDetail: View {
                         .menuStyle(.button).csButton().fixedSize()
                     }
                 }.disabled(busy || !phone.canAlert)
+                #if !APP_STORE
+                Button { CSMacAppSettings.pick("remote"); NSApp.sendAction(Selector(("showPreferences")), to: nil, from: nil) } label: { CSLabel("Remote control…", icon: "cursor-click") }
+                    .csButton().help("What this \(phone.deviceWord) may do on this Mac")
+                #endif
                 // A silent push needs no permission for alerts.
                 TimelineView(.periodic(from: .now, by: 20)) { _ in
                     let wait = devices.refreshWait(phone)

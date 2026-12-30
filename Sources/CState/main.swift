@@ -47,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 #if !APP_STORE
     private let coolingMenu = NSMenu(title: "Cooling")
     private let coolingItem = NSMenuItem(
-        title: "Cooling · System Control",
+        title: "Cooling: System Control",
         action: nil,
         keyEquivalent: ""
     )
@@ -149,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         keyEquivalent: ""
     )
     private let companionStatusItem = NSMenuItem(
-        title: "iCloud Companion · Checking…",
+        title: "iCloud Companion: Checking…",
         action: nil,
         keyEquivalent: ""
     )
@@ -318,7 +318,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         UserDefaults.standard.set(false,forKey:automaticAgentAwakeKey)
         UserDefaults.standard.set(false,forKey:activateOnLaunchKey)
         UserDefaults.standard.set(false,forKey:InsightsRecorder.historyEnabledKey)
-        companionStatusItem.title="iCloud Companion · Unavailable in local preview"
+        companionStatusItem.title="iCloud Companion: Unavailable in local preview"
         #endif
         ApplicationMenu.install(
             target: self, settings: #selector(showPreferences),
@@ -328,6 +328,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         CSMacCommands.shared.show = { [weak self] in self?.showMonitorBot() }
         CSMacCommands.shared.refreshApp = { [weak self] in self?.refresh(nil) }
         CSLocations.shared.follow(monitoringModel)
+        #if APP_STORE
+        CSSolo.shared.start()
+        #endif
         // A change to the prompts, from the window or from the account server, rebuilds the menu bar list.
         NotificationCenter.default.addObserver(forName:CSPromptStore.changed,object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated{self?.setNeedsMenuUpdate(prompts:true)}}
         // Siri and Shortcuts ask for a place; the window must be open to show it.
@@ -445,6 +448,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if self.companionBridgeEnabled { self.companionBridge.publishStatusChange() }
         }, blackout: { [weak self] in try? self?.sleepDisplayForRemote() })
         CStateChargerWatch.shared.start()
+        CStateDiskWatch.shared.start()
         CSMacPageAlerts.shared.start()
         // The store writes the state for the widgets, so it runs also when no window was opened yet.
         _ = CSStore.main(bot: monitoringModel)
@@ -484,6 +488,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // After the message that `openPane` sends, because that one opens the list.
             if let id { DispatchQueue.main.async { CSMacNavigation.main.paths[.monitors] = [.monitor(id)] } }
         case "phone": devices.openedMac = nil; devices.opened = id; openPane(.devices)
+#if !APP_STORE
+        // A phone asks its Mac to show what remote control still needs.
+        case "settings" where url.lastPathComponent == "remote": CSMacAppSettings.pick("remote"); openPane(.settings)
+#endif
         case "live-activity" where id == CompanionMachineFingerprint.deviceID(): openPane(.thisMac)
         case "live-activity": devices.opened = nil; devices.openedMac = id; openPane(.devices)
         default: showMonitorBot()
@@ -814,8 +822,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     #endif
 
+    private var monitorFailures=MonitorFailures()
     private var menuSummary:CStateMenuSummary {
-        CStateMenuSummary(connection:monitoringModel.selected,snapshot:monitoringModel.snapshot,page:monitoringModel.publicPage,checkedAt:monitoringModel.lastRefreshed,error:monitoringModel.refreshError,networkOffline:networkAvailability.status == .offline,thermalWarning:[.serious,.critical].contains(ProcessInfo.processInfo.thermalState),securityAttention:CSMacSecurityBrief.shared.attention,securityLine:CSMacSecurityBrief.shared.scanLine)
+        let down=monitoringModel.selected.map {monitorFailures.down(monitoringModel.snapshot?.monitors ?? [],of:$0.id.uuidString)} ?? []
+        return CStateMenuSummary(connection:monitoringModel.selected,snapshot:monitoringModel.snapshot,page:monitoringModel.publicPage,checkedAt:monitoringModel.lastRefreshed,error:monitoringModel.refreshError,networkOffline:networkAvailability.status == .offline,thermalWarning:[.serious,.critical].contains(ProcessInfo.processInfo.thermalState),down:down,securityAttention:CSMacSecurityBrief.shared.attention,securityLine:CSMacSecurityBrief.shared.scanLine)
     }
     private func menuCommand(_ title:String,_ action:Selector,symbol:String?=nil)->NSMenuItem {
         let item=NSMenuItem(title:title,action:action,keyEquivalent:"");item.target=self
@@ -824,7 +834,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     // MARK: Prompts
 
-    /// Favorites first with Command-1 to Command-9, then the most copied. Option shows Add to or Remove from Favorites.
+    /// Favorites first with Command-1 to Command-9, then the others. Both follow the order of the Prompts screen. Option shows Add to or Remove from Favorites.
     private func buildPromptsMenu() {
         let store=CSPromptStore.shared
         let ranked=store.ranked
@@ -845,8 +855,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let shown=others.prefix(10),rest=others.dropFirst(10)
             if !shown.isEmpty {
                 if !favorites.isEmpty {promptsMenu.addItem(.separator())}
-                // Before the first copy the order is by title, so the header says so only once it is true.
-                let header=shown.contains{store.count($0)>0} ? "Most copied" : favorites.isEmpty ? nil : "Other prompts"
+                // Before the first copy the order by use is by title, so the header names it only once it is true.
+                let named=store.sort == .changed || store.sort == .used && shown.contains{store.count($0)>0}
+                let header=named ? store.sort.title : favorites.isEmpty ? nil : "Other prompts"
                 if let header {promptsMenu.addItem(promptHeader(header))}
                 for prompt in shown {addPrompt(prompt,to:promptsMenu,key:"")}
             }
@@ -860,7 +871,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         // The staff picks of cState Cloud wait in a submenu. A starred pick is with the favorites above.
-        let picks=store.staff.filter{!store.isFavorite($0)}
+        let picks=store.sorted(store.staff.filter{!store.isFavorite($0)},by:store.sort)
         if !picks.isEmpty {
             let staffMenu=NSMenu(title:"Staff Picks")
             for prompt in picks.prefix(60) {addPrompt(prompt,to:staffMenu,key:"")}
@@ -983,8 +994,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         attentionItem.title=summary.title
         attentionItem.image=NSImage(systemSymbolName:summary.hasAttention ? "exclamationmark.circle.fill":summary.isUncertain ? "questionmark.circle":"checkmark.circle",accessibilityDescription:summary.title)
         attentionMenu.addItem(menuNote(summary.connectionTitle))
-        if let date=monitoringModel.lastRefreshed {attentionMenu.addItem(menuNote("Checked "+DateFormatter.localizedString(from:date,dateStyle:.none,timeStyle:.short)+(Date().timeIntervalSince(date)>90 ? " · Out of date":"")))}
-        if monitoringModel.refreshError != nil {attentionMenu.addItem(menuNote("Connection unavailable · Last known status"))}
+        if let date=monitoringModel.lastRefreshed {attentionMenu.addItem(menuNote("Checked "+DateFormatter.localizedString(from:date,dateStyle:.none,timeStyle:.short)+(Date().timeIntervalSince(date)>90 ? ", out of date":"")))}
+        if monitoringModel.refreshError != nil {attentionMenu.addItem(menuNote("Connection unavailable. This is the last known status."))}
         attentionMenu.addItem(.separator())
         for entry in summary.items.prefix(8) {
             if entry.opensSecurity {
@@ -1001,7 +1012,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         postIncidentItem.isHidden = !monitoringModel.permits("write")
         postIncidentItem.isEnabled = !monitoringModel.busy
 
-        networkMenu.addItem(menuNote("This Mac · "+networkAvailability.status.title))
+        networkMenu.addItem(menuNote("This Mac: "+networkAvailability.status.title))
         networkMenu.addItem(menuNote(summary.connectionTitle))
         networkMenu.addItem(.separator())
         if monitoringModel.selected?.mode == .staticPage {
@@ -1016,7 +1027,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         networkMenu.addItem(routeItem("Add Status Page…",.connect,symbol:"plus"))
 
-        personalItem.title="My status · "+summary.personalTitle
+        personalItem.title="My status: "+summary.personalTitle
         personalMenu.addItem(menuNote(summary.personalTitle))
         for shift in summary.currentShifts {personalMenu.addItem(menuNote(shift.title));personalMenu.addItem(menuNote("Until "+CStateMenuSummary.time(shift.end)))}
         personalMenu.addItem(.separator())
@@ -1405,6 +1416,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard UserDefaults.standard.object(forKey: CompanionMacBridge.iCloudKey) as? Bool ?? true else { return }
                 try await CompanionCloudStore().send(noticeID: notice.id, title: notice.title, message: notice.message)
             }
+            MonitorPhoneAlerts.shared.send = { id, notice in
+                // The person turned iCloud off on this Mac. That is a choice, so nothing is left to try again.
+                guard UserDefaults.standard.object(forKey: CompanionMacBridge.iCloudKey) as? Bool ?? true else { return }
+                try await CompanionCloudStore().send(noticeID: id, notice)
+            }
+            MonitorPhoneAlerts.shared.start()
         }
         CSMacPageAlerts.own = { [weak self] response in
             let info = response.notification.request.content.userInfo
@@ -2201,7 +2218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let statusIndicator:StatusBarIndicator = summary.hasAttention ? .attention : summary.isUncertain ? .statusUnknown : summary.onCall ? .onCall : .idle
         let adaptiveSymbol = summary.hasAttention ? "exclamationmark.circle.fill" : summary.isUncertain ? "questionmark.circle" : "waveform.path.ecg"
         let look=StatusButtonLook(isVisible:UserDefaults.standard.bool(forKey:CStatePreferenceKey.showsMenuBarIcon),appearance:appearance,indicator:statusIndicator,symbol:adaptiveSymbol,title:summary.title,
-            toolTip:"cState · "+summary.title+"\n"+summary.connectionTitle+" · "+summary.personalTitle)
+            toolTip:"cState: "+summary.title+"\n"+summary.connectionTitle+", "+summary.personalTitle)
         guard look != statusButtonLook else{return}
         statusButtonLook=look
         if statusItem.isVisible != look.isVisible {statusItem.isVisible=look.isVisible}
@@ -2211,11 +2228,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             statusImage = StatusBarLogo.image(
                 height: appearance.iconScale.logoHeight,
                 dot: appearance.iconKind == .logoColor ? statusIndicator.dotColor?.nsColor : nil,
-                description: "cState · "+summary.title
+                description: "cState: "+summary.title
             )
         case .adaptive, .custom:
             let symbol = appearance.iconKind == .adaptive ? adaptiveSymbol : appearance.customStyle.previewSymbolName
-            statusImage = NSImage(systemSymbolName: symbol, accessibilityDescription: "cState · "+summary.title)?
+            statusImage = NSImage(systemSymbolName: symbol, accessibilityDescription: "cState: "+summary.title)?
                 .withSymbolConfiguration(appearance.iconScale.symbolConfiguration)
             statusImage?.isTemplate = true
         }
@@ -2253,8 +2270,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             accessibilityDescription: toggleItem.title
         )
         awakeModeItem.title = effectiveAwakeMode == selectedAwakeMode
-            ? "Awake Mode · \(selectedAwakeMode.shortTitle)"
-            : "Awake Mode · Lid Closed Paused"
+            ? "Awake Mode: \(selectedAwakeMode.shortTitle)"
+            : "Awake Mode: Lid Closed, Paused"
         awakeModeItem.toolTip = effectiveAwakeMode == selectedAwakeMode
             ? selectedAwakeMode.toolTip
             : (lidClosedSafetyDecision.message ?? selectedAwakeMode.toolTip)
@@ -2267,7 +2284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         powerHelperSetupItem.toolTip = helperMessage
         if selectedAwakeMode == .lidClosed, let helperMessage {
             awakeModeItem.title = lidClosedSleep.setupMessage == nil
-                ? "Awake Mode · Lid Closed Unavailable" : "Awake Mode · Lid Closed Needs Setup"
+                ? "Awake Mode: Lid Closed, Unavailable" : "Awake Mode: Lid Closed, Needs Setup"
             awakeModeItem.toolTip = helperMessage
             toggleItem.toolTip = helperMessage
         }
@@ -2310,8 +2327,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return (
                     "exclamationmark.triangle",
                     "cState is still trying to wake the display",
-                    "Display wake pending · Click for controls",
-                    "Display wake pending · \(selectedAwakeMode.stateTitle)",
+                    "Display wake pending. Click for controls.",
+                    "Display wake pending, \(selectedAwakeMode.stateTitle.lowercased())",
                     .unavailable
                 )
             }
@@ -2322,8 +2339,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return (
                 "moon.zzz.fill",
                 "cState will wake the display when \(agentName) finishes",
-                "Wake queued for \(agentName) · Click for controls",
-                "Wake queued · \(agentName) · \(selectedAwakeMode.stateTitle)",
+                "Wake queued for \(agentName). Click for controls.",
+                "Wake queued for \(agentName), \(selectedAwakeMode.stateTitle.lowercased())",
                 .finishActionQueued
             )
         }
@@ -2333,8 +2350,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return (
                     "cup.and.saucer.fill",
                 "cState keeping this Mac awake manually in \(effectiveAwakeMode.menuTitle) mode",
-                "Awake manually · \(effectiveAwakeMode.stateTitle) · Click for controls",
-                "Awake · Manual · \(effectiveAwakeMode.stateTitle)",
+                "Awake manually, \(effectiveAwakeMode.stateTitle.lowercased()). Click for controls.",
+                "Awake manually, \(effectiveAwakeMode.stateTitle.lowercased())",
                 .manualSession
                 )
             }
@@ -2343,8 +2360,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return (
                 "timer",
                 "cState keeping this Mac awake for \(remainingText) in \(effectiveAwakeMode.menuTitle) mode",
-                "\(remainingText) · \(effectiveAwakeMode.stateTitle) · Click for controls",
-                "Awake · \(remainingText) · \(effectiveAwakeMode.stateTitle)",
+                "Awake, \(remainingText), \(effectiveAwakeMode.stateTitle.lowercased()). Click for controls.",
+                "Awake, \(remainingText), \(effectiveAwakeMode.stateTitle.lowercased())",
                 .timedManualSession
             )
         }
@@ -2354,8 +2371,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return (
                 "timer",
                 "cState will return sleep control to macOS after the agent cooldown",
-                "No agents · Sleep resumes in \(remaining)m · Click for controls",
-                "No agents · Sleep resumes in \(remaining)m",
+                "No agents, sleep resumes in \(remaining)m. Click for controls.",
+                "No agents, sleep resumes in \(remaining)m",
                 .agentCooldown
             )
         }
@@ -2367,8 +2384,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return (
                 "terminal.fill",
                 "cState keeping this Mac awake for \(agentName) in \(effectiveAwakeMode.menuTitle) mode",
-                "Awake for \(agentName) · \(effectiveAwakeMode.stateTitle) · Click for controls",
-                "Awake · \(agentName) · \(effectiveAwakeMode.stateTitle)",
+                "Awake for \(agentName), \(effectiveAwakeMode.stateTitle.lowercased()). Click for controls.",
+                "Awake for \(agentName), \(effectiveAwakeMode.stateTitle.lowercased())",
                 .agentsRunning
             )
         }
@@ -2378,8 +2395,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return (
                 "cup.and.saucer.fill",
                 "cState keeping this Mac awake. \(reason).",
-                "Awake · \(reason) · \(effectiveAwakeMode.stateTitle) · Click for controls",
-                "Awake · \(reason) · \(effectiveAwakeMode.stateTitle)",
+                "Awake, \(reason.prefix(1).lowercased() + reason.dropFirst()), \(effectiveAwakeMode.stateTitle.lowercased()). Click for controls.",
+                "Awake, \(reason.prefix(1).lowercased() + reason.dropFirst()), \(effectiveAwakeMode.stateTitle.lowercased())",
                 .manualSession
             )
         }
@@ -2389,7 +2406,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 "exclamationmark.triangle",
                 "cState could not keep this Mac awake",
                 "An agent is running, but the awake assertion is unavailable",
-                "Agent detected · Awake unavailable",
+                "Agent detected, awake unavailable",
                 .unavailable
             )
         }
@@ -2397,7 +2414,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return (
             "cup.and.saucer",
             "cState inactive",
-            "Sleep follows macOS settings · Click for controls",
+            "Sleep follows macOS settings. Click for controls.",
             "Sleep follows macOS settings",
             .idle
         )
@@ -2419,7 +2436,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func agentTitle(_ agent: DetectedAgent) -> String {
-        "\(agent.definition.name) · " + (agent.processCount == 1 ? "1 session" : "\(agent.processCount) sessions")
+        "\(agent.definition.name), " + (agent.processCount == 1 ? "1 session" : "\(agent.processCount) sessions")
     }
 
     private func updateAgentPresentation() {
@@ -2462,7 +2479,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if detectedAgents.count == 1, let agent = detectedAgents.first {
             agentsHeaderItem.title = agentTitle(agent)
         } else {
-            agentsHeaderItem.title = "\(detectedAgents.count) agents · \(sessionCount) sessions"
+            agentsHeaderItem.title = "\(detectedAgents.count) agents, \(sessionCount) sessions"
         }
         agentsHeaderItem.image = NSImage(
             systemSymbolName: "terminal.fill",
@@ -2587,19 +2604,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let symbol: String
         switch diagnostics.state {
         case .idle, .syncing:
-            title = "iCloud Companion · Checking…"
+            title = "iCloud Companion: Checking…"
             symbol = "icloud"
         case .off:
-            title = "iCloud Companion · Off"
+            title = "iCloud Companion: Off"
             symbol = "icloud.slash"
         case .unavailable:
-            title = "iCloud Companion · Unavailable"
+            title = "iCloud Companion: Unavailable"
             symbol = "icloud.slash"
         case .succeeded:
-            title = "iCloud Companion · Connected"
+            title = "iCloud Companion: Connected"
             symbol = "checkmark.icloud"
         case .failed:
-            title = "iCloud Companion · Needs attention"
+            title = "iCloud Companion: Needs attention"
             symbol = "exclamationmark.icloud"
         }
         let toolTip = diagnostics.lastError
@@ -3595,7 +3612,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let presentation = coolingCoordinator.presentation
         let profile = presentation.selectedProfile
 
-        coolingItem.title = "Cooling · \(presentation.effectiveTitle)"
+        coolingItem.title = "Cooling: \(presentation.effectiveTitle)"
         coolingItem.image = NSImage(
             systemSymbolName: presentation.hasActiveLease
                 ? "fan.fill"
@@ -3659,7 +3676,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         let temperature = snapshot.optionalAggregateTemperatureCelsius.map {
-            " · \(Int($0.rounded()))°"
+            ", \(Int($0.rounded()))°"
         } ?? ""
         return switch snapshot.state {
         case .systemControl:
@@ -3673,7 +3690,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .externalControllerConflict:
             "Set by Another App\(temperature)"
         case .unavailable:
-            "Cooling Failed · Details…"
+            "Cooling Failed, Details…"
         case .restoreFailed:
             "Restoration Needs Attention"
         }

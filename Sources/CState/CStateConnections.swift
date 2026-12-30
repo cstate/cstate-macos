@@ -22,7 +22,7 @@ import SwiftUI
             switch state {
             case "other": return "It has another server with the name cstate"
             case "connected" where agent?.ended == true: return "Its access ended"
-            case "connected": return CSCloudDate.parse(agent?.seenAt).map { "Connected · last used \(CSFormat.ago($0))" } ?? "Connected · not used yet"
+            case "connected": return CSCloudDate.parse(agent?.seenAt).map { "Connected, last used \(CSFormat.ago($0))" } ?? "Connected, not used yet"
             default: return "Not connected"
             }
         }

@@ -56,13 +56,13 @@ cState has:
 - no developer-operated server that you must use; and
 - no bundled third-party SDKs.
 
-When you use the companion, the Mac publishes status (including CPU and memory use, battery, and current agent activity), bounded daily energy and agent-hour summaries, and recent five-minute energy buckets. It reads short-lived, named commands from your private iCloud database. A stable machine identifier distinguishes your Macs and prevents duplicate listings after reinstalling. The developer cannot read your private database.
+When you use the companion, the Mac publishes status (including CPU and memory use, battery, and current agent activity), bounded daily energy and agent-hour summaries, and recent five-minute energy buckets. It reads short-lived, named commands from your private iCloud database. A stable machine identifier distinguishes your Macs and prevents duplicate listings after reinstalling. The apps encrypt all of this end to end before it goes to iCloud. The key is in your iCloud Keychain. Apple and the developer cannot read the content; Apple sees record names, device identifiers, sizes and times.
 
 Live Activities can display your chosen Mac name, usage readings, session timer, and agent counts on the iPhone Lock Screen and Dynamic Island. They contain no prompts or chat content. Configuration is stored locally on the iPhone, and you can stop monitoring from Live Activity in the app.
 
 Sharing agent chats is off by default. If you turn it on in the Inbox on iPhone or in Settings on the Mac, chat titles, project and folder names, chat states, the text of open questions and your answers go to your other devices. They can contain code and private text. They travel through your private iCloud, or through cState Cloud if you sync with a cState account. cState Cloud stores them encrypted and can technically read them. Opening a chat requests bounded message excerpts from your Mac. Full filesystem paths and source identifiers are not included in this projection. You can disable sharing on either device; this stops further content requests and clears the companion’s in-memory content when it receives the updated state. Previously sent command records are deleted after about one day on cState Cloud. In your private iCloud they remain subject to its command retention period.
 
-Files, text, and context you explicitly send between your devices also travel through your private iCloud database. These transfers are separate from the sharing of agent chats. Content you export, copy, or share using the system share sheet goes to the destination you choose.
+Files, text, and context you explicitly send between your devices also travel through your private iCloud database, with the same end-to-end encryption. These transfers are separate from the sharing of agent chats. Content you export, copy, or share using the system share sheet goes to the destination you choose.
 
 When local history saving is disabled, the companion history payload is empty. Local preferences, history, and folder-access bookmarks remain on your Mac until you change them, delete them, reset the app, or remove the app’s data.
 

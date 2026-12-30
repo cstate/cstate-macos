@@ -499,7 +499,7 @@ private struct StorageCode: View {
     private func note(_ repo: StorageRepo) -> String {
         let changed = repo.changed.map { "Changed " + $0.formatted(.relative(presentation: .named)) }
         let chats = repo.chats.count == 0 ? nil : repo.chats.count == 1 ? "1 agent chat" : "\(repo.chats.count) agent chats"
-        return [changed, chats].compactMap { $0 }.joined(separator: " · ")
+        return [changed, chats].compactMap { $0 }.joined(separator: ", ")
     }
 }
 
@@ -524,6 +524,6 @@ private struct StorageLarge: View {
     private func note(_ file: StorageFile) -> String {
         let folder = ((file.node.path as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath
         let date = file.opened.map { "opened " + $0.formatted(.relative(presentation: .named)) } ?? file.node.changedDate.map { "changed " + $0.formatted(.relative(presentation: .named)) }
-        return [date.map { $0.prefix(1).uppercased() + $0.dropFirst() }, folder].compactMap { $0 }.joined(separator: " · ")
+        return date.map { "\($0.prefix(1).uppercased())\($0.dropFirst()), in \(folder)" } ?? "In \(folder)"
     }
 }

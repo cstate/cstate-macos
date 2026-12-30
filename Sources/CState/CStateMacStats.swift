@@ -17,12 +17,22 @@ struct MacReading: Equatable {
     /// Bytes per second to and from the swap file.
     var swapRate: Double?
     var storageFree: Int64?, storageTotal: Int64?, storageName: String?
+    /// What macOS frees by itself when something needs it.
+    var storagePurgeable: Int64 = 0
+    /// The limit that the person picked, in GB. Zero is the standard one.
+    var storageLimit = 0
+    /// The disk fills fast now.
+    var diskFill: DiskFill.State?
     var temperature: Double?
     var fanRPM: Double?, fanMaximum: Double?
     /// Turns per minute of each fan. Empty on a Mac without fans.
     var fanSpeeds: [Double] = []
     var battery: Double?, isCharging = false
     var isPluggedIn = false
+    /// The battery drains on the charger.
+    var chargerIsTooWeak = false
+    /// A plugged-in battery can rest for a while before it charges.
+    var isOnBattery: Bool { !isCharging && (!isPluggedIn || chargerIsTooWeak) }
     /// What this Mac uses now, what the charger gives and what the charger can give.
     var watts: Double?, wattsIn: Double?, charger: Double?, wattsFromBattery = 0.0
     var isHot = false
@@ -30,11 +40,17 @@ struct MacReading: Equatable {
     var down: Double?, up: Double?
 
     var storageFreePercent: Double? { guard let storageFree, let storageTotal, storageTotal > 0 else { return nil }; return Double(storageFree) / Double(storageTotal) * 100 }
+    /// The free part with the space that macOS frees by itself. The alert counts with it, as Finder does.
+    var storageRoomPercent: Double? { guard let storageFree, let storageTotal, storageTotal > 0 else { return nil }; return Double(storageFree + storagePurgeable) / Double(storageTotal) * 100 }
+    /// The free space with what macOS frees by itself. The warnings compare this with the limit.
+    var storageRoom: Int64? { storageFree.map { $0 + storagePurgeable } }
+    var isStorageLow: Bool { guard let storageRoom, let storageTotal else { return false }; return storageRoom < DiskLimit.bytes(total: storageTotal, chosen: storageLimit) }
+    var hasStorageRoom: Bool { guard let storageRoom, let storageTotal else { return false }; return storageRoom > DiskLimit.end(DiskLimit.bytes(total: storageTotal, chosen: storageLimit)) }
 }
 
 /// What can be wrong with this Mac.
 enum MacAlert: String, CaseIterable, Identifiable {
-    case cpu, memory, swap, storage, temperature, battery
+    case cpu, memory, swap, storage, storageFast, temperature, battery
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -42,18 +58,20 @@ enum MacAlert: String, CaseIterable, Identifiable {
         case .memory: "High memory pressure"
         case .swap: "Swap grows fast"
         case .storage: "Disk almost full"
+        case .storageFast: "Disk fills fast"
         case .temperature: "This Mac is too hot"
         case .battery: "Low battery"
         }
     }
     func line(_ reading: MacReading) -> String {
         switch self {
-        case .cpu: reading.cpu.map { "CPU busy for 5 minutes · \(Int($0.rounded()))%" } ?? title
+        case .cpu: reading.cpu.map { "CPU busy for 5 minutes, at \(Int($0.rounded()))%" } ?? title
         case .memory: title
-        case .swap: reading.swapUsed.map { "Swap grows fast · \(MacFormat.memory($0)) used" } ?? title
-        case .storage: reading.storageFree.map { "Disk almost full · \(MacFormat.disk($0)) free" } ?? title
-        case .temperature: reading.temperature.map { "This Mac is too hot · \(Int($0.rounded())) °C" } ?? title
-        case .battery: reading.battery.map { "Low battery · \(Int($0.rounded()))%" } ?? title
+        case .swap: reading.swapUsed.map { "Swap grows fast, \(MacFormat.memory($0)) used" } ?? title
+        case .storage: reading.storageRoom.map { "Disk almost full, \(MacFormat.disk($0)) free" } ?? title
+        case .storageFast: reading.diskFill.map { "Disk fills fast, full in about \(DiskFill.State.time($0.untilFull))" } ?? title
+        case .temperature: reading.temperature.map { "This Mac is too hot, at \(Int($0.rounded())) °C" } ?? title
+        case .battery: reading.battery.map { "Low battery, at \(Int($0.rounded()))%" } ?? title
         }
     }
 }
@@ -100,11 +118,15 @@ struct MacAttention {
             let tight = r.pressure.map { $0 != .normal } ?? false
             step(.swap, bad: tight && growth >= 2 * 1_073_741_824, good: growth < 512 * 1_048_576 || !tight, after: 0, until: 0, r.time)
         }
-        if let free = r.storageFreePercent { step(.storage, bad: free < 10, good: free > 12, after: 0, until: 0, r.time) }
-        step(.temperature, bad: r.isHot, good: !r.isHot, after: 0, until: 0, r.time)
-        if let battery = r.battery { step(.battery, bad: battery <= 20 && !r.isCharging, good: battery > 25 || r.isCharging, after: 0, until: 0, r.time) }
+        if r.storageRoomPercent != nil { step(.storage, bad: r.isStorageLow, good: r.hasStorageRoom, after: 0, until: 0, r.time) }
+        step(.storageFast, bad: r.diskFill != nil, good: r.diskFill == nil, after: 0, until: 0, r.time)
+        // A build can heat the chip for a moment. Without a wait, Monitor gets "too hot" and "cooled down" again and again.
+        step(.temperature, bad: r.isHot, good: !r.isHot, after: 60, until: 120, r.time)
+        if let battery = r.battery { step(.battery, bad: battery <= 20 && r.isOnBattery, good: battery > 25 || !r.isOnBattery, after: 0, until: 0, r.time) }
         active = Set(latches.filter(\.value.on).keys)
     }
+    /// The limit of this alert changed, so it is decided again.
+    mutating func forget(_ alert: MacAlert) { latches[alert] = nil }
     private mutating func step(_ alert: MacAlert, bad: Bool, good: Bool, after: TimeInterval, until: TimeInterval, _ now: Date) {
         var latch = latches[alert] ?? Latch()
         if latch.on ? good : bad {
@@ -217,6 +239,8 @@ struct MacAttention {
         if slow == nil || now.timeIntervalSince(slow!.time) >= 10, let device = provider() { slow = (now, device) }
         let load = sampler.sample(at: now), device = slow?.device, machine = device?.machine
         var r = MacReading(time: now, cpu: load.cpuPercent, memoryUsed: load.memoryUsedBytes, memoryTotal: load.memoryTotalBytes, pressure: Self.pressure(), swapUsed: Self.swap())
+        r.storagePurgeable = device?.storage?.purgeableBytes ?? 0; r.storageLimit = UserDefaults.standard.integer(forKey: DiskLimit.key)
+        if CSMacTracking.shared.isOn(.storage) { r.diskFill = CStateDiskWatch.shared.fill }
         r.storageFree = device?.storage?.availableBytes; r.storageTotal = device?.storage?.totalBytes; r.storageName = device?.storage?.name
         r.temperature = machine?.temperatureCelsius
         r.fanRPM = device?.fans.map(\.actualRPM).max(); r.fanMaximum = device?.fans.compactMap(\.maximumRPM).max()
@@ -225,6 +249,7 @@ struct MacAttention {
         if CSMacTracking.shared.isOn(.network) { network(&r) }
         memory(&r)
         Self.power(&r, power, top)
+        r.chargerIsTooWeak = CStateChargerWatch.shared.isDraining
         // All cores can be asleep at once. The last real reading stands for half a minute.
         if let now = r.temperature { warm = (r.time, now) } else if let warm, r.time.timeIntervalSince(warm.time) < 30 { r.temperature = warm.value }
         history = history.filter { now.timeIntervalSince($0.time) <= 125 && $0.time < now } + [r]
@@ -233,6 +258,8 @@ struct MacAttention {
         tellMonitor(r)
     }
 
+    /// Monitor knows that the disk fills fast, and the disk was never under the limit.
+    private var toldFill = false
     /// The limits are the ones of the dot. What the person marked as seen still goes to Monitor.
     private func tellMonitor(_ r: MacReading) {
         let alerts = MonitorBotDeviceAlerts.shared
@@ -241,11 +268,12 @@ struct MacAttention {
         let report = { (kind: MonitorBotDeviceReport.Kind, isProblem: Bool, title: String, detail: String?) in
             alerts.report(MonitorBotDeviceReport(device: name, deviceID: Self.machineID, kind: kind, isProblem: isProblem, title: title, detail: detail))
         }
-        if CSMacTracking.shared.isOn(.storage), let free = r.storageFree, let percent = r.storageFreePercent {
+        if CSMacTracking.shared.isOn(.storage), let free = r.storageRoom {
             let detail = "\(MacFormat.disk(free)) free" + (r.storageTotal.map { " of \(MacFormat.disk($0))." } ?? ".")
-            if attention.active.contains(.storage) { report(.storage, true, "The disk of \(name) is almost full", detail) }
+            if attention.active.contains(.storage) { toldFill = false; report(.storage, true, "The disk of \(name) is almost full", detail) }
+            else if let fill = r.diskFill { toldFill = true; report(.storage, true, "The disk of \(name) fills fast", detail + " " + fill.text) }
             // After a restart of cState, the space can be between the two limits.
-            else if percent > 12 { report(.storage, false, "\(name) has disk space again", detail) }
+            else if r.hasStorageRoom || toldFill { report(.storage, false, "\(name) has disk space again", detail) }
         }
         let hot = attention.active.contains(.temperature)
         report(.heat, hot, hot ? "\(name) is too hot" : "\(name) cooled down", r.temperature.map { "\(Int($0.rounded())) °C now." })
@@ -254,16 +282,25 @@ struct MacAttention {
     /// Clears the dot until it gets worse: the disk loses another 2%, or the problem ends and starts again.
     func markSeen() {
         seen.formUnion(alerts)
-        if alerts.contains(.storage), let free = reading?.storageFreePercent { seenDisk = free; UserDefaults.standard.set(free, forKey: Self.seenKey) }
+        if alerts.contains(.storage), let free = reading?.storageRoomPercent { seenDisk = free; UserDefaults.standard.set(free, forKey: Self.seenKey) }
         settle()
+    }
+    /// The person picked another limit for the disk. What they had seen was about the old one.
+    func diskLimitChanged() {
+        seen.remove(.storage); seenDisk = nil; UserDefaults.standard.removeObject(forKey: Self.seenKey)
+        attention.forget(.storage)
+        guard var last = history.last else { return }
+        last.storageLimit = UserDefaults.standard.integer(forKey: DiskLimit.key)
+        history[history.count - 1] = last
+        attention.update(last); settle()
     }
     private func settle() {
         guard let reading else { return }
-        seen = seen.filter { attention.active.contains($0) || ($0 == .storage && reading.storageFreePercent == nil) }
-        if let free = reading.storageFreePercent, let old = seenDisk, free <= old - 2 { seen.remove(.storage) }
-        if reading.storageFreePercent != nil, !seen.contains(.storage), seenDisk != nil { seenDisk = nil; UserDefaults.standard.removeObject(forKey: Self.seenKey) }
+        seen = seen.filter { attention.active.contains($0) || ($0 == .storage && reading.storageRoomPercent == nil) }
+        if let free = reading.storageRoomPercent, let old = seenDisk, free <= old - 2 { seen.remove(.storage) }
+        if reading.storageRoomPercent != nil, !seen.contains(.storage), seenDisk != nil { seenDisk = nil; UserDefaults.standard.removeObject(forKey: Self.seenKey) }
         let off = CSPanelStore.shared.layout.alertsOff
-        let new = MacAlert.allCases.filter { attention.active.contains($0) && !seen.contains($0) && !off.contains($0) && ($0 != .storage || CSMacTracking.shared.isOn(.storage)) }
+        let new = MacAlert.allCases.filter { attention.active.contains($0) && !seen.contains($0) && !off.contains($0) && (![.storage, .storageFast].contains($0) || CSMacTracking.shared.isOn(.storage)) }
         if new != alerts { CSMacAlerts.shared.now = new }
         if CSMacAttention.shared.thisMac != !new.isEmpty { CSMacAttention.shared.thisMac = !new.isEmpty }
     }
@@ -272,7 +309,7 @@ struct MacAttention {
     fileprivate func forget(_ reading: CSMacTracking.Reading) {
         switch reading {
         case .network: bytes = nil; history = history.map { var r = $0; r.down = nil; r.up = nil; return r }
-        case .storage: slow = nil; history = history.map { var r = $0; r.storageFree = nil; r.storageTotal = nil; r.storageName = nil; return r }
+        case .storage: slow = nil; history = history.map { var r = $0; r.storageFree = nil; r.storageTotal = nil; r.storageName = nil; r.diskFill = nil; return r }
         }
         settle()
     }

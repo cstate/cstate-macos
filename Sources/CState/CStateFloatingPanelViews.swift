@@ -115,7 +115,7 @@ private struct FloatingPill: View {
     @State private var hover = false
     private var text: String? {
         switch layout.pillShows {
-        case .needsYou: count == 0 ? nil : layout.inboxShow == .unread ? "\(count) unread" : count == 1 ? "1 needs you" : "\(count) need you"
+        case .needsYou: count == 0 ? nil : layout.inboxShow != .needsYou ? "\(count) unread" : count == 1 ? "1 needs you" : "\(count) need you"
         case .cpu: stats.reading?.cpu.map { "CPU \(Int($0.rounded()))%" }
         case .memory: stats.reading?.memoryUsed.map { "Memory \(MacFormat.memory($0))" }
         case .logo: nil
@@ -192,6 +192,8 @@ private struct FloatingPrompts: View {
     let panel: CStateFloatingPanel
     let layout: CSPanelLayout
     @ObservedObject private var prompts = CSPromptStore.shared
+    /// Only to draw again when the order changes on the Prompts screen.
+    @AppStorage(CSPromptSort.key) private var sort = CSPromptSort.used.rawValue
     @State private var query = ""
 
     private var shown: [CSPrompt] {
@@ -200,12 +202,12 @@ private struct FloatingPrompts: View {
         return [fresh] + list.filter { $0.id != fresh.id }
     }
     private var ordered: [CSPrompt] {
-        let ranked = prompts.ranked
+        // The order in each group is the one of the Prompts screen.
+        _ = sort
+        let ranked = prompts.ranked, favorites = ranked.filter(prompts.isFavorite)
         return switch layout.promptOrder {
-        case .favoritesFirst: ranked
-        case .favoritesOnly: ranked.filter(prompts.isFavorite)
-        // The rank keeps the order of prompts with the same count.
-        case .mostUsed: ranked.enumerated().sorted { (prompts.count($0.element), -$0.offset) > (prompts.count($1.element), -$1.offset) }.map(\.element)
+        case .favoritesFirst: favorites + ranked.filter { !prompts.isFavorite($0) }
+        case .favoritesOnly: favorites
         }
     }
 
@@ -318,7 +320,7 @@ private struct FloatingInbox: View {
             CSMacMenuButton(title: store.layout.inboxShow.title, icon: "funnel") { CSPanelCustomize.items(store.layout.inboxShow, \.title) { store.layout.inboxShow = $0 } }
                 .help("Choose what the Inbox tab shows").padding(.bottom, 4)
             if items.isEmpty {
-                if viewModel.snapshot.refreshedAt == nil { CSMacLoading("Reading your chats…") } else { CSMacQuiet(text: "All clear") }
+                if viewModel.snapshot.refreshedAt == nil { CSMacLoading("Reading your chats…") } else if let store = CSStore.shared { CSMacClear("All clear").environmentObject(store) } else { CSMacQuiet(text: "All clear") }
             } else {
                 CSMacPages(items: items, size: 5, name: "items", rowHeight: store.layout.inboxNote ? 44 : 32) { row($0) }
             }
@@ -425,6 +427,7 @@ struct CSPanelCustomize: View {
                 CSMacSwitchRow(title: alert.title, isOn: !store.layout.alertsOff.contains(alert)) {
                     if store.layout.alertsOff.contains(alert) { store.layout.alertsOff.removeAll { $0 == alert } } else { store.layout.alertsOff.append(alert) }
                 }
+                if alert == .storage { CSMacControlRow(title: "Disk limit", note: "Also for the notification in Devices") { CStateDiskLimitButton() } }
             }
 
             CSMacSection("Pill")

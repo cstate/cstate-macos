@@ -9,8 +9,8 @@ struct MenuSummaryAcceptance {
         let status=decode(["scopes":["read"],"dryRun":true,"principal":["id":"test","memberId":"alice"]],MonitorBotStatus.self)
         let oncall=decode(["members":[:],"schedules":[:],"pages":[:],"covers":[:]],MonitorBotOnCall.self)
         var snapshot=MonitorBotSnapshot(status:status,monitors:[],records:[],oncall:oncall,shifts:[])
-        func summary(_ data:MonitorBotSnapshot?=snapshot,checked:Date?=now,error:String?=nil,offline:Bool=false)->CStateMenuSummary {
-            CStateMenuSummary(connection:connection,snapshot:data,page:nil,checkedAt:checked,error:error,networkOffline:offline,thermalWarning:false,now:now)
+        func summary(_ data:MonitorBotSnapshot?=snapshot,checked:Date?=now,error:String?=nil,offline:Bool=false,down:Set<String>=[])->CStateMenuSummary {
+            CStateMenuSummary(connection:connection,snapshot:data,page:nil,checkedAt:checked,error:error,networkOffline:offline,thermalWarning:false,down:down,now:now)
         }
         precondition(summary().title=="Nothing needs attention" && !summary().isUncertain)
         precondition(summary().personalTitle=="Off call")
@@ -26,8 +26,9 @@ struct MenuSummaryAcceptance {
         snapshot.records[0].kind="incident";snapshot.records[0].state="completed";precondition(!summary().hasAttention)
         snapshot.monitors=[decode(["id":"api","name":"API","type":"http","paused":false,"unknown":true,"last":["at":1,"ok":false]],MonitorBotMonitor.self)]
         precondition(summary().isUncertain && !summary().hasAttention)
-        snapshot.monitors[0].unknown=false;precondition(summary().hasAttention)
-        snapshot.monitors[0].paused=true;precondition(!summary().hasAttention)
+        snapshot.monitors[0].unknown=false;precondition(!summary().hasAttention && summary().isUncertain && summary().title=="1 check failed, waiting for the next")
+        precondition(summary(down:["api"]).items.first?.title=="API is down")
+        snapshot.monitors[0].paused=true;precondition(!summary(down:["api"]).hasAttention && !summary().isUncertain)
         snapshot.shifts=[decode(["id":"current","title":"Primary: Alice","memberId":"alice","start":"2026-10-31T13:00:00+02:00","end":"2026-10-31T13:00:00Z"],MonitorBotShift.self)]
         precondition(summary().onCall)
         snapshot.shifts[0].end="2026-10-31T12:00:00Z";precondition(!summary().onCall)

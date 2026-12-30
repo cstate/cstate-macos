@@ -105,4 +105,4 @@ const u64 = (values) => { const b = Buffer.alloc(values.length * 8); values.forE
 const head = Buffer.concat([Buffer.from('CSAO'), u32([1, +month.replace('-', ''), list.length, rows4.length, rows6.length, bytes.length, 0])]);
 const file = Buffer.concat([head, u64(rows6.map((r) => r[0])), u32(rows4.map((r) => r[0])), u32(rows4.map((r) => r[1])), u32(rows6.map((r) => r[1])), u32(offsets), bytes]);
 writeFileSync(out, file);
-console.log(`${out}\n${month} · ${list.length - 1} owners · ${rows4.length} IPv4 rows · ${rows6.length} IPv6 rows · ${(file.length / 1e6).toFixed(1)} MB`);
+console.log(`${out}\n${month}, ${list.length - 1} owners, ${rows4.length} IPv4 rows, ${rows6.length} IPv6 rows, ${(file.length / 1e6).toFixed(1)} MB`);

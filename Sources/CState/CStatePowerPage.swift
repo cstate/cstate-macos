@@ -156,7 +156,7 @@ struct CStatePowerPage: View {
             guard let b = r.battery else { return [] }
             let flow = b.amps * b.volts, health = b.new.flatMap { new in (b.rated ?? b.full).map { min($0 / new, 1) } }
             return [Fact(title: "Volts", value: Self.number(b.volts, "V")), Fact(title: flow > 0.3 ? "Charges with" : flow < -0.3 ? "Gives" : "Now", value: abs(flow) > 0.3 ? Self.number(abs(flow), "W") : "Rests"),
-                    Fact(title: "Holds", value: b.fullWattHours.map { "\(Int($0.rounded())) Wh" }), Fact(title: "Health", value: health.map { "\(Int($0 * 100))%" + (b.cycles.map { " · \($0) cycles" } ?? "") })]
+                    Fact(title: "Holds", value: b.fullWattHours.map { "\(Int($0.rounded())) Wh" }), Fact(title: "Health", value: health.map { "\(Int($0 * 100))%" + (b.cycles.map { " after \($0) cycles" } ?? "") })]
         case .chip:
             return [Fact(title: "Uses", value: r.chip.map { Self.number($0, "W") }), Fact(title: "Core volts", value: r.core.map { Self.number($0.volts, "V") }), Fact(title: "Core amps", value: r.core.map { Self.number($0.amps, "A") }),
                     Fact(title: "Busy", value: CSMacStats.shared.reading?.cpu.map { "\(Int($0.rounded()))%" } ?? "—")]
@@ -278,7 +278,7 @@ struct CStatePowerPage: View {
             CSMacPowerFlow(speed: (8 + min(amps, 12) * 9).rounded()).frame(height: 18).padding(.horizontal, 8)
                 .background { Capsule().fill(CSMac.fill).overlay { Capsule().fill(CSColor.action).opacity(min(heat / 5, 1)) } }
                 .animation(reduceMotion ? nil : CSMac.ease(0.4), value: cableVolts)
-            Text("\(Self.number(amps, "A")) · about \(Self.number(heat, "W")) of heat").monospacedDigit().csFont(.body, .semibold).lineLimit(1).csWidth(186, alignment: .trailing)
+            Text("\(Self.number(amps, "A")), about \(Self.number(heat, "W")) of heat").monospacedDigit().csFont(.body, .semibold).lineLimit(1).csWidth(186, alignment: .trailing)
                 .contentTransition(.numericText()).animation(reduceMotion ? nil : CSMac.ease(0.25), value: cableVolts)
         }
         .padding(.top, 14).help("For a cable of \(0.1.formatted()) ohm. Half the amps make a quarter of the heat.")

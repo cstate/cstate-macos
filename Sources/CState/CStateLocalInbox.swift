@@ -17,8 +17,9 @@ struct CStateLocalInbox: View {
         let shown = model.shownInbox
         let groups = Self.groups(shown)
         VStack(alignment: .leading, spacing: 0) {
+            CStateInboxPhoneOffer(asks: model.inboxItems.contains { $0.needsYou && $0.kind == .question }).padding(.top, hasMore ? 14 : 0)
             ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
-                CSMacSection("\(group.id) · \(group.items.count)", first: index == 0 && !hasMore)
+                CSMacSection(group.id, first: index == 0 && !hasMore, corner: "\(group.items.count)")
                 CSMacRows(data: group.items) { row($0) }
             }
             if shown.isEmpty && !hasMore { empty }
@@ -33,10 +34,11 @@ struct CStateLocalInbox: View {
         } message: { item in Text(item.filename) }
     }
 
-    /// Active items by kind, then what the person put away.
+    /// What is current by kind, then what waits no longer, then what the person put away.
     private static func groups(_ items: [InboxItem]) -> [Group] {
-        InboxKind.allCases.map { kind in Group(id: kind.title, items: items.filter { $0.isActive && $0.kind == kind }) }.filter { !$0.items.isEmpty }
-            + [Group(id: "Snoozed", items: items.filter { !$0.isDone && $0.snoozedUntil != nil }), Group(id: "Done", items: items.filter(\.isDone))].filter { !$0.items.isEmpty }
+        InboxKind.allCases.map { kind in Group(id: kind.title, items: items.filter { $0.isCurrent && $0.kind == kind }) }.filter { !$0.items.isEmpty }
+            + [Group(id: "Earlier", items: items.filter { $0.isActive && $0.standing == .earlier }), Group(id: "Session ended", items: items.filter { $0.isActive && $0.standing == .ended }),
+               Group(id: "Snoozed", items: items.filter { !$0.isDone && $0.snoozedUntil != nil }), Group(id: "Done", items: items.filter(\.isDone))].filter { !$0.items.isEmpty }
     }
 
     @ViewBuilder private var empty: some View {
@@ -51,8 +53,8 @@ struct CStateLocalInbox: View {
             }
         } else {
             switch bar.view {
-            case .needsYou: CSMacQuiet(text: "All clear")
-            case .unread: CSMacQuiet(text: "All read")
+            case .needsYou: CSMacClear("All clear")
+            case .unread: CSMacClear("All read")
             case .all: CSMacEmpty("tray", "Inbox is empty", "Questions from your agents and files sent from your iPhone appear here.")
             }
         }
@@ -61,14 +63,14 @@ struct CStateLocalInbox: View {
     @ViewBuilder private func row(_ item: InboxItem) -> some View {
         switch item.content {
         case .chat(let thread):
-            InboxRow(item: item, title: thread.title, note: [item.project, item.note].compactMap { $0 }.joined(separator: " · "), model: model) {
+            InboxRow(item: item, title: thread.title, note: [item.project, item.note].compactMap { $0 }.joined(separator: ": "), model: model) {
                 CSAgentMark(id: thread.source.agentID)
             } open: {
                 model.setRead(item); viewModel.selectedCodexThread = thread
             } action: {
                 if item.kind == .question { Button { model.setRead(item); viewModel.selectedCodexThread = thread } label: { Text("Answer") }.csButton().help("Read the chat and answer it here") }
-                Button { model.setRead(item); viewModel.openInApp(thread) } label: { CSIcon("arrow-square-out", size: 16) }.buttonStyle(CSMacIconButtonStyle())
-                    .help("Open in \(thread.source.appName)").accessibilityLabel("Open \(thread.title) in \(thread.source.appName)")
+            } more: {
+                [CSMenuItem("Open in \(thread.source.appName)") { model.setRead(item); viewModel.openInApp(thread) }]
             }
         case .file(let file):
             InboxRow(item: item, title: file.filename, note: item.note, model: model, remove: { removing = $0 }) {
@@ -77,15 +79,17 @@ struct CStateLocalInbox: View {
                 model.setRead(item); model.reveal(file)
             } action: {
                 Button { model.setRead(item); model.place(file) } label: { Text("Copy to…") }.csButton()
-                Button { removing = file } label: { CSIcon("trash", size: 15) }
-                    .buttonStyle(CSMacIconButtonStyle()).foregroundStyle(CSTone.red.text).help("Remove \(file.filename)").accessibilityLabel("Remove \(file.filename)")
+            } more: {
+                [CSMenuItem("Show in Finder") { model.setRead(item); model.reveal(file) }]
             }
         case .notice(let notice):
             InboxRow(item: item, title: notice.title, note: item.note, model: model) {
                 CSIcon(notice.kind.icon, size: 20)
             } open: {
                 model.setRead(item); model.open(notice)
-            } action: { EmptyView() }
+            } action: { EmptyView() } more: {
+                [CSMenuItem("Open") { model.setRead(item); model.open(notice) }]
+            }
         }
     }
 }
@@ -128,7 +132,7 @@ struct InboxMenu: View {
         if case .file(let file) = item.content, let remove { Divider(); Button("Remove…", role: .destructive) { remove(file) } }
     }
 
-    /// The times that the clock button and the menus offer.
+    /// The times that the menus offer.
     static func snoozes(now: Date = Date()) -> [(title: String, until: Date)] {
         let calendar = Calendar.current
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: now).flatMap { calendar.date(bySettingHour: 9, minute: 0, second: 0, of: $0) }
@@ -137,7 +141,7 @@ struct InboxMenu: View {
     }
 }
 
-/// One row: a dot while it is unread, what it is about, its age, then its actions.
+/// One row: a dot while it is unread, what it is about, its age, its main action, and a menu with the others.
 private struct InboxRow<Lead: View, Action: View>: View {
     let item: InboxItem
     let title: String
@@ -147,16 +151,17 @@ private struct InboxRow<Lead: View, Action: View>: View {
     @ViewBuilder var lead: Lead
     let open: () -> Void
     @ViewBuilder var action: Action
-    @StateObject private var anchor = CSAnchor()
+    /// The first items of the menu.
+    let more: () -> [NSMenuItem]
 
     var body: some View {
         HStack(spacing: 8) {
             Button(action: open) {
                 HStack(spacing: 12) {
                     lead.foregroundStyle(CSMac.icon).csMinWidth(22)
-                        .overlay(alignment: .topTrailing) { if item.isUnread && item.isActive { CSMacUnreadDot() } }
+                        .overlay(alignment: .topTrailing) { if isUnread { CSMacUnreadDot() } }
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(title).csFont(.body, item.isUnread && item.isActive ? .semibold : .regular).lineLimit(1)
+                        Text(title).csFont(.body, isUnread ? .semibold : .regular).lineLimit(1)
                         Text(note).csFont(.callout).foregroundStyle(CSColor.secondary).lineLimit(2).multilineTextAlignment(.leading)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     Text(age).csFont(.callout).foregroundStyle(CSColor.secondary).monospacedDigit().lineLimit(1).fixedSize()
@@ -164,11 +169,10 @@ private struct InboxRow<Lead: View, Action: View>: View {
                 .padding(.vertical, 7).csHeight(50).contentShape(Rectangle())
             }
             .buttonStyle(CSMacRowStyle()).help(note)
-            .accessibilityLabel("\(item.isUnread && item.isActive ? "Unread. " : "")\(title). \(note)").accessibilityValue(age)
+            .accessibilityLabel("\(isUnread ? "Unread. " : "")\(title). \(note)").accessibilityValue(age)
             if item.isActive {
                 action
-                Button(action: snoozeMenu) { CSIcon("clock", size: 16) }.buttonStyle(CSMacIconButtonStyle()).background(CSAnchorView(anchor: anchor)).help("Snooze").accessibilityLabel("Snooze \(title)")
-                Button { model.setDone(item) } label: { CSIcon("check", size: 16) }.buttonStyle(CSMacIconButtonStyle()).help("Mark as done").accessibilityLabel("Mark \(title) as done")
+                CSMacMoreButton(label: "More actions for \(title)", items: menu)
             } else {
                 Button { if item.isDone { model.setDone(item, false) } else { model.snooze(item, until: nil) } } label: { Text("Move back") }.csButton()
             }
@@ -177,22 +181,48 @@ private struct InboxRow<Lead: View, Action: View>: View {
         .contextMenu { InboxMenu(item: item, model: model, viewModel: model.operatorModel, remove: remove) { _ in open() } }
     }
 
+    private var isUnread: Bool { item.isUnread && item.isCurrent }
     private var age: String {
         if !item.isDone, let until = item.snoozedUntil { return "Until \(until.formatted(.dateTime.weekday(.abbreviated).hour().minute()))" }
         return relativeTime(item.date)
     }
 
-    private func snoozeMenu() {
-        guard let view = anchor.view else { return }
-        let menu = NSMenu(), now = Date(), calendar = Calendar.current
-        let nine = DateComponents(hour: 9, minute: 0)
-        let tomorrow = calendar.nextDate(after: calendar.startOfDay(for: now).addingTimeInterval(86_399), matching: nine, matchingPolicy: .nextTime)
-        let monday = calendar.nextDate(after: now, matching: DateComponents(hour: 9, minute: 0, weekday: 2), matchingPolicy: .nextTime)
-        menu.addItem(CSMenuItem("For 1 hour") { model.snooze(item, until: now.addingTimeInterval(3_600)) })
-        if let tomorrow { menu.addItem(CSMenuItem("Until tomorrow, 9:00") { model.snooze(item, until: tomorrow) }) }
-        if let monday { menu.addItem(CSMenuItem("Until Monday, 9:00") { model.snooze(item, until: monday) }) }
-        menu.csFit()
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.height + 4 : -4), in: view)
+    /// The same words as in the right-click menu.
+    private func menu() -> [NSMenuItem] {
+        let snooze = NSMenuItem(title: "Snooze", action: nil, keyEquivalent: ""), times = NSMenu()
+        for one in InboxMenu.snoozes() { times.addItem(CSMenuItem(one.title) { model.snooze(item, until: one.until) }) }
+        snooze.submenu = times
+        var items = more() + [.separator(), CSMenuItem(item.isUnread ? "Mark as Read" : "Mark as Unread") { model.setRead(item, item.isUnread) }, snooze, CSMenuItem("Mark as Done") { model.setDone(item) }]
+        if case .file(let file) = item.content, let remove { items += [.separator(), CSMenuItem("Remove…") { remove(file) }] }
+        return items
+    }
+}
+
+/// One line, once: the iPhone app can take these questions too. It leads to the iPhones and iPads in Devices.
+private struct CStateInboxPhoneOffer: View {
+    /// An agent waits for the person now.
+    let asks: Bool
+    @ObservedObject private var devices = CSDevicesModel.shared
+    @AppStorage("csInboxPhoneOfferClosedV1") private var closed = false
+    var body: some View {
+        ZStack {
+            // Without an answer about the phones, the line says nothing.
+            if asks, !closed, devices.loaded, devices.error == nil, devices.phones.isEmpty {
+                HStack(spacing: 12) {
+                    CSIcon("device-mobile", size: 20).foregroundStyle(CSMac.icon).csMinWidth(22)
+                    Text("Get these questions on your iPhone").csFont(.body, .semibold).frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Set up iPhone") {
+                        closed = true
+                        NotificationCenter.default.post(name: CSMacCommands.go, object: CSMacPane.devices.rawValue)
+                    }.csButton()
+                    Button { withAnimation(CSMac.ease(0.22)) { closed = true } } label: { CSIcon("x", size: 14) }.buttonStyle(CSMacIconButtonStyle())
+                        .help("Close and do not show again").accessibilityLabel("Close and do not show again")
+                }
+                .padding(.horizontal, 12).padding(.vertical, 10).background(CSMac.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous)).padding(.bottom, 14)
+                .accessibilityElement(children: .contain).transition(.opacity)
+            }
+        }
+        .task(id: asks) { if asks, !closed, !devices.loaded { await devices.refresh() } }
     }
 }
 

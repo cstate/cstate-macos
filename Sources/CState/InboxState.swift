@@ -16,11 +16,19 @@ enum InboxKind: Int, CaseIterable {
         case .notice: "Good to know"
         }
     }
-    /// A finished chat and a note can wait. The others need the person, so they count in the badge.
+    /// A finished chat and a note can wait. The others need the person.
     var needsYou: Bool { self != .review && self != .notice }
 }
 
 struct InboxItem: Identifiable, Equatable {
+    /// Whether somebody still waits for the person. Only `now` counts.
+    enum Standing {
+        case now
+        /// It happened before cState started here for the first time.
+        case earlier
+        /// The agent that asked no longer runs, so its question closed itself.
+        case ended
+    }
     enum Content: Equatable { case chat(CodexThreadMirror), file(RemoteContextInboxItem), notice(AgentNotice) }
     let id: String
     let kind: InboxKind
@@ -34,8 +42,13 @@ struct InboxItem: Identifiable, Equatable {
     var isUnread: Bool
     var isDone: Bool
     var snoozedUntil: Date?
+    var standing = Standing.now
 
+    /// Not put away by the person.
     var isActive: Bool { !isDone && snoozedUntil == nil }
+    var isCurrent: Bool { isActive && standing == .now }
+    /// The one meaning of "needs you". The sidebar, the Inbox, the floating panel and the messages all count this.
+    var needsYou: Bool { isCurrent && kind.needsYou }
 }
 
 /// What the person did with one item. It holds times only: no title and no text of a chat is saved.
@@ -82,14 +95,18 @@ struct InboxMarks: Equatable {
 enum InboxRules {
     /// A chat that stopped longer ago than this is history. An open question stays until it is answered or marked as done.
     static let recent: TimeInterval = 3 * 86_400
+    /// The question of an agent that no longer runs closes itself after this time. Until then the agent can be back, for example after a restart of the Mac.
+    static let closes: TimeInterval = 86_400
 
-    static func items(threads: [CodexThreadMirror], files: [RemoteContextInboxItem], notices: [AgentNotice] = [], marks: InboxMarks, project: (CodexThreadMirror) -> String, now: Date) -> [InboxItem] {
+    static func items(threads: [CodexThreadMirror], files: [RemoteContextInboxItem], notices: [AgentNotice] = [], marks: InboxMarks, project: (CodexThreadMirror) -> String, firstStart: Date = .distantPast, now: Date) -> [InboxItem] {
         let chats = threads.compactMap { thread -> InboxItem? in
             guard !thread.isArchived, !marks.hidden.contains(thread.source.rawValue), let kind = kind(of: thread, now: now) else { return nil }
             let version = thread.completedAt ?? thread.updatedAt
             // Claude saves when a chat was last on screen. Codex saves no such time.
             let seen = thread.seenAt.map { $0 >= version } ?? false
-            return item(thread.source.rawValue + ":" + thread.id, kind, .chat(thread), project: project(thread), date: version, note: note(of: thread, kind: kind), seen: seen, marks: marks, now: now)
+            var item = item(thread.source.rawValue + ":" + thread.id, kind, .chat(thread), project: project(thread), date: version, note: note(of: thread, kind: kind), seen: seen, marks: marks, now: now)
+            item.standing = standing(of: thread, kind: kind, firstStart: firstStart, now: now)
+            return item
         }
         let received = files.map { file in
             item("file:" + file.id.uuidString, .file, .file(file), project: nil, date: file.receivedAt, note: ByteCountFormatter.string(fromByteCount: file.byteCount, countStyle: .file), seen: false, marks: marks, now: now)
@@ -101,7 +118,7 @@ enum InboxRules {
     }
 
     static func kind(of thread: CodexThreadMirror, now: Date) -> InboxKind? {
-        if thread.question != nil { return .question }
+        if thread.question != nil || holdsQuestion(thread, now: now) { return .question }
         guard now.timeIntervalSince(thread.updatedAt) < recent else { return nil }
         switch thread.remoteWorkState(now: now) {
         case .failed, .rateLimited: return .failed
@@ -110,6 +127,20 @@ enum InboxRules {
         case .reviewReady: return .review
         case .active, .stalled, .stopped, .finished, .unknown: return nil
         }
+    }
+
+    /// An agent that runs and waits for the person. Its question has no age limit.
+    private static func holdsQuestion(_ thread: CodexThreadMirror, now: Date) -> Bool {
+        guard thread.isLive == true else { return false }
+        if thread.question != nil { return true }
+        return thread.latestTurnErrorCode == nil && [.waiting, .blocked].contains(thread.remoteWorkState(now: now))
+    }
+
+    static func standing(of thread: CodexThreadMirror, kind: InboxKind, firstStart: Date, now: Date) -> InboxItem.Standing {
+        if holdsQuestion(thread, now: now) { return .now }
+        let date = thread.completedAt ?? thread.updatedAt
+        if date < firstStart { return .earlier }
+        return kind == .question && thread.isLive == false && now.timeIntervalSince(date) > closes ? .ended : .now
     }
 
     static func note(of thread: CodexThreadMirror, kind: InboxKind) -> String { plain(rawNote(of: thread, kind: kind)) }
@@ -142,13 +173,13 @@ enum InboxRules {
                          isUnread: woke || !(mark?.read ?? seen), isDone: mark?.done ?? false, snoozedUntil: woke ? nil : until)
     }
 
-    /// The items of one view. A done or snoozed item shows in All only.
+    /// The items of one view. What the person put away, what is earlier and what closed itself show in All only.
     static func shown(_ items: [InboxItem], view: CSInboxView, project: String?) -> [InboxItem] {
         items.filter { item in
             guard project == nil || item.project == project else { return false }
             switch view {
-            case .needsYou: return item.isActive && item.kind.needsYou
-            case .unread: return item.isActive && item.isUnread
+            case .needsYou: return item.needsYou
+            case .unread: return item.isCurrent && item.isUnread
             case .all: return true
             }
         }
@@ -156,14 +187,27 @@ enum InboxRules {
     /// The items of the floating panel. Its tab and its pill count these rows.
     static func panel(_ items: [InboxItem], _ show: CSPanelLayout.InboxShow) -> [InboxItem] {
         items.filter { item in
-            guard item.isActive else { return false }
+            guard item.isCurrent else { return false }
             switch show {
-            case .unreadNeedsYou: return item.isUnread && item.kind.needsYou
-            case .needsYou: return item.kind.needsYou
+            case .unreadNeedsYou: return item.isUnread && item.needsYou
+            case .needsYou: return item.needsYou
             case .unread: return item.isUnread
             }
         }
     }
-    /// The number in the sidebar: unread items that need the person.
-    static func badge(_ items: [InboxItem]) -> Int { items.filter { $0.isActive && $0.isUnread && $0.kind.needsYou }.count }
+}
+
+/// When cState started on this Mac for the first time. Chats that ended before it are "Earlier" in the Inbox.
+enum InboxFirstStart {
+    private static let key = "csInboxFirstStartV1"
+    static let date = read(defaults: .standard, folder: HistoryStore.defaultDatabaseURL.deletingLastPathComponent(), now: Date())
+
+    /// A person who already used cState has its data folder, and the folder knows the day.
+    static func read(defaults: UserDefaults, folder: URL, now: Date) -> Date {
+        if let saved = defaults.object(forKey: key) as? Date { return saved }
+        let made = (try? FileManager.default.attributesOfItem(atPath: folder.path))?[.creationDate] as? Date
+        let first = min(made ?? now, now)
+        defaults.set(first, forKey: key)
+        return first
+    }
 }

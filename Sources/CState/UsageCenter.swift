@@ -56,7 +56,7 @@ struct UsageSnapshot: Equatable {
     private var tried: [String: Date] = [:]
     private var round = AgentRound()
     private var working: Set<String> = []
-    private var threads: [CodexThreadMirror] = [], questions: Set<String>?, waiting = 0
+    private var threads: [CodexThreadMirror] = [], questions: Set<String>?, asked: [String: Asked] = [:], waiting = 0
     private var codexFolder: () -> URL? = { nil }
     private var marks: [String: Date] = (UserDefaults.standard.dictionary(forKey: UsageCenter.marksKey) as? [String: Date]) ?? [:]
     /// The page is on screen.
@@ -130,19 +130,34 @@ struct UsageSnapshot: Equatable {
         if on { AgentNotices.shared.set(.finished, true) }
     }
 
+    private struct Asked { let text: String?, completedAt: Date? }
+    /// Only a question that the person can not know yet is news.
+    private func isNews(_ thread: CodexThreadMirror) -> Bool {
+        let date = thread.completedAt ?? thread.updatedAt
+        // What waited before cState started is no news. The chats of one agent can come later than the others.
+        guard date >= startedAt else { return false }
+        // The person had the chat open after the question.
+        if let seen = thread.seenAt, seen >= date { return false }
+        guard let before = asked[thread.id], before.text == thread.question?.summary ?? thread.needsAction else { return true }
+        // The same question gets another time when its agent closes. A later turn asks again.
+        guard let old = before.completedAt, let new = thread.completedAt else { return false }
+        return new > old
+    }
+
     /// The chats of the board, after each refresh.
     func chatsChanged(_ list: [CodexThreadMirror]) {
         let now = Date()
-        let open = list.filter { !$0.isArchived && InboxRules.kind(of: $0, now: now) == .question }
-        waiting = open.count
+        let first = InboxFirstStart.date
+        let open = list.filter { !$0.isArchived && InboxRules.kind(of: $0, now: now) == .question && InboxRules.standing(of: $0, kind: .question, firstStart: first, now: now) == .now }
+        waiting = InboxRules.items(threads: open.filter { !AgentChats.shared.isAnswered($0) }, files: [], marks: InboxMarks(defaults: .standard), project: { _ in "" }, firstStart: first, now: now).filter(\.needsYou).count
         let keys = Set(open.map { "\($0.id)|\(Int(($0.completedAt ?? $0.updatedAt).timeIntervalSince1970))" })
-        // What waited before cState started is no news.
         if let questions {
-            for thread in open where !questions.contains("\(thread.id)|\(Int((thread.completedAt ?? thread.updatedAt).timeIntervalSince1970))") {
+            for thread in open where !questions.contains("\(thread.id)|\(Int((thread.completedAt ?? thread.updatedAt).timeIntervalSince1970))") && isNews(thread) {
                 AgentNotices.shared.tell(AgentNotice(id: "waiting:" + thread.id, kind: .waiting, title: thread.title, message: InboxRules.note(of: thread, kind: .question), date: now, chat: thread.id))
             }
         }
         questions = (questions ?? []).union(keys)
+        asked = Dictionary(open.map { ($0.id, Asked(text: $0.question?.summary ?? $0.needsAction, completedAt: $0.completedAt)) }) { $1 }
         guard list.map(\.id) != threads.map(\.id) || list.map(\.title) != threads.map(\.title) else { return }
         threads = list
         logQueue.async { [weak self] in
@@ -374,12 +389,12 @@ struct UsageSnapshot: Equatable {
             if limit.used >= 80, let resets = limit.resets { if marks[key] != resets { marks[key] = resets; UserDefaults.standard.set(marks, forKey: Self.marksKey) } }
             else if limit.used < 50, marks[key] != nil {
                 marks[key] = nil; UserDefaults.standard.set(marks, forKey: Self.marksKey)
-                notices.tell(AgentNotice(id: "new:" + limit.id, kind: .limitNew, title: "\(AgentNames.name(limit.agent)) is new again", message: "\(limit.title): \(Int(limit.left.rounded()))% left." + (limit.resets.map { " The next reset is \(UsageText.day($0, now: now))." } ?? ""), date: now))
+                notices.tell(AgentNotice(id: "new:" + limit.id, kind: .limitNew, title: "\(AgentNames.name(limit.agent)) is new again", message: "\(limit.title): \(Int(limit.left.rounded()))% left." + (limit.resets.flatMap { $0 > now ? " The next reset is \(UsageText.day($0, now: now))." : nil } ?? ""), date: now))
             }
         }
     }
 
-    /// A chat that used five times its normal amount in the last 10 minutes.
+    /// A chat that used five times a normal hour in the last 10 minutes.
     private func lookForRunaway(_ recent: [(at: Date, chat: String, dollars: Double)]) {
         guard AgentNotices.shared.isOn(.runaway), let store else { return }
         let families = UsageFamilies(snapshot.chats), sums = Dictionary(grouping: recent) { families.root($0.chat) }.mapValues { $0.reduce(0) { $0 + $1.dollars } }.filter { $0.value >= 5 }
@@ -390,8 +405,8 @@ struct UsageSnapshot: Equatable {
             DispatchQueue.main.async {
                 guard let self else { return }
                 for (chat, dollars, times) in found where self.mark("runaway:\(chat):\(Int(Date().timeIntervalSince1970 / 21_600))") {
-                    AgentNotices.shared.tell(AgentNotice(id: "runaway:" + chat, kind: .runaway, title: "A chat uses \(times) times its normal amount",
-                                                         message: "It used \(UsageText.dollars(dollars)) at API prices in 10 minutes.", date: Date(), chat: chat))
+                    AgentNotices.shared.tell(AgentNotice(id: "runaway:" + chat, kind: .runaway, title: "A chat uses far more than usual",
+                                                         message: "It used \(UsageText.dollars(dollars)) at API prices in 10 minutes. That is \(times) times a normal hour.", date: Date(), chat: chat))
                 }
             }
         }

@@ -105,6 +105,8 @@ struct CodexThreadMirror: Equatable, Identifiable {
     let needsAction: String?
     /// When the chat was last on screen in its app. Codex does not save this.
     let seenAt: Date?
+    /// Whether a program of the agent still holds this chat open. Nil when the app does not show it.
+    let isLive: Bool?
 
     init(
         id: String,
@@ -129,7 +131,8 @@ struct CodexThreadMirror: Equatable, Identifiable {
         reportedWorkState: CompanionWorkState? = nil,
         question: BoardQuestion? = nil,
         needsAction: String? = nil,
-        seenAt: Date? = nil
+        seenAt: Date? = nil,
+        isLive: Bool? = nil
     ) {
         self.id = id
         self.title = title
@@ -154,6 +157,7 @@ struct CodexThreadMirror: Equatable, Identifiable {
         self.question = question
         self.needsAction = needsAction
         self.seenAt = seenAt
+        self.isLive = isLive
     }
 
     var boardLane: String { sectionName ?? "No section" }

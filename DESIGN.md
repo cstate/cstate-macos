@@ -332,6 +332,15 @@ Readings use `CSMacStatTile` in `CStateMacTiles`: ink on the card color, one num
 
 Text fields, secure fields, pickers, toggles and date pickers remain native controls. Confirmation actions retain native `Button` semantics with the shared action style. Connection and monitor editors use grouped forms in sheets, with a shared (560pt) form width and content-rail padding. The incident composer uses the separate scrollable-sheet arrangement below. Incident drafts prevent interactive dismissal and require a discard choice when content exists. Preserve those states when changing the presentation.
 
+### Add a status page
+
+`CSStepFlow` is the frame of every flow that adds something: a picture on top, one question for each step, Back and one ember button. `CSPageStage` is the picture of a status page: monitors, files, host and the page itself, on a flat orange field. The add flow, the settings of a page and the empty states draw the same one. In settings each part is a button.
+
+- A part that is not connected yet is pale, with dots to the next one. The line becomes solid when both ends are there. Its length comes from the state, so motion can never leave it behind.
+- One dot travels to the page once, at the end. A change from the keyboard has no motion, and Reduce Motion keeps only the fade.
+- Host tiles use `CSMarkTiles`. The chosen one is yellow with a check. A long name gets smaller, and the tiles stay equally high.
+- When the workspace already has the page, the main button is **Open it**. Never leave a pale button without a reason that the person can see.
+
 ### Incident list and detail
 
 Search sits beside a native Filters menu. All, Active, Resolved and Archived use native segmented selection; severity, type, component, pinned-only and date order remain in the menu. The count and Clear filters reflect current matches; the latter resets the complete filter state. Empty and no-match states use concise supporting text. Search matches titles, summaries and affected names, while date order defaults to newest first. Search prompts use the explicit supporting-text asset.
@@ -369,6 +378,7 @@ Icon choices use `CStateActionButtonStyle(prominent: isSelected)` with a semibol
 - **Do** align operational names, column labels and inset dividers on the shared text rail.
 - **Do** keep long names readable at Standard, Larger and Largest in both appearances.
 - **Do** use semantic asset pairs and written operational states.
+- **Never** use the symbol `·` to separate text that a person can see. Write natural words, a comma, or separate lines. Do not use `•`, `|` or a dash in its place.
 - **Do** use native controls, SF Symbols, focus behavior, menu commands and grouped forms.
 - **Do** keep local AI and device navigation available without a status-page connection and route Refresh to the selected destination.
 - **Do** preserve truthful unavailable hardware states and the existing helper and source-permission boundaries.

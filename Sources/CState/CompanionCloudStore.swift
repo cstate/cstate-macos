@@ -142,6 +142,16 @@ final class CompanionCloudStore: CompanionCloudStoring {
     static let contextStateRejected = "rejected"
     static let artifactStateOffered = "offered"
 
+    /// What the locked data names. It ties the data to its record.
+    private static func name(_ record: CKRecord, _ field: String = "payload") -> String { "\(record.recordType)/\(record.recordID.recordName)/\(field)" }
+    /// Records of before the encryption are read until the next report replaces them.
+    private func openOrOld(_ data: Data, of record: CKRecord) throws -> Data { try seal.openOrOld(data, as: Self.name(record)) }
+    private func note(_ error: Error, _ otherwise: String) -> String {
+        let text = (error as? CompanionSeal.Problem)?.errorDescription ?? otherwise
+        noteIssue(text)
+        return text
+    }
+
     private static let pageLimit = 100
     private static let maxQueryPages = 20
     private static let logger = Logger(
@@ -150,6 +160,7 @@ final class CompanionCloudStore: CompanionCloudStoring {
     )
 
     let container: CKContainer
+    private let seal = CompanionSeal.shared
     private let issueLock = NSLock()
     private var issueValue: String?
 
@@ -195,21 +206,27 @@ final class CompanionCloudStore: CompanionCloudStoring {
 
     // MARK: Messages of the Mac
 
-    private static let noticeRecordType = "MacNotice", noticeSubscriptionID = "cstate-mac-notice-v1"
+    private static let noticeRecordType = "MacNotice", noticeSubscriptionID = "cstate-mac-notice-v2", oldNoticeSubscriptionID = "cstate-mac-notice-v1"
 
     /// A short message of this Mac, for example that all agents finished. The iPhone and iPad of the person show it at once.
     /// The same id replaces the older message.
-    func send(noticeID: String, title: String, message: String) async throws {
+    func send(noticeID: String, title: String, message: String) async throws { try await send(noticeID: noticeID, CompanionNotice(title: title, message: message)) }
+    func send(noticeID: String, _ notice: CompanionNotice) async throws {
         let digest = SHA256.hash(data: Data(noticeID.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
         let record = try await recordForUpsert(recordType: Self.noticeRecordType, recordID: CKRecord.ID(recordName: "mac-notice-" + digest))
-        record["title"] = title as CKRecordValue
-        record["message"] = message as CKRecordValue
+        // Both texts are locked in one field. The notification extension of the iPhone app opens them.
+        let text = String(decoding: try JSONEncoder().encode(notice), as: UTF8.self)
+        record["title"] = "cState" as CKRecordValue
+        record["message"] = try seal.seal(text: text, as: CompanionNotice.sealName(record.recordID.recordName)) as CKRecordValue
         record["sentAt"] = Date() as CKRecordValue
         try await database.save(record)
     }
 
-    /// Shows each message of a Mac as a normal notification. iOS delays silent pushes, so this one has its text with it.
+    /// Shows each message of a Mac as a normal notification. iOS delays silent pushes, so this one has its locked text with it,
+    /// and the notification extension opens it. If that fails, the person sees the text below.
     func ensureNoticeSubscription() async throws {
+        // The older subscription would show the locked text itself.
+        try await removeSubscription(Self.oldNoticeSubscriptionID)
         let subscriptionID = Self.noticeSubscriptionID
         do {
             _ = try await database.subscription(for: subscriptionID)
@@ -218,17 +235,21 @@ final class CompanionCloudStore: CompanionCloudStoring {
         let subscription = CKQuerySubscription(recordType: Self.noticeRecordType, predicate: NSPredicate(value: true), subscriptionID: subscriptionID,
                                                options: [.firesOnRecordCreation, .firesOnRecordUpdate])
         let info = CKSubscription.NotificationInfo()
-        info.titleLocalizationKey = "%1$@"
-        info.titleLocalizationArgs = ["title"]
-        info.alertLocalizationKey = "%1$@"
-        info.alertLocalizationArgs = ["message"]
+        info.title = "cState"
+        info.alertBody = "Your Mac sent a message."
+        info.desiredKeys = ["message"]
+        info.shouldSendMutableContent = true
         info.soundName = "default"
         subscription.notificationInfo = info
         try await database.save(subscription)
     }
 
     func removeNoticeSubscription() async throws {
-        do { _ = try await database.deleteSubscription(withID: Self.noticeSubscriptionID) } catch let error as CKError where error.code == .unknownItem {}
+        try await removeSubscription(Self.noticeSubscriptionID)
+        try await removeSubscription(Self.oldNoticeSubscriptionID)
+    }
+    private func removeSubscription(_ id: String) async throws {
+        do { _ = try await database.deleteSubscription(withID: id) } catch let error as CKError where error.code == .unknownItem {}
     }
 
     func fetchMacs() async throws -> [CompanionMacStatus] {
@@ -243,9 +264,9 @@ final class CompanionCloudStore: CompanionCloudStoring {
                 return nil
             }
             do {
-                return try CompanionJSON.decoder.decode(CompanionMacStatus.self, from: data)
+                return try CompanionJSON.decoder.decode(CompanionMacStatus.self, from: openOrOld(data, of: record))
             } catch {
-                noteIssue("A MacStatus payload could not be decoded.")
+                _ = note(error, "A MacStatus payload could not be decoded.")
                 return nil
             }
         }
@@ -260,7 +281,7 @@ final class CompanionCloudStore: CompanionCloudStoring {
             recordType: Self.statusRecordType,
             recordID: recordID
         )
-        record["payload"] = try CompanionJSON.encoder.encode(status) as CKRecordValue
+        record["payload"] = try seal.seal(CompanionJSON.encoder.encode(status), as: Self.name(record)) as CKRecordValue
         record["deviceID"] = status.deviceID as CKRecordValue
         record["lastSeen"] = status.lastSeen as CKRecordValue
         record["expiresAt"] = status.lastSeen.addingTimeInterval(15 * 60) as CKRecordValue
@@ -276,7 +297,7 @@ final class CompanionCloudStore: CompanionCloudStoring {
             recordID: recordID
         )
         record["deviceID"] = history.deviceID as CKRecordValue
-        record["payload"] = try CompanionJSON.encoder.encode(history) as CKRecordValue
+        record["payload"] = try seal.seal(CompanionJSON.encoder.encode(history), as: Self.name(record)) as CKRecordValue
         record["updatedAt"] = history.updatedAt as CKRecordValue
         record["expiresAt"] = history.updatedAt.addingTimeInterval(15 * 60) as CKRecordValue
         try await database.save(record)
@@ -311,9 +332,9 @@ final class CompanionCloudStore: CompanionCloudStoring {
             return nil
         }
         do {
-            return try CompanionJSON.decoder.decode(CompanionHistorySnapshot.self, from: data)
+            return try CompanionJSON.decoder.decode(CompanionHistorySnapshot.self, from: openOrOld(data, of: record))
         } catch {
-            noteIssue("An InsightsHistory payload could not be decoded.")
+            _ = note(error, "An InsightsHistory payload could not be decoded.")
             return nil
         }
     }
@@ -354,11 +375,10 @@ final class CompanionCloudStore: CompanionCloudStoring {
             recordID: CKRecord.ID(recordName: command.id.uuidString)
         )
         record["targetDeviceID"] = command.targetDeviceID as CKRecordValue
-        record["action"] = command.action.rawValue as CKRecordValue
         record["state"] = Self.commandStatePending as CKRecordValue
         record["createdAt"] = command.createdAt as CKRecordValue
         record["expiresAt"] = command.expiresAt as CKRecordValue
-        record["payload"] = try CompanionJSON.encoder.encode(command) as CKRecordValue
+        record["payload"] = try seal.seal(CompanionJSON.encoder.encode(command), as: Self.name(record)) as CKRecordValue
         try await database.save(record)
     }
 
@@ -371,8 +391,10 @@ final class CompanionCloudStore: CompanionCloudStoring {
         record["state"] = Self.contextStatePending as CKRecordValue
         record["createdAt"] = transfer.createdAt as CKRecordValue
         record["expiresAt"] = transfer.expiresAt as CKRecordValue
-        record["payload"] = try CompanionJSON.encoder.encode(transfer) as CKRecordValue
-        record["asset"] = CKAsset(fileURL: assetURL)
+        record["payload"] = try seal.seal(CompanionJSON.encoder.encode(transfer), as: Self.name(record)) as CKRecordValue
+        let locked = try seal.seal(file: assetURL, as: Self.name(record, "asset"))
+        defer { CompanionSeal.discard(locked) }
+        record["asset"] = CKAsset(fileURL: locked)
         try await database.save(record)
     }
 
@@ -385,8 +407,10 @@ final class CompanionCloudStore: CompanionCloudStoring {
         record["state"] = Self.artifactStateOffered as CKRecordValue
         record["createdAt"] = offer.createdAt as CKRecordValue
         record["expiresAt"] = offer.expiresAt as CKRecordValue
-        record["payload"] = try CompanionJSON.encoder.encode(offer) as CKRecordValue
-        record["asset"] = CKAsset(fileURL: assetURL)
+        record["payload"] = try seal.seal(CompanionJSON.encoder.encode(offer), as: Self.name(record)) as CKRecordValue
+        let locked = try seal.seal(file: assetURL, as: Self.name(record, "asset"))
+        defer { CompanionSeal.discard(locked) }
+        record["asset"] = CKAsset(fileURL: locked)
         try await database.save(record)
     }
 
@@ -406,7 +430,7 @@ final class CompanionCloudStore: CompanionCloudStoring {
                 return CompanionPendingArtifactOffer(recordName: record.recordID.recordName, offer: nil, decodeError: "Remote artifact metadata is unavailable.", record: record)
             }
             do {
-                let offer = try CompanionJSON.decoder.decode(CompanionArtifactOffer.self, from: data)
+                let offer = try CompanionJSON.decoder.decode(CompanionArtifactOffer.self, from: openOrOld(data, of: record))
                 guard !offer.isExpired else { return nil }
                 return CompanionPendingArtifactOffer(
                     recordName: record.recordID.recordName,
@@ -414,7 +438,7 @@ final class CompanionCloudStore: CompanionCloudStoring {
                     record: record
                 )
             } catch {
-                noteIssue("Remote artifact metadata could not be decoded.")
+                _ = note(error, "Remote artifact metadata could not be decoded.")
                 return CompanionPendingArtifactOffer(recordName: record.recordID.recordName, offer: nil, decodeError: "Remote artifact metadata is unavailable.", record: record)
             }
         }
@@ -431,7 +455,8 @@ final class CompanionCloudStore: CompanionCloudStoring {
         else {
             return nil
         }
-        return (record["asset"] as? CKAsset)?.fileURL
+        guard let file = (record["asset"] as? CKAsset)?.fileURL else { return nil }
+        return try seal.open(file: file, as: Self.name(record, "asset"), oldToo: true)
     }
 
     func fetchPendingContextTransfers(
@@ -459,9 +484,9 @@ final class CompanionCloudStore: CompanionCloudStoring {
             do {
                 let transfer = try CompanionJSON.decoder.decode(
                     CompanionContextTransfer.self,
-                    from: data
+                    from: seal.open(data, as: Self.name(record))
                 )
-                let assetURL = (record["asset"] as? CKAsset)?.fileURL
+                let assetURL = try (record["asset"] as? CKAsset)?.fileURL.map { try seal.open(file: $0, as: Self.name(record, "asset")) }
                 return CompanionPendingContextTransfer(
                     recordName: record.recordID.recordName,
                     transfer: transfer,
@@ -469,8 +494,7 @@ final class CompanionCloudStore: CompanionCloudStoring {
                     record: record
                 )
             } catch {
-                let message = "Remote context metadata could not be decoded."
-                noteIssue(message)
+                let message = note(error, "Remote context metadata could not be decoded.")
                 return CompanionPendingContextTransfer(
                     recordName: record.recordID.recordName,
                     transfer: nil,
@@ -498,7 +522,9 @@ final class CompanionCloudStore: CompanionCloudStoring {
             : Self.contextStateRejected) as CKRecordValue
         record["processedAt"] = result.deliveredAt as CKRecordValue
         record["accepted"] = result.accepted as CKRecordValue
-        record["resultMessage"] = (result.message ?? "") as CKRecordValue
+        // Without the transfer there is only the reason why it did not open. That stays readable, as the sender has another key.
+        record["resultMessage"] = try (transfer.transfer == nil ? result.message ?? "" : seal.seal(text: result.message ?? "", as: Self.name(record, "result"))) as CKRecordValue
+        CompanionSeal.discard(transfer.assetURL)
         // The remote Mac has copied the staged asset into its own private
         // inbox. Orphan it now so CloudKit can reclaim it; periodic cleanup
         // removes the small delivery receipt after its advertised lifetime.
@@ -530,7 +556,10 @@ final class CompanionCloudStore: CompanionCloudStoring {
             ?? (record["accepted"] as? Bool)
             ?? false
         let executed = state == Self.commandStateExecuted
-        let message = (record["resultMessage"] as? String).flatMap {
+        let answer = (record["payload"] as? Data).flatMap { data in
+            try? CompanionJSON.decoder.decode(CompanionRemoteCommand.self, from: openOrOld(data, of: record)).result
+        }
+        let message = answer?.message ?? (record["resultMessage"] as? String).flatMap {
             $0.isEmpty ? nil : $0
         }
         return CompanionRemoteResult(
@@ -539,12 +568,8 @@ final class CompanionCloudStore: CompanionCloudStoring {
             executed: executed,
             completedAt: completedAt,
             message: message,
-            status: (record["payload"] as? Data).flatMap {
-                try? CompanionJSON.decoder.decode(CompanionRemoteCommand.self, from: $0).result?.status
-            },
-            operatorContent: (record["payload"] as? Data).flatMap {
-                try? CompanionJSON.decoder.decode(CompanionRemoteCommand.self, from: $0).result?.operatorContent
-            }
+            status: answer?.status,
+            operatorContent: answer?.operatorContent
         )
     }
 
@@ -571,9 +596,9 @@ final class CompanionCloudStore: CompanionCloudStoring {
         let accepted = (record["accepted"] as? NSNumber)?.boolValue
             ?? (record["accepted"] as? Bool)
             ?? (state == Self.contextStateDelivered)
-        let message = (record["resultMessage"] as? String).flatMap {
-            $0.isEmpty ? nil : $0
-        }
+        let message = (record["resultMessage"] as? String)
+            .flatMap { try? seal.open(text: $0, as: Self.name(record, "result")) }
+            .flatMap { $0.isEmpty ? nil : $0 }
         return CompanionContextTransferResult(
             transferID: transferID,
             accepted: accepted,
@@ -606,7 +631,7 @@ final class CompanionCloudStore: CompanionCloudStoring {
             do {
                 let command = try CompanionJSON.decoder.decode(
                     CompanionRemoteCommand.self,
-                    from: data
+                    from: seal.open(data, as: Self.name(record))
                 )
                 return CompanionPendingCommand(
                     recordName: record.recordID.recordName,
@@ -614,8 +639,7 @@ final class CompanionCloudStore: CompanionCloudStoring {
                     record: record
                 )
             } catch {
-                let message = "Remote command payload could not be decoded."
-                noteIssue(message)
+                let message = note(error, "Remote command payload could not be decoded.")
                 return CompanionPendingCommand(
                     recordName: record.recordID.recordName,
                     command: nil,
@@ -638,14 +662,15 @@ final class CompanionCloudStore: CompanionCloudStoring {
         let record = try record(for: command)
         if var completedCommand = command.command {
             completedCommand.result = result
-            record["payload"] = try CompanionJSON.encoder.encode(completedCommand) as CKRecordValue
+            record["payload"] = try seal.seal(CompanionJSON.encoder.encode(completedCommand), as: Self.name(record)) as CKRecordValue
         }
         record["state"] = (result.executed
             ? Self.commandStateExecuted
             : Self.commandStateRejected) as CKRecordValue
         record["processedAt"] = result.completedAt as CKRecordValue
         record["accepted"] = result.accepted as CKRecordValue
-        record["resultMessage"] = (result.message ?? "") as CKRecordValue
+        // The locked command has the result. Without it there is only the reason why it did not open.
+        record["resultMessage"] = (command.command == nil ? result.message ?? "" : "") as CKRecordValue
         try await database.save(record)
     }
 

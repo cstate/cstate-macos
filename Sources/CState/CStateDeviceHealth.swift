@@ -29,6 +29,8 @@ struct CStateStorageSnapshot: Equatable {
     let name: String
     let totalBytes: Int64
     let availableBytes: Int64
+    /// What macOS deletes by itself when something needs the space. Finder counts it as free.
+    var purgeableBytes: Int64 = 0
     var usedPercent: Double { 100 * Double(totalBytes - availableBytes) / Double(totalBytes) }
 
     init?(name: String, totalBytes: Int64, availableBytes: Int64) {
@@ -39,8 +41,11 @@ struct CStateStorageSnapshot: Equatable {
     // Read only the volume containing this app's home directory. No file scan,
     // helper, folder permission or off-device publication is involved.
     static func read(at url: URL = FileManager.default.homeDirectoryForCurrentUser) -> Self? {
-        guard let values = try? url.resourceValues(forKeys: [.volumeNameKey, .volumeTotalCapacityKey, .volumeAvailableCapacityKey]),
+        guard let values = try? url.resourceValues(forKeys: [.volumeNameKey, .volumeTotalCapacityKey, .volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey]),
               let total = values.volumeTotalCapacity, let available = values.volumeAvailableCapacity else { return nil }
-        return Self(name: values.volumeName ?? "Local disk", totalBytes: Int64(total), availableBytes: Int64(available))
+        var disk = Self(name: values.volumeName ?? "Local disk", totalBytes: Int64(total), availableBytes: Int64(available))
+        // Some disks answer zero here, so it only adds.
+        disk?.purgeableBytes = max(0, min(values.volumeAvailableCapacityForImportantUsage ?? 0, Int64(total)) - Int64(available))
+        return disk
     }
 }

@@ -12,6 +12,10 @@ struct ClaudeSessionTracker {
         var working: Set<String>
         /// Every open chat, with the ones that wait.
         var open: Int
+        /// The ids of the open chats, as Claude Code and as the Claude app name them.
+        var chats: Set<String> = []
+        /// False when a chat of the Claude app is open and its file does not name it.
+        var namesChats = true
     }
 
     let directory: () -> URL?
@@ -31,7 +35,12 @@ struct ClaudeSessionTracker {
     }
 
     /// Nil when Claude Code keeps no such files here. The list of programs then has to do.
-    func scan() -> Work? {
+    func scan() -> Work? { read().flatMap { $0.open == 0 ? nil : $0 } }
+
+    /// The chats that a running program holds open. Nil when Claude Code keeps no such files here.
+    func openChats() -> Set<String>? { read().flatMap { $0.namesChats ? $0.chats : nil } }
+
+    private func read() -> Work? {
         guard let directory = directory(),
               let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return nil }
         let own = own()
@@ -47,19 +56,22 @@ struct ClaudeSessionTracker {
             case .unknown: break
             }
             work.open += 1
+            work.chats.insert(record.chat)
+            if let host = record.host { work.chats.insert(host) } else if record.isApp { work.namesChats = false }
             if record.isWorking { work.working.insert(record.chat) }
         }
         files.keep(paths)
-        return work.open == 0 ? nil : work
+        return work
     }
 
-    struct Record: Equatable { let pid: Int32, chat: String, isWorking: Bool, started: Date? }
+    struct Record: Equatable { let pid: Int32, chat: String, isWorking: Bool, started: Date?, host: String?, isApp: Bool }
 
     static func record(at url: URL) -> Record? {
         guard let data = try? Data(contentsOf: url), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let pid = (object["pid"] as? NSNumber)?.int32Value, pid > 0 else { return nil }
         return Record(pid: pid, chat: object["sessionId"] as? String ?? url.lastPathComponent, isWorking: isWorking(object["status"] as? String),
-                      started: (object["procStart"] as? String).flatMap(startFormat.date(from:)))
+                      started: (object["procStart"] as? String).flatMap(startFormat.date(from:)), host: object["hostSessionId"] as? String,
+                      isApp: object["entrypoint"] as? String == "claude-desktop")
     }
 
     /// "busy" and "idle" are the words that Claude Code writes today. A chat that waits for the person does not work.

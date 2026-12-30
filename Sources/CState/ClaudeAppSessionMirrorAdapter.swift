@@ -31,6 +31,8 @@ final class ClaudeAppSessionMirrorAdapter {
     private let maximumSessions: Int
     private let maximumArchivedSessions: Int
     private let isAppRunning: () -> Bool
+    /// The ids of the chats that a running program holds open. Nil when nothing shows it.
+    private let openChats: () -> Set<String>?
     private let lock = NSLock()
     private var records: [String: Cached<SessionRecord?>] = [:]
     private var archive: Cached<Set<String>>?
@@ -43,12 +45,14 @@ final class ClaudeAppSessionMirrorAdapter {
         maximumArchivedSessions: Int = 60,
         isAppRunning: @escaping () -> Bool = {
             !NSRunningApplication.runningApplications(withBundleIdentifier: ClaudeAppSessionMirrorAdapter.bundleIdentifier).isEmpty
-        }
+        },
+        openChats: @escaping () -> Set<String>? = ClaudeSessionTracker().openChats
     ) {
         self.rootDirectory = rootDirectory
         self.maximumSessions = max(1, maximumSessions)
         self.maximumArchivedSessions = max(0, maximumArchivedSessions)
         self.isAppRunning = isAppRunning
+        self.openChats = openChats
     }
 
     func snapshot() -> CodexMirrorSnapshot {
@@ -65,7 +69,9 @@ final class ClaudeAppSessionMirrorAdapter {
 
         let archived = archivedIDs(in: scope.directory)
         let byDate = scope.files.sorted { $0.stamp.modified > $1.stamp.modified }
-        let selected = byDate.filter { !archived.contains($0.sessionID) }.prefix(maximumSessions)
+        let open = openChats(), current = byDate.filter { !archived.contains($0.sessionID) }
+        // A chat with a running agent is never too old to read.
+        let selected = current.prefix(maximumSessions) + current.dropFirst(maximumSessions).filter { open?.contains($0.sessionID) == true }
             + byDate.filter { archived.contains($0.sessionID) }.prefix(maximumArchivedSessions)
 
         let fresh = Self.read(selected.filter { records[$0.url.path]?.stamp != $0.stamp })
@@ -97,7 +103,7 @@ final class ClaudeAppSessionMirrorAdapter {
         let allSidebars = sidebars(in: root)
         let sidebar = allSidebars?[scope.key] ?? (allSidebars?.count == 1 ? allSidebars?.values.first : nil)
         let asked = questions.read(parsed.filter { $0.ask != nil })
-        let threads = mirrors(parsed, sidebar: sidebar ?? Sidebar(), archived: archived, appRunning: isAppRunning(), questions: asked)
+        let threads = mirrors(parsed, sidebar: sidebar ?? Sidebar(), archived: archived, appRunning: isAppRunning(), questions: asked, open: open)
         return CodexMirrorSnapshot(
             isAvailable: true,
             threads: threads,
@@ -143,7 +149,7 @@ final class ClaudeAppSessionMirrorAdapter {
 
     // MARK: Board cards
 
-    private func mirrors(_ records: [SessionRecord], sidebar: Sidebar, archived: Set<String>, appRunning: Bool, questions: [String: BoardQuestion]) -> [CodexThreadMirror] {
+    private func mirrors(_ records: [SessionRecord], sidebar: Sidebar, archived: Set<String>, appRunning: Bool, questions: [String: BoardQuestion], open: Set<String>?) -> [CodexThreadMirror] {
         let byID = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return records.compactMap { record -> CodexThreadMirror? in
             // A side chat (/btw) sits inside its session in the app's sidebar, not as a row of its own.
@@ -179,7 +185,8 @@ final class ClaudeAppSessionMirrorAdapter {
                 reportedWorkState: state,
                 question: questions[record.id],
                 needsAction: record.needsAction,
-                seenAt: record.lastFocusedAt
+                seenAt: record.lastFocusedAt,
+                isLive: open.map { $0.contains(record.id) || !$0.isDisjoint(with: record.programIDs) }
             )
         }
         .sorted {
@@ -371,6 +378,8 @@ private struct SessionRecord {
     let needsAction: String?
     let lastFocusedAt: Date?
     let completedTurns: Int
+    /// The ids that Claude Code gives this chat.
+    let programIDs: Set<String>
     /// The open question, while `standingAsk` is set.
     let ask: Ask?
 
@@ -421,6 +430,7 @@ private struct SessionRecord {
         needsAction = summaryCategory == "blocked" && !action.isEmpty ? action : nil
         lastFocusedAt = Self.date(object["lastFocusedAt"])
         completedTurns = (object["completedTurns"] as? NSNumber)?.intValue ?? 0
+        programIDs = Set(["lastAssistantCliSessionId", "cliSessionId"].compactMap { object[$0] as? String })
         ask = Self.ask(object, turnSummary: turnSummary)
     }
 

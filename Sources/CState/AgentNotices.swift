@@ -31,7 +31,7 @@ struct AgentNotice: Codable, Equatable, Identifiable {
             case .limitClose: "At 80% and at 95%"
             case .limitNew: "When a limit that was nearly used starts again"
             case .leftover: "More than 30% left, and a day or less to use it"
-            case .runaway: "Five times its normal amount in 10 minutes"
+            case .runaway: "Five times a normal hour, within 10 minutes"
             case .credits: "A week before they run out or expire"
             case .night: "When it waits or stops, and once in the morning"
             case .report: "Last week in one Inbox row"

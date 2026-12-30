@@ -1,8 +1,14 @@
 # cState for macOS
 
-cState for the Mac is open source software under the [Mozilla Public License 2.0](LICENSE). If you pass on a changed version, you share the source of the files that you changed. You can combine them with your own code under another license. It is alpha software: there is no release to download yet, so build it from source.
+cState for the Mac is open source software under the [Mozilla Public License 2.0](LICENSE). If you pass on a changed version, you share the source of the files that you changed. You can combine them with your own code under another license. It is in beta.
+
+## Download
+
+Get the signed and notarized app from [GitHub releases](https://github.com/cstate/cstate-macos/releases/latest). It needs macOS 13 or later. A Mac App Store version with fewer features is coming soon.
 
 ## Build
+
+This repository alone does not build the whole app. `Sources/CStateUI` and some other files are links into `../cstate-ios`, which is closed source. With both repositories side by side:
 
 Install Xcode and XcodeGen, then run:
 
@@ -44,7 +50,7 @@ The menu starts with attention from the selected connection and local network/th
 
 ## Pricing
 
-The app has no in-app purchase or subscription. It is part of the hosted cState plans (Starter and Team), which are still in development. Reading public status pages stays free.
+The Mac App Store version sells the Solo plan as a monthly subscription, the same one as on the iPhone and iPad (`Sources/CStateUI/CSSoloPlan.swift`). It pays for one workspace of your cState account. The version from our website sells nothing in the app: its **See the plans** button opens [cstate.app](https://cstate.app/pricing/), which has Solo, Pro and Enterprise. Reading public status pages stays free.
 
 ## Incidents
 
@@ -58,9 +64,9 @@ Dry runs keep the editor and its text open, with confirmation in the fixed actio
 
 Security shows what cState Monitor found when it scanned your code. It needs a cState Monitor connection with Security turned on. The sidebar row **Security** sits after On call. Without a connection the row is hidden. The pane tells you plainly when the server has Security off, when the token cannot read it, or when the server is too old to have it.
 
-- **Findings** lists open findings in sections by severity. A row shows the severity, the title, `repository · file:line`, whether the code uses the package ("Used" or "Not used") and the age. Filter by repository, kind and state. **Hide not used** hides findings in code the project does not use and shows how many it hides. Search covers title, file and package. **J** and **K** move, **Return** opens, **D** dismisses and **S** snoozes.
+- **Findings** lists open findings in sections by severity. A row shows the severity, the title, `repository, file:line`, whether the code uses the package ("Used" or "Not used") and the age. Filter by repository, kind and state. **Hide not used** hides findings in code the project does not use and shows how many it hides. Search covers title, file and package. **J** and **K** move, **Return** opens, **D** dismisses and **S** snoozes.
 - **Dependencies** lists package advisories in risk order, with the reachability, known-exploited and EPSS marks the server reports, then package updates.
-- **Repositories** shows the branch, last scan, progress and month spend of each repository. **Scan now** starts a scan. **Scan at half price** shows only when AI is on and the provider offers batch. A batch scan waits at the provider. The pane shows "Waiting for Claude · hunting · 42 requests" and the time of the next check. You can also edit a repository, delete its checkout and add a repository.
+- **Repositories** shows the branch, last scan, progress and month spend of each repository. **Scan now** starts a scan. **Scan at half price** shows only when AI is on and the provider offers batch. A batch scan waits at the provider. The pane shows "Waiting for Claude, hunting, 42 requests" and the time of the next check. You can also edit a repository, delete its checkout and add a repository.
 - **Responses** lists what cState did, what runs and what needs you. A response shows its steps, the checks, the change and **Undo**.
 - **Updates**, **Servers**, **Surface** and **Tests** show package updates, your servers, your hosts and suppliers on the internet, and security tests by an agent. These tabs need a newer MonitorBot.
 - **Setup** also holds runners, rules, connections and how much cState may do by itself. It holds the AI providers (with the half-price batch switch), the budgets and the alert rules.
